@@ -168,3 +168,10 @@ sem perder o desempenho no tablet.
 - [x] "🎂 Soprar velas": as velinhas apagam, sai confete, música toca e todo mundo dança (+5 🪙)
 - [x] "🍰 Comer bolo" depois de soprar
 - [x] Missão da festa e figurinhas Festeiro 🥳 e Rei da festa 🎂
+
+## Sprint 20: Fazendinha 🐄🐔🐑🐷
+- [x] Curral cercado ao lado da Horta, com celeiro vermelho, fardos de feno, cocho de água, lama e ninhos (no mapa e no menu de lugares)
+- [x] Bichinhos que passeiam e fazem barulho: vaca Mimosa, ovelha Flor, porquinho Bacon e três galinhas
+- [x] "🥚 Pegar ovo": as galinhas botam ovos nos ninhos de tempos em tempos
+- [x] "🥛 Tirar leite" da vaca (dá um copo de leite) e "💛 Carinho" em todos os bichos
+- [x] Novas missões e figurinhas: Catador de ovos 🥚, Leiteiro 🥛 e Amigo dos bichos 🐄
