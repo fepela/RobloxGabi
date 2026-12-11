@@ -262,7 +262,10 @@ function building({ name, x, z, w, d, h = 6, wall = '#ddd', trim = '#fff', roof 
     }
   }
   // trim stripe
-  box(w + 0.2, 0.4, d + 0.2, mat(trim), x, h - 0.2, z, group, false).material = mat(trim);
+  box(w + 0.3, 0.4, 0.4, mat(trim), x, h - 0.2, minZ, group, false);
+  box(w + 0.3, 0.4, 0.4, mat(trim), x, h - 0.2, maxZ, group, false);
+  box(0.4, 0.4, d + 0.3, mat(trim), minX, h - 0.2, z, group, false);
+  box(0.4, 0.4, d + 0.3, mat(trim), maxX, h - 0.2, z, group, false);
   // roof (hidden when player is inside)
   const roofMesh = box(w + 0.8, 0.5, d + 0.8, mat(roof), x, h + 0.25, z, group);
   roofMesh.userData.noBatch = true;
@@ -1265,6 +1268,7 @@ window.addEventListener('keydown', e => {
 window.addEventListener('keyup', e => { keys[e.code] = false; });
 
 let camYaw = 0, camPitch = 0.38, camDist = 11;
+let camFreeLook = 0; // seconds since the player last dragged the camera
 const joyBase = document.getElementById('joyBase'), joyKnob = document.getElementById('joyKnob');
 let joyId = null, joyOrigin = { x: 0, y: 0 }, joyVec = { x: 0, y: 0 };
 const camTouches = new Map();
@@ -1296,7 +1300,7 @@ canvas.addEventListener('pointermove', e => {
       camDist = clamp(camDist - (nd - pinchDist) * 0.03, 5, 22); pinchDist = nd;
       return;
     }
-    camYaw -= (e.clientX - prev.x) * 0.008;
+    camYaw -= (e.clientX - prev.x) * 0.008; camFreeLook = 0;
     camPitch = clamp(camPitch + (e.clientY - prev.y) * 0.005, 0.05, 1.3);
     camTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
   }
@@ -1637,7 +1641,13 @@ function updatePlayer(dt) {
     player.pos.x += (dx / len) * speed * mag * dt;
     player.pos.z += (dz / len) * speed * mag * dt;
     player.heading = angLerp(player.heading, Math.atan2(dx, dz), Math.min(1, dt * 12));
+    // camera swings around to stay behind the character (unless the player is looking around)
+    if (camTouches.size === 0 && camFreeLook > 1.5) {
+      const fwd = Math.max(0, -my) / (mag || 1);
+      camYaw = angLerp(camYaw, player.heading + Math.PI, Math.min(1, dt * (1.2 + 2.5 * fwd)));
+    }
   }
+  camFreeLook += dt;
   // jump & gravity
   if (input.jump && player.onGround) { player.vy = 11; player.onGround = false; }
   player.vy -= 32 * dt;
@@ -1793,16 +1803,20 @@ function updateVehicles(dt, t) {
 function updateCamera(dt) {
   const target = tmpV.copy(player.pos); target.y += player.vehicle ? 2 : 2.2;
   // when inside a building: hide roof and look from higher up
-  const inside = player.vehicle ? null : buildingAt(player.pos.x, player.pos.z);
+  let inside = player.vehicle ? null : buildingAt(player.pos.x, player.pos.z);
+  if (!inside && !player.vehicle) {
+    for (const b of buildings) { if (Math.hypot(player.pos.x - b.door.x, player.pos.z - b.door.z) < 2.6) { inside = b; break; } }
+  }
   if (inside !== player.inside) {
     if (player.inside && player.inside.roof) player.inside.roof.visible = true;
     if (player.inside && player.inside.extraRoof) player.inside.extraRoof.visible = true;
     if (inside && inside.roof) inside.roof.visible = false;
     if (inside && inside.extraRoof) inside.extraRoof.visible = false;
+    for (const h of houses) h.tag.visible = !(inside && h.b === inside);
     player.inside = inside;
   }
-  const pitch = inside ? Math.max(camPitch, 0.95) : camPitch;
-  const dist = inside ? Math.min(camDist, 9) : camDist * (player.vehicle ? 1.25 : 1);
+  const pitch = inside ? Math.max(camPitch, 1.2) : camPitch;
+  const dist = inside ? Math.min(camDist, 11) : camDist * (player.vehicle ? 1.25 : 1);
   const want = new THREE.Vector3(
     target.x + Math.sin(camYaw) * Math.cos(pitch) * dist,
     target.y + Math.sin(pitch) * dist,
