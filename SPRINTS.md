@@ -64,4 +64,4 @@ sem perder o desempenho no tablet.
 - [x] Painel 🎯 Missões: três missões por vez (pegar moedas, tomar sorvete, ver filme, voar, dormir, brincar no parque...) que dão moedas
 - [x] Parquinho no parque: escorregador (sobe a escada e desce!) e balanço
 - [x] Pega-pega com as crianças: elas fogem, você encosta para pegar (moeda por amigo e bônus se pegar todos)
-- [ ] Chuva de vez em quando e arco-íris
+- [x] Chuva de vez em quando (céu cinza, gotas caindo, crianças comentam) e arco-íris depois; dá para desligar nas Configurações

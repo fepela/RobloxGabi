@@ -12,7 +12,7 @@ const defaultSave = {
   expr: 'feliz', shirtPattern: 'liso', shirt2: '#ffffff', accessory: 'nenhum', accColor: '#ff4a4a', shoes: '#ffffff',
   glasses: 'nenhum', glassesColor: '#ff4a4a', shoeStyle: 'tenis', shirtStyle: 'camiseta', pantsStyle: 'calca',
   home: -1, decor: {}, coins: 0, pet: 'cachorro', petColor: '#d9a066', petName: 'Bolinha',
-  zombies: true, zombieLevel: 'facil', shadows: true, autoLight: true, lightLevel: 0, sound: true, missions: [], missionsDone: 0,
+  zombies: true, zombieLevel: 'facil', shadows: true, autoLight: true, lightLevel: 0, sound: true, rain: true, missions: [], missionsDone: 0,
 };
 let save = { ...defaultSave };
 try { Object.assign(save, JSON.parse(localStorage.getItem(SAVE_KEY) || '{}')); } catch (e) { /* ignore */ }
@@ -1149,6 +1149,73 @@ function updateSky(dt, f, a) {
 }
 
 // ---------------------------------------------------------------------------
+// Chuva de vez em quando e arco-íris depois
+// ---------------------------------------------------------------------------
+const weather = { state: 'sol', t: rand(150, 260), amt: 0, bow: 0 };
+const RAIN_N = 700;
+const rainPos = new Float32Array(RAIN_N * 6);
+const rainGeo = new THREE.BufferGeometry(); rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPos, 3));
+const rain = new THREE.LineSegments(rainGeo, new THREE.LineBasicMaterial({ color: '#9fb8dc', transparent: true, opacity: 0.7 }));
+rain.frustumCulled = false; rain.visible = false; rain.userData.noBatch = true; scene.add(rain);
+const rainDrops = [];
+for (let i = 0; i < RAIN_N; i++) rainDrops.push({ x: rand(-30, 30), y: rand(0, 26), z: rand(-30, 30), v: rand(26, 34) });
+const rainbow = new THREE.Group(); rainbow.visible = false; rainbow.userData.noBatch = true; scene.add(rainbow);
+const bowMats = [];
+['#ff3b3b', '#ff9a2a', '#ffe23a', '#3ad05a', '#3a9cff', '#4a4adf', '#a24adf'].forEach((c, i) => {
+  const m = new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0, fog: false, depthWrite: false, side: THREE.DoubleSide });
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(120 - i * 3.2, 1.7, 6, 64, Math.PI), m);
+  rainbow.add(ring); bowMats.push(m);
+});
+const RAIN_SKY = new THREE.Color('#7d8a99');
+function updateWeather(dt) {
+  if (!save.rain && weather.state === 'chuva') { weather.state = 'sol'; weather.t = rand(150, 260); }
+  weather.t -= dt;
+  if (weather.t <= 0) {
+    if (weather.state === 'sol') {
+      if (save.rain && !isNight()) { weather.state = 'chuva'; weather.t = rand(45, 80); toast('🌧️ Começou a chover! Que tal se abrigar?'); }
+      else weather.t = rand(60, 120);
+    } else {
+      weather.state = 'sol'; weather.t = rand(180, 320);
+      if (!isNight()) { weather.bow = 40; toast('🌈 Olha o arco-íris!'); sfx('yay'); }
+    }
+  }
+  const want = weather.state === 'chuva' ? 1 : 0;
+  weather.amt += (want - weather.amt) * Math.min(1, dt * 0.4);
+  const a = weather.amt;
+  // céu mais cinza e sol mais fraco com chuva
+  if (a > 0.01) {
+    scene.background.lerp(RAIN_SKY, a * 0.7); scene.fog.color.lerp(RAIN_SKY, a * 0.7);
+    skyUniforms.top.value.lerp(RAIN_SKY, a * 0.6); skyUniforms.bottom.value.lerp(RAIN_SKY, a * 0.6);
+    sun.intensity *= 1 - a * 0.55;
+  }
+  rain.visible = a > 0.05;
+  if (rain.visible) {
+    const n = Math.floor(RAIN_N * a * (save.lightLevel >= 2 ? 0.5 : 1));
+    const cx = camera.position.x, cz = camera.position.z, cy = Math.max(0, camera.position.y - 6);
+    for (let i = 0; i < RAIN_N; i++) {
+      const d = rainDrops[i]; const o = i * 6;
+      if (i >= n) { rainPos[o + 1] = rainPos[o + 4] = -50; continue; }
+      d.y -= d.v * dt;
+      if (d.y < 0) { d.y = 26; d.x = rand(-30, 30); d.z = rand(-30, 30); }
+      const x = cx + d.x, z = cz + d.z, y = cy + d.y;
+      rainPos[o] = x; rainPos[o + 1] = y; rainPos[o + 2] = z;
+      rainPos[o + 3] = x + 0.08; rainPos[o + 4] = y + 0.9; rainPos[o + 5] = z;
+    }
+    rainGeo.attributes.position.needsUpdate = true;
+    rain.material.opacity = 0.7 * a;
+  }
+  // arco-íris
+  if (weather.bow > 0) {
+    weather.bow -= dt;
+    const op = Math.min(1, weather.bow / 6, (40 - weather.bow) / 4) * 0.55;
+    rainbow.visible = op > 0.01;
+    rainbow.position.set(camera.position.x - 120, -10, camera.position.z - 260);
+    rainbow.lookAt(camera.position.x, -10, camera.position.z);
+    for (const m of bowMats) m.opacity = op;
+  } else rainbow.visible = false;
+}
+
+// ---------------------------------------------------------------------------
 // Batching: junta objetos parados (caixas) em InstancedMesh para o tablet rodar leve
 // ---------------------------------------------------------------------------
 function batchStatic() {
@@ -1811,6 +1878,7 @@ const kids = [];
 const SKIN_LIST = ['#ffdbac', '#f1c27d', '#e0ac69', '#c68642', '#8d5524', '#5a3a1e'];
 const SHIRT_LIST = ['#ff4a4a', '#ff9a3a', '#ffd34a', '#2fbf5b', '#3aa0ff', '#b05aff', '#ff7ad9', '#ffffff', '#1f3f8f', '#8a5a2b'];
 const KID_NAMES = ['Lulu', 'Theo', 'Bia', 'Davi', 'Nina', 'Caio', 'Mel', 'Juca', 'Lara', 'Tomás'];
+const RAIN_LINES = ['Tá chovendo! ☔', 'Vamos pular nas poças! 💦', 'Que chuva gostosa! 🌧️'];
 const KID_LINES = ['Oi! 👋', 'Vamos brincar? 😄', 'Me segue! 🏃', 'Que legal! ⭐', 'Corrida até a praça! 🏁', 'Olha eu pulando! 🦘', 'Você é meu amigo! 💛', 'Bora pro cinema? 🎬', 'Cuidado com os zumbis! 🧟', 'Hehe! 😆'];
 const NIGHT_LINES = ['Aqui na praça é seguro! 🏮', 'Tô com medo dos zumbis! 😱', 'Fica aqui com a gente! 💛'];
 function bubble(text) {
@@ -1904,7 +1972,7 @@ function updateKids(dt) {
       k.chatCd = rand(8, 16);
       if (isNight() && save.zombies) kidSay(k, NIGHT_LINES[Math.floor(Math.random() * NIGHT_LINES.length)]);
       else {
-        kidSay(k, KID_LINES[Math.floor(Math.random() * KID_LINES.length)]);
+        kidSay(k, weather.state === 'chuva' && Math.random() < 0.6 ? randOf(RAIN_LINES) : KID_LINES[Math.floor(Math.random() * KID_LINES.length)]);
         if (Math.random() < 0.5 && !player.vehicle) k.follow = rand(15, 30);
       }
     }
@@ -2475,6 +2543,7 @@ function updateDayNight(dt) {
   sun.color.set(f > 0.5 ? '#ffffff' : '#9fb4ff');
   hemi.intensity = 0.55 + 0.85 * f;
   updateSky(dt, f, a);
+  updateWeather(dt);
   const night = 1 - f;
   lampMat.emissive.setRGB(night, night * 0.85, night * 0.4);
   winMat.emissive.setRGB(night * 0.95, night * 0.72, night * 0.3);
@@ -3096,6 +3165,7 @@ function renderPanel(name) {
       save.shadows = !save.shadows; persist(); applyLight();
       rerender();
     });
+    toggle('🌧️ Chuva de vez em quando', save.rain, () => { save.rain = !save.rain; persist(); rerender(); });
     toggle('🔊 Sons', save.sound, () => { save.sound = !save.sound; persist(); if (save.sound) { audioOn(); sfx('coin'); } rerender(); });
     toggle('⚡ Modo leve automático', save.autoLight, () => { save.autoLight = !save.autoLight; persist(); rerender(); });
     {
@@ -3507,4 +3577,4 @@ drawMinimapStatic();
 updateHUD();
 refreshMyPet();
 loop();
-window.vg = { renderer, player, houses, vehicles, teleport, enterVehicle, coins, save, workers, kids, get tag() { return tagGame; }, get action() { return currentAction; }, setCam(y, p, d) { camYaw = y; camPitch = p; camDist = d; camFreeLook = -999; } };
+window.vg = { renderer, player, houses, vehicles, teleport, enterVehicle, coins, save, workers, kids, weather, get tag() { return tagGame; }, get action() { return currentAction; }, setCam(y, p, d) { camYaw = y; camPitch = p; camDist = d; camFreeLook = -999; } };
