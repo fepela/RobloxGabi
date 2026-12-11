@@ -10,7 +10,7 @@ const defaultSave = {
   skin: '#f1c27d', hair: 'curto', hairColor: '#3b2414',
   shirt: '#3aa0ff', pants: '#2b3a55', job: 'cidadao',
   expr: 'feliz', shirtPattern: 'liso', shirt2: '#ffffff', accessory: 'nenhum', accColor: '#ff4a4a', shoes: '#ffffff',
-  glasses: 'nenhum', glassesColor: '#ff4a4a', shoeStyle: 'tenis',
+  glasses: 'nenhum', glassesColor: '#ff4a4a', shoeStyle: 'tenis', shirtStyle: 'camiseta', pantsStyle: 'calca',
   home: -1, coins: 0, pet: 'cachorro', petColor: '#d9a066', petName: 'Bolinha',
   zombies: true, zombieLevel: 'facil', shadows: true,
 };
@@ -1180,7 +1180,9 @@ function shirtMaterial(c1, c2, pattern) {
 }
 const GLASSES = [['nenhum', 'Nenhum', '🚫'], ['escuros', 'Escuros', '🕶️'], ['redondos', 'Redondos', '👓'], ['coracao', 'Coração', '💖'], ['nerd', 'Quadrados', '🤓'], ['estrela', 'Estrela', '🌟']];
 const SHOE_STYLES = [['tenis', 'Tênis', '👟'], ['luz', 'Tênis de luz', '✨'], ['bota', 'Bota', '🥾'], ['chinelo', 'Chinelo', '🩴'], ['patins', 'Patins', '🛼']];
-const ACCESSORIES = [['nenhum', 'Nenhum', '🚫'], ['bone', 'Boné', '🧢'], ['cartola', 'Cartola', '🎩'], ['cowboy', 'Cowboy', '🤠'], ['festa', 'Festa', '🥳'], ['gorro', 'Gorro', '🧶'], ['bruxa', 'Mágico', '🧙'], ['palha', 'Palha', '👒'], ['laco', 'Laço', '🎀'], ['fones', 'Fones', '🎧'], ['coroa', 'Coroa', '👑'], ['tiara', 'Tiara', '✨']];
+const SHIRT_STYLES = [['camiseta', 'Camiseta', '👕'], ['moletom', 'Moletom', '🧥'], ['regata', 'Regata', '🎽'], ['cropped', 'Cropped', '👚']];
+const PANTS_STYLES = [['calca', 'Calça', '👖'], ['shorts', 'Shorts', '🩳'], ['saia', 'Saia', '👗']];
+const ACCESSORIES = [['nenhum', 'Nenhum', '🚫'], ['bone', 'Boné', '🧢'], ['cartola', 'Cartola', '🎩'], ['cowboy', 'Cowboy', '🤠'], ['festa', 'Festa', '🥳'], ['gorro', 'Gorro', '🧶'], ['bruxa', 'Mágico', '🧙'], ['palha', 'Palha', '👒'], ['laco', 'Laço', '🎀'], ['fones', 'Fones', '🎧'], ['coroa', 'Coroa', '👑'], ['tiara', 'Tiara', '✨'], ['orelhas', 'Orelhas de gato', '🐱'], ['colar', 'Colar', '📿']];
 const HATS = new Set(['bone', 'cartola', 'cowboy', 'festa', 'gorro', 'bruxa', 'palha']);
 function makeRig(look, zombie = false) {
   const g = new THREE.Group();
@@ -1188,15 +1190,15 @@ function makeRig(look, zombie = false) {
   const shirtM = mat(look.shirt);
   const pantsM = mat(look.pants);
   const legGeo = new THREE.BoxGeometry(0.48, 1.0, 0.48); legGeo.translate(0, -0.5, 0);
-  const armGeo = new THREE.BoxGeometry(0.4, 1.0, 0.4); armGeo.translate(0, -0.45, 0);
+  const armGeo = new THREE.BoxGeometry(0.46, 1.0, 0.46); armGeo.translate(0, -0.45, 0);
   const torso = new THREE.Mesh(new THREE.BoxGeometry(1.0, 1.0, 0.5), shirtM); torso.position.y = 1.5;
   const legL = new THREE.Mesh(legGeo, pantsM); legL.position.set(-0.25, 1.0, 0);
   const legR = new THREE.Mesh(legGeo, pantsM); legR.position.set(0.25, 1.0, 0);
-  const armL = new THREE.Mesh(armGeo, zombie ? skinM : shirtM); armL.position.set(-0.71, 1.95, 0);
-  const armR = new THREE.Mesh(armGeo, zombie ? skinM : shirtM); armR.position.set(0.71, 1.95, 0);
+  const armL = new THREE.Mesh(armGeo, zombie ? skinM : shirtM); armL.position.set(-0.74, 1.95, 0);
+  const armR = new THREE.Mesh(armGeo, zombie ? skinM : shirtM); armR.position.set(0.74, 1.95, 0);
   // hands
   if (!zombie) {
-    for (const a of [armL, armR]) { const hnd = new THREE.Mesh(new THREE.BoxGeometry(0.41, 0.3, 0.41), skinM); hnd.position.y = -0.82; a.add(hnd); }
+    for (const a of [armL, armR]) { const hnd = new THREE.Mesh(new THREE.BoxGeometry(0.47, 0.3, 0.47), skinM); hnd.position.y = -0.82; a.add(hnd); }
   }
   if (!zombie) {
     for (const l of [legL, legR]) { const sh = new THREE.Group(); sh.position.set(0, -0.97, 0.07); l.add(sh); }
@@ -1229,6 +1231,21 @@ function dressRig(rig, look) {
   const armM = pattern === 'listras' ? rig.torso.material : mat(shirt);
   rig.armL.material = armM; rig.armR.material = armM;
   rig.legL.material = mat(pants); rig.legR.material = mat(pants);
+  if (look.skin !== undefined && !job.shirt) {
+    const skinM2 = mat(look.skin), dk = new THREE.Color(shirt).multiplyScalar(0.75).getStyle();
+    const tb = (w, h, d, c, x, y, z, parent = rig.torso) => { const m = box(w, h, d, c, x, y, z, parent); rig.accessories.push(m); return m; };
+    const ss = look.shirtStyle || 'camiseta';
+    if (ss === 'regata') { rig.armL.material = skinM2; rig.armR.material = skinM2; }
+    if (ss === 'moletom') {
+      tb(0.86, 0.42, 0.22, dk, 0, 0.62, -0.32); tb(0.6, 0.3, 0.06, dk, 0, -0.22, 0.27);
+      tb(0.05, 0.3, 0.05, '#ffffff', -0.12, 0.3, 0.27); tb(0.05, 0.3, 0.05, '#ffffff', 0.12, 0.3, 0.27);
+      for (const a of [rig.armL, rig.armR]) { const cuff = box(0.48, 0.12, 0.48, dk, 0, -0.62, 0, a); rig.accessories.push(cuff); }
+    }
+    if (ss === 'cropped') tb(1.01, 0.26, 0.51, skinM2, 0, -0.38, 0);
+    const ps = job.pants ? 'calca' : (look.pantsStyle || 'calca');
+    if (ps === 'shorts') for (const l of [rig.legL, rig.legR]) { const m = box(0.49, 0.5, 0.49, skinM2, 0, -0.72, 0, l); rig.accessories.push(m); }
+    if (ps === 'saia') { tb(1.12, 0.5, 0.62, pants, 0, -0.62, 0); for (const l of [rig.legL, rig.legR]) { const m = box(0.49, 0.62, 0.49, skinM2, 0, -0.66, 0, l); rig.accessories.push(m); } }
+  }
   const shoeC = look.shoes || '#ffffff', shoeStyle = look.shoeStyle || 'tenis';
   for (const l of [rig.legL, rig.legR]) {
     const g = l.children[0]; if (!g) continue;
@@ -1253,10 +1270,13 @@ function dressRig(rig, look) {
     if (look.hair === 'coque') { top(); add(0.84, 0.5, 0.3, hair, 0, 0.12, -0.3); add(0.4, 0.4, 0.4, hair, 0, 0.62, -0.12); }
     if (look.hair === 'chiquinhas') { top(); add(0.84, 0.4, 0.3, hair, 0, 0.16, -0.3); add(0.26, 0.7, 0.26, hair, -0.48, -0.06, -0.12); add(0.26, 0.7, 0.26, hair, 0.48, -0.06, -0.12); add(0.3, 0.1, 0.3, accC, -0.48, 0.28, -0.12); add(0.3, 0.1, 0.3, accC, 0.48, 0.28, -0.12); }
     if (look.hair === 'cacheado') { add(0.96, 0.5, 0.96, hair, 0, 0.44, -0.02); add(0.2, 0.6, 0.8, hair, -0.46, 0.08, -0.06); add(0.2, 0.6, 0.8, hair, 0.46, 0.08, -0.06); add(0.9, 0.5, 0.24, hair, 0, 0.08, -0.4); add(0.6, 0.2, 0.2, hair, 0, 0.3, 0.33); }
+    if (look.hair === 'baguncado') { top(); add(0.84, 0.5, 0.3, hair, 0, 0.12, -0.3); for (const [x, y, zz, r] of [[-0.25, 0.6, 0.15, 0.5], [0.05, 0.64, 0.22, -0.3], [0.28, 0.58, 0.1, -0.6], [-0.1, 0.62, -0.15, 0.2], [0.2, 0.6, -0.25, -0.2]]) { const t = add(0.32, 0.22, 0.32, hair, x, y, zz); t.rotation.z = r; t.rotation.x = 0.3; } add(0.5, 0.18, 0.16, hair, -0.12, 0.25, 0.36).rotation.z = 0.25; }
+    if (look.hair === 'ondulado') { add(0.88, 0.32, 0.86, hair, 0, 0.42, -0.02); add(0.86, 0.16, 0.2, hair, 0.08, 0.3, 0.34); add(0.96, 0.7, 0.3, hair, 0, -0.05, -0.36); add(1.04, 0.5, 0.36, hair, 0, -0.55, -0.32); for (const sx of [-1, 1]) { add(0.22, 0.75, 0.6, hair, sx * 0.47, 0.0, -0.1); add(0.26, 0.5, 0.5, hair, sx * 0.5, -0.55, -0.05); } }
+    if (look.hair === 'arcoiris') { top(); const rb = ['#ff5a8a', '#ffb43a', '#ffe14a', '#5ad06a', '#4ab0ff', '#b07aff']; rb.forEach((c, i) => { add(0.15, 1.1, 0.28, c, -0.42 + i * 0.168, -0.2, -0.34); }); for (const sx of [-1, 1]) { add(0.18, 0.95, 0.6, sx < 0 ? '#ff9ad0' : '#9ad0ff', sx * 0.43, -0.12, -0.1); } }
     if (look.hair === 'espetado') { add(0.82, 0.22, 0.82, hair, 0, 0.4, -0.02); for (const [x, zz] of [[-0.22, 0.1], [0, -0.05], [0.22, 0.12], [0.1, -0.25], [-0.12, -0.25]]) add(0.2, 0.42, 0.2, hair, x, 0.62, zz); add(0.84, 0.4, 0.3, hair, 0, 0.14, -0.3); }
   } else if (look.hair !== 'nenhum' && look.hair !== 'moicano' && look.hair !== 'espetado') {
     add(0.84, 0.4, 0.3, hair, 0, 0.1, -0.3);
-    if (look.hair === 'comprido') { add(0.18, 0.8, 0.62, hair, -0.42, -0.1, -0.12); add(0.18, 0.8, 0.62, hair, 0.42, -0.1, -0.12); }
+    if (look.hair === 'comprido' || look.hair === 'ondulado' || look.hair === 'arcoiris') { add(0.18, 0.8, 0.62, hair, -0.42, -0.1, -0.12); add(0.18, 0.8, 0.62, hair, 0.42, -0.1, -0.12); }
   }
   if (!job.hat || job.hat === 'medico') {
     if (acc === 'bone') { add(0.84, 0.3, 0.84, accC, 0, 0.42, 0); add(0.84, 0.07, 0.44, accC, 0, 0.3, 0.6); add(0.3, 0.3, 0.06, '#ffffff', 0, 0.42, 0.44); }
@@ -1269,6 +1289,8 @@ function dressRig(rig, look) {
     if (acc === 'laco') { add(0.26, 0.24, 0.2, accC, 0.24, 0.6, -0.05); add(0.26, 0.24, 0.2, accC, 0.52, 0.6, -0.05); add(0.1, 0.14, 0.22, '#ffffff', 0.38, 0.6, -0.05); }
     if (acc === 'fones') { add(0.9, 0.1, 0.32, '#333', 0, 0.44, 0); add(0.16, 0.34, 0.34, accC, -0.45, 0.04, 0); add(0.16, 0.34, 0.34, accC, 0.45, 0.04, 0); }
     if (acc === 'coroa') { add(0.84, 0.2, 0.84, '#ffd34a', 0, 0.58, 0); for (const [x, zz] of [[-0.3, 0.3], [0.3, 0.3], [-0.3, -0.3], [0.3, -0.3], [0, 0.4]]) add(0.14, 0.24, 0.14, '#ffd34a', x, 0.78, zz); add(0.12, 0.12, 0.12, accC, 0, 0.9, 0.4); }
+    if (acc === 'orelhas') { for (const sx of [-1, 1]) { const e = add(0.26, 0.3, 0.12, accC, sx * 0.26, 0.5, 0); e.rotation.z = sx * -0.2; add(0.13, 0.16, 0.05, '#ffb3d1', sx * 0.26, 0.48, 0.06); } }
+    if (acc === 'colar') { const ch = box(0.6, 0.05, 0.05, '#ffd34a', 0, 0.42, 0.27, rig.torso); ch.rotation.z = 0; rig.accessories.push(ch); const pe = box(0.14, 0.2, 0.06, accC, 0, 0.22, 0.28, rig.torso); rig.accessories.push(pe); const l1 = box(0.04, 0.24, 0.04, '#ffd34a', -0.16, 0.32, 0.27, rig.torso); l1.rotation.z = -0.6; rig.accessories.push(l1); const l2 = box(0.04, 0.24, 0.04, '#ffd34a', 0.16, 0.32, 0.27, rig.torso); l2.rotation.z = 0.6; rig.accessories.push(l2); }
     if (acc === 'tiara') { add(0.86, 0.1, 0.12, accC, 0, 0.46, 0.22); add(0.14, 0.2, 0.14, '#ffd34a', 0, 0.58, 0.22); }
   }
   const gl = look.glasses || 'nenhum', gc = look.glassesColor || '#ff4a4a';
@@ -1287,7 +1309,7 @@ function dressRig(rig, look) {
   if (look.skin !== undefined) {
     const skinM = mat(look.skin);
     rig.head.material = [skinM, skinM, skinM, skinM, new THREE.MeshLambertMaterial({ map: faceTexture(look.skin, look.expr || 'feliz') }), skinM];
-    rig.armL.children.forEach(c => c.material = skinM); rig.armR.children.forEach(c => c.material = skinM);
+    if (rig.armL.children[0]) rig.armL.children[0].material = skinM; if (rig.armR.children[0]) rig.armR.children[0].material = skinM;
   }
   const merged = mergeChildren(rig.head);
   rig.accessories = rig.accessories.filter(a => a.parent).concat(merged);
@@ -1715,12 +1737,14 @@ function kidSay(k, text) {
 for (let i = 0; i < KID_NAMES.length; i++) {
   const look = {
     skin: SKIN_LIST[i % SKIN_LIST.length], shirt: SHIRT_LIST[i % SHIRT_LIST.length], pants: SHIRT_LIST[(i + 5) % SHIRT_LIST.length],
-    hair: ['curto', 'comprido', 'tranca', 'espetado', 'chiquinhas', 'cacheado', 'coque', 'curto', 'comprido', 'moicano'][i % 10],
+    hair: ['baguncado', 'arcoiris', 'tranca', 'espetado', 'ondulado', 'cacheado', 'coque', 'curto', 'comprido', 'moicano'][i % 10],
     hairColor: ['#111', '#3b2414', '#e0b030', '#d0502a', '#7a4a2a', '#111', '#b05aff', '#e0b030', '#3b2414', '#3aa0ff'][i % 10], job: 'cidadao',
     expr: ['feliz', 'sorriso', 'piscada', 'feliz', 'sapeca', 'surpreso', 'feliz', 'sorriso', 'feliz', 'piscada'][i % 10],
     shirtPattern: ['listras', 'liso', 'estrela', 'raio', 'coracao', 'bolinhas', 'liso', 'listras', 'estrela', 'liso'][i % 10],
     shirt2: ['#ffffff', '#ffffff', '#ffd34a', '#ffd34a', '#ff4a4a', '#ffffff', '#ffffff', '#333333', '#ffffff', '#ffffff'][i % 10],
-    accessory: ['nenhum', 'cowboy', 'laco', 'bone', 'festa', 'fones', 'tiara', 'gorro', 'cartola', 'palha'][i % 10],
+    accessory: ['nenhum', 'cowboy', 'laco', 'bone', 'orelhas', 'fones', 'tiara', 'gorro', 'colar', 'palha'][i % 10],
+    shirtStyle: ['moletom', 'camiseta', 'cropped', 'camiseta', 'moletom', 'regata', 'camiseta', 'moletom', 'camiseta', 'regata'][i % 10],
+    pantsStyle: ['calca', 'calca', 'saia', 'shorts', 'calca', 'shorts', 'saia', 'calca', 'calca', 'shorts'][i % 10],
     glasses: ['escuros', 'nenhum', 'coracao', 'nenhum', 'nenhum', 'redondos', 'nenhum', 'nerd', 'nenhum', 'estrela'][i % 10],
     glassesColor: ['#ff4a4a', '#ff4a4a', '#ff7ad9', '#2fbf5b', '#ffd34a', '#3aa0ff', '#b05aff', '#333333', '#ff4a4a', '#ffd34a'][i % 10],
     shoeStyle: ['tenis', 'bota', 'tenis', 'luz', 'chinelo', 'tenis', 'patins', 'tenis', 'bota', 'luz'][i % 10],
@@ -1797,7 +1821,7 @@ function randomLook(extra = {}) {
     skin: randOf(SKIN_LIST), shirt: randOf(SHIRT_LIST), pants: randOf(PANTS_POOL), hair: randOf(HAIR_POOL), hairColor: randOf(HAIRC_POOL),
     job: 'cidadao', expr: randOf(['feliz', 'sorriso', 'sorriso', 'piscada']), shirtPattern: randOf(['liso', 'liso', 'listras', 'liso', 'estrela']),
     shirt2: '#ffffff', accessory: randOf(['nenhum', 'nenhum', 'nenhum', 'bone', 'gorro', 'palha']), accColor: randOf(SHIRT_LIST),
-    glasses: randOf(['nenhum', 'nenhum', 'nenhum', 'redondos', 'escuros']), glassesColor: '#333333', shoeStyle: 'tenis', shoes: randOf(['#ffffff', '#333333', '#8a5a2b']),
+    glasses: randOf(['nenhum', 'nenhum', 'nenhum', 'redondos', 'escuros']), shirtStyle: randOf(['camiseta', 'camiseta', 'moletom', 'regata']), pantsStyle: randOf(['calca', 'calca', 'shorts', 'saia']), glassesColor: '#333333', shoeStyle: 'tenis', shoes: randOf(['#ffffff', '#333333', '#8a5a2b']),
   }, extra);
 }
 const peds = [];
@@ -2422,7 +2446,7 @@ panel.addEventListener('pointerdown', e => e.stopPropagation());
 
 const SKINS = ['#ffdbac', '#f1c27d', '#e0ac69', '#c68642', '#8d5524', '#5a3a1e'];
 const COLORS = ['#ff4a4a', '#ff9a3a', '#ffd34a', '#2fbf5b', '#3aa0ff', '#1f3f8f', '#b05aff', '#ff7ad9', '#ffffff', '#333333', '#8a5a2b', '#2b3a55'];
-const HAIRS = [['nenhum', 'Careca', '🥚'], ['curto', 'Curto', '💇'], ['comprido', 'Comprido', '👩'], ['cacheado', 'Cacheado', '🦱'], ['espetado', 'Espetado', '🌵'], ['tranca', 'Trança', '🎀'], ['chiquinhas', 'Chiquinhas', '👧'], ['coque', 'Coque', '🍥'], ['moicano', 'Moicano', '🦔']];
+const HAIRS = [['nenhum', 'Careca', '🥚'], ['baguncado', 'Bagunçado', '💨'], ['ondulado', 'Ondulado', '🌊'], ['arcoiris', 'Arco-íris', '🌈'], ['curto', 'Curto', '💇'], ['comprido', 'Comprido', '👩'], ['cacheado', 'Cacheado', '🦱'], ['espetado', 'Espetado', '🌵'], ['tranca', 'Trança', '🎀'], ['chiquinhas', 'Chiquinhas', '👧'], ['coque', 'Coque', '🍥'], ['moicano', 'Moicano', '🦔']];
 const HAIR_COLORS = ['#111111', '#3b2414', '#7a4a2a', '#e0b030', '#d0502a', '#ff7ad9', '#3aa0ff', '#eeeeee'];
 
 function el(html) { const d = document.createElement('div'); d.innerHTML = html.trim(); return d.firstChild; }
@@ -2471,13 +2495,17 @@ function renderPanel(name) {
     grid(GLASSES, 'glasses');
     panelBody.appendChild(section('Cor dos óculos'));
     panelBody.appendChild(swatches(COLORS, save.glassesColor, c => pick('glassesColor', c)));
-    panelBody.appendChild(section('Camiseta'));
+    panelBody.appendChild(section('Roupa'));
+    grid(SHIRT_STYLES, 'shirtStyle', true);
+    panelBody.appendChild(section('Cor da roupa'));
     panelBody.appendChild(swatches(COLORS, save.shirt, c => pick('shirt', c, true)));
     panelBody.appendChild(section('Estampa'));
     grid(SHIRT_PATTERNS, 'shirtPattern', true);
     panelBody.appendChild(section('Cor da estampa'));
     panelBody.appendChild(swatches(COLORS, save.shirt2, c => pick('shirt2', c, true)));
-    panelBody.appendChild(section('Calça'));
+    panelBody.appendChild(section('Calça, shorts ou saia'));
+    grid(PANTS_STYLES, 'pantsStyle', true);
+    panelBody.appendChild(section('Cor'));
     panelBody.appendChild(swatches(COLORS, save.pants, c => pick('pants', c, true)));
     panelBody.appendChild(section('Tênis'));
     grid(SHOE_STYLES, 'shoeStyle');

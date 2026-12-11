@@ -40,6 +40,13 @@ sem perder o desempenho no tablet.
 - [x] Otimização: ruas em uma malha só, peças dos carros/bonecos juntas e tudo que está longe fica escondido
 - [ ] Trânsito respeitando semáforos (Sprint 5)
 
+## Sprint 4b: Avatares ✅
+- [x] Proporções de bonecos de bloco (braços da largura das pernas)
+- [x] Roupas: camiseta, moletom com capuz, regata e cropped; calça, shorts e saia
+- [x] Cabelos novos: bagunçado, ondulado e arco-íris
+- [x] Acessórios novos: orelhas de gato e colar com pingente
+- [x] Crianças e pedestres usam as roupas novas
+
 ## Sprint 5: Coisas para fazer + polimento para o tablet
 - [ ] Interações: comprar no mercado, pedir lanche, assistir filme no cinema, tomar banho, cozinhar
 - [ ] Decorar a casa e trocar cores
