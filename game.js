@@ -67,7 +67,9 @@ function mat(color, opts = {}) {
 }
 const boxGeo = new THREE.BoxGeometry(1, 1, 1);
 const winMat = new THREE.MeshLambertMaterial({ color: '#7fc8f8', emissive: '#000000' });
-const glassMat = new THREE.MeshLambertMaterial({ color: '#3f6f9f', emissive: '#000000' });
+const glassMat = new THREE.MeshLambertMaterial({ color: '#7fb4dc', emissive: '#000000' });
+const glintMat = new THREE.MeshLambertMaterial({ color: '#dff3ff', emissive: '#000000' });
+const plinthMat = new THREE.MeshLambertMaterial({ color: '#8d8880' });
 const pineGeo = new THREE.ConeGeometry(1, 1, 7); pineGeo.translate(0, 0.5, 0);
 const hillGeo = new THREE.SphereGeometry(1, 12, 7);
 const BATCH_GEOS = new Set([boxGeo, pineGeo]);
@@ -313,16 +315,45 @@ function building({ name, x, z, w, d, h = 6, wall = '#ddd', trim = '#fff', roof 
       }
     }
     // windows (decor, outside)
+    const out = (key === 'n' || key === 'w') ? -1 : 1;
+    // u = posição ao longo da parede, o = distância para fora
+    const F = (u, y, o, wa, ha, da, m) => s.ax === 'x' ? box(wa, ha, da, m, u, y, s.c + out * (WALL_T / 2 + o), group, false) : box(da, ha, wa, m, s.c + out * (WALL_T / 2 + o), y, u, group, false);
+    const fancyWin = (p, y, ww, wh) => {
+      F(p, y, 0.03, ww + 0.34, wh + 0.34, 0.08, mat(trim)); F(p, y, 0.08, ww, wh, 0.12, winMat);
+      F(p, y, 0.15, 0.09, wh, 0.05, mat(trim)); F(p, y + wh * 0.2, 0.15, ww, 0.08, 0.05, mat(trim));
+      F(p - ww * 0.3, y, 0.15, ww * 0.1, wh * 0.6, 0.02, glintMat); F(p - ww * 0.12, y, 0.15, ww * 0.04, wh * 0.6, 0.02, glintMat);
+      F(p, y - wh / 2 - 0.14, 0.14, ww + 0.5, 0.12, 0.32, mat(trim));
+    };
     if (windows && !glass) {
+      const signW = sign ? Math.min(10, Math.max(w, d) * 0.6) : 0;
       const n = Math.floor(s.len / 6);
       for (let i = 0; i < n; i++) {
         const p = s.mid - s.len / 2 + (i + 0.5) * (s.len / n);
-        if (key === facing && Math.abs(p - s.mid) < doorW) continue;
-        const out = (key === 'n' || key === 'w') ? -1 : 1;
-        if (s.ax === 'x') { box(2.3, 1.9, 0.08, '#ffffff', p, h * 0.6, s.c + out * (WALL_T / 2 + 0.03), group, false); box(2, 1.6, 0.12, winMat, p, h * 0.6, s.c + out * (WALL_T / 2 + 0.08), group, false); }
-        else { box(0.08, 1.9, 2.3, '#ffffff', s.c + out * (WALL_T / 2 + 0.03), h * 0.6, p, group, false); box(0.12, 1.6, 2, winMat, s.c + out * (WALL_T / 2 + 0.08), h * 0.6, p, group, false); }
+        if (key === facing && Math.abs(p - s.mid) < Math.max(doorW, signW / 2 + 1.5)) continue;
+        fancyWin(p, h * 0.62, 2, 1.6);
+      }
+      // janelões no térreo dos dois lados da porta
+      if (key === facing) for (const sd of [-1, 1]) {
+        const p = s.mid + sd * (doorW / 2 + 1.9);
+        if (Math.abs(p - s.mid) + 1.6 < s.len / 2) fancyWin(p, 1.75, 2.4, 2.0);
       }
     }
+    if (key === facing) {
+      // moldura da porta, toldo e vasos de planta
+      const tm = mat(trim);
+      F(s.mid - doorW / 2 - 0.12, DOOR_H / 2, 0.05, 0.24, DOOR_H, 0.14, tm); F(s.mid + doorW / 2 + 0.12, DOOR_H / 2, 0.05, 0.24, DOOR_H, 0.14, tm);
+      F(s.mid, DOOR_H + 0.12, 0.05, doorW + 0.48, 0.24, 0.14, tm);
+      F(s.mid, DOOR_H + 0.3, 0.8, doorW + 1.4, 0.16, 1.6, mat(roof));
+      F(s.mid, DOOR_H + 0.18, 1.55, doorW + 1.4, 0.12, 0.1, tm);
+      for (const sd of [-1, 1]) {
+        const p = s.mid + sd * (doorW / 2 + 0.75);
+        F(p, 0.35, 0.45, 0.6, 0.7, 0.6, mat('#e8e4dc')); F(p, 1.0, 0.45, 0.62, 0.7, 0.62, mat('#3fae45')); F(p, 1.5, 0.45, 0.4, 0.4, 0.4, mat('#4cc456'));
+        const cx = s.ax === 'x' ? p : s.c + out * (WALL_T / 2 + 0.45), cz = s.ax === 'x' ? s.c + out * (WALL_T / 2 + 0.45) : p;
+        circleColliders.push({ x: cx, z: cz, r: 0.4 });
+      }
+    }
+    // base de pedra
+    for (const [a, b2] of key === facing ? [[s.mid - s.len / 2 - 0.05, s.mid - doorW / 2 - 0.24], [s.mid + doorW / 2 + 0.24, s.mid + s.len / 2 + 0.05]] : [[s.mid - s.len / 2 - 0.05, s.mid + s.len / 2 + 0.05]]) F((a + b2) / 2, 0.23, 0.02, b2 - a, 0.45, 0.06, plinthMat);
   }
   // trim stripe
   box(w + 0.3, 0.4, 0.4, mat(trim), x, h - 0.2, minZ, group, false);
@@ -620,8 +651,20 @@ function house(x, z, facing, idx) {
   B(T, H, 6, inW, 0.5, H / 2, -3, true);
   // janelas (moldura escura + vidro)
   const win = (w, h, lx, ly, lz, side = false) => {
-    if (side) { B(0.12, h + 0.2, w + 0.2, acc, lx, ly, lz, false, false); B(0.16, h, w, glassMat, lx, ly, lz, false, false); }
-    else { B(w + 0.2, h + 0.2, 0.12, acc, lx, ly, lz, false, false); B(w, h, 0.16, glassMat, lx, ly, lz, false, false); }
+    const o = side ? (lx < 0 ? -1 : 1) : (lz < 0 ? -1 : 1);
+    // u = posição ao longo da parede, out = quanto sai para fora
+    const P = (u, y, out, wa, ha, da, col) => side ? B(da, ha, wa, col, lx + o * out, y, lz + u, false, false) : B(wa, ha, da, col, lx + u, y, lz + o * out, false, false);
+    P(0, ly, 0, w + 0.36, h + 0.36, 0.12, acc);                       // moldura
+    P(0, ly, 0.03, w, h, 0.16, glassMat);                             // vidro
+    if (w > 1.4) for (let k = 1; k < Math.round(w / 1.4); k++) P(-w / 2 + k * w / Math.round(w / 1.4), ly, 0.1, 0.09, h, 0.08, acc); // divisórias
+    if (h > 1.5) P(0, ly + h * 0.22, 0.1, w, 0.08, 0.08, acc);
+    P(-w * 0.3, ly + h * 0.05, 0.12, Math.min(0.3, w * 0.1), h * 0.62, 0.02, glintMat);        // reflexo
+    P(-w * 0.3 + Math.min(0.45, w * 0.16), ly + h * 0.05, 0.12, Math.min(0.12, w * 0.04), h * 0.62, 0.02, glintMat);
+    P(0, ly - h / 2 - 0.16, 0.14, w + 0.6, 0.12, 0.38, '#f4f4f2');     // peitoril
+    if (!side && o > 0 && ly - h / 2 > 1.3) {                          // floreira
+      P(0, ly - h / 2 - 0.42, 0.32, w * 0.9, 0.36, 0.42, wood);
+      for (let k = 0; k < Math.floor(w * 2); k++) P(-w * 0.42 + (k + 0.5) * (w * 0.84 / Math.floor(w * 2)), ly - h / 2 - 0.12, 0.32, 0.26, 0.26, 0.26, ['#ff5a8a', '#ffd34a', '#ffffff', '#b05aff', '#ff7a3a'][(k + idx) % 5]);
+    }
   };
   win(2.2, 2.4, -5.6, 2.0, 6.2);
   win(5.6, 1.4, 1.8, 2.6, 6.2);
@@ -636,6 +679,12 @@ function house(x, z, facing, idx) {
   // porta aberta (a folha fica encostada na parede de dentro)
   B(0.1, 3.2, 2.2, wood, -1.9, 1.6, 4.9, false, false);
   B(3.2, 0.18, 1.2, '#cfcfcf', -3, 0.09, 6.7, false, false); // degrau
+  // moldura da porta, colunas da varanda e base de pedra
+  B(0.24, 3.6, 0.24, acc, -4.25, 1.8, 6.22, false, false); B(0.24, 3.6, 0.24, acc, -1.75, 1.8, 6.22, false, false); B(2.74, 0.24, 0.24, acc, -3, 3.55, 6.22, false, false);
+  B(0.18, 0.14, 0.1, '#ffffff', -3, 3.82, 6.24, false, false);
+  for (const cx of [-7.05, 4.95]) { B(0.34, H, 0.34, acc, cx, H / 2, 6.62, false, true); B(0.5, 0.2, 0.5, acc, cx, 0.1, 6.62, false, false); }
+  B(2.8, 0.45, 0.08, plinthMat, -5.6, 0.23, 6.2, false, false); B(6.8, 0.45, 0.08, plinthMat, 1.6, 0.23, 6.2, false, false);
+  B(0.08, 0.45, 12, plinthMat, -7.2, 0.23, 0, false, false); B(0.08, 0.45, 12, plinthMat, 11.2, 0.23, 0, false, false);
   // luminárias na fachada
   B(0.25, 0.4, 0.2, '#fff7c2', -4.5, 3.0, 6.25, false, false); B(0.25, 0.4, 0.2, '#fff7c2', -1.5, 3.0, 6.25, false, false);
 
@@ -5955,4 +6004,4 @@ drawMinimapStatic();
 updateHUD();
 refreshMyPet();
 loop();
-window.vg = { WASH, PAINT, paintCar, get washing() { return washing; }, FARM, farmAnimals, eggs, spawnEgg, isFreeSpot, startParty, blowCandles, get party() { return party; }, canBuildSnowman, snowmanAction, xmasOn, snowmen, snowballs, get snowCover() { return snowCover; }, buildSnowman, startRace, get race() { return race; }, rivals, raceKart, RACE_WP, camera, scene, THREE, GARDEN, plots, plant, waterPlot, harvest, plotStage, refreshPlot, addXp, STICKERS, startHide, get hideGame() { return hideGame; }, startQuiz, get quiz() { return quiz; }, petTrick, get myPet() { return myPet; }, BUS_STOPS, get taskObj() { return task; }, train, boardTrain, leaveTrain, startFireworks, fireworks, trackAt, STATIONS, startEmote, get emote() { return player.emote; }, kids2: kids, get swimming() { return swimming; }, get fishing() { return fishing; }, startFishing, DOCK, LAKE, renderer, colliders, roadSegs, rides, player, houses, vehicles, teleport, enterVehicle, coins, save, workers, kids, weather, get task() { return task; }, buildingAtTest: buildingAt, roofTops, gifts, peds, workersList: workers, newTask: () => { clearTask(); task = newTask(); if (task) setBeaconIcon(task.icon); return !!task; }, get tag() { return tagGame; }, get action() { return currentAction; }, setCam(y, p, d) { camYaw = y; camPitch = p; camDist = d; camFreeLook = -999; } };
+window.vg = { places, WASH, PAINT, paintCar, get washing() { return washing; }, FARM, farmAnimals, eggs, spawnEgg, isFreeSpot, startParty, blowCandles, get party() { return party; }, canBuildSnowman, snowmanAction, xmasOn, snowmen, snowballs, get snowCover() { return snowCover; }, buildSnowman, startRace, get race() { return race; }, rivals, raceKart, RACE_WP, camera, scene, THREE, GARDEN, plots, plant, waterPlot, harvest, plotStage, refreshPlot, addXp, STICKERS, startHide, get hideGame() { return hideGame; }, startQuiz, get quiz() { return quiz; }, petTrick, get myPet() { return myPet; }, BUS_STOPS, get taskObj() { return task; }, train, boardTrain, leaveTrain, startFireworks, fireworks, trackAt, STATIONS, startEmote, get emote() { return player.emote; }, kids2: kids, get swimming() { return swimming; }, get fishing() { return fishing; }, startFishing, DOCK, LAKE, renderer, colliders, roadSegs, rides, player, houses, vehicles, teleport, enterVehicle, coins, save, workers, kids, weather, get task() { return task; }, buildingAtTest: buildingAt, roofTops, gifts, peds, workersList: workers, newTask: () => { clearTask(); task = newTask(); if (task) setBeaconIcon(task.icon); return !!task; }, get tag() { return tagGame; }, get action() { return currentAction; }, setCam(y, p, d) { camYaw = y; camPitch = p; camDist = d; camFreeLook = -999; } };

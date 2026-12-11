@@ -181,3 +181,8 @@ sem perder o desempenho no tablet.
 - [x] Pátio de Pintura com chão de arco-íris: pare o carro em cima e aperte "🎨 Pintar carro" para escolher entre 12 cores
 - [x] Só o carro que você pintou muda de cor
 - [x] Novas missões e figurinhas: Carro brilhando 🫧 e Artista 🎨
+
+## Sprint 22: Fachadas mais bonitas 🏠🏫
+- [x] Janelas novas em todas as casas e prédios: vidro mais claro com reflexo, moldura, divisórias e peitoril
+- [x] Casas: floreira com flores debaixo da janela grande, moldura na porta, colunas segurando a varanda e base de pedra
+- [x] Lojas e prédios públicos: janelas não ficam mais por cima da placa (como na Escola), janelões no térreo dos dois lados da porta, moldura e toldo na entrada, vasos de planta e base de pedra
