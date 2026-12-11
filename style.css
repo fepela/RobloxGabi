@@ -60,6 +60,10 @@ button { font-family: inherit; cursor: pointer; }
 #playBtn { display: block; margin: 20px auto 0; font-size: 30px; font-weight: bold; color: #fff; background: #2fbf5b; border: none; border-radius: 18px; padding: 14px 40px; box-shadow: 0 5px 0 #1c8a3d; }
 #playBtn:active { transform: translateY(3px); box-shadow: 0 2px 0 #1c8a3d; }
 
+@media (max-height: 720px) {
+  .sideBtn { width: 56px; height: 56px; font-size: 28px; }
+  #sideMenu { gap: 7px; }
+}
 @media (max-height: 520px) {
   .sideBtn { width: 52px; height: 52px; font-size: 26px; }
   #sideMenu { gap: 6px; }

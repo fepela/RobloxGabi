@@ -12,7 +12,7 @@ const defaultSave = {
   expr: 'feliz', shirtPattern: 'liso', shirt2: '#ffffff', accessory: 'nenhum', accColor: '#ff4a4a', shoes: '#ffffff',
   glasses: 'nenhum', glassesColor: '#ff4a4a', shoeStyle: 'tenis', shirtStyle: 'camiseta', pantsStyle: 'calca',
   home: -1, decor: {}, coins: 0, pet: 'cachorro', petColor: '#d9a066', petName: 'Bolinha',
-  zombies: true, zombieLevel: 'facil', shadows: true, autoLight: true, lightLevel: 0,
+  zombies: true, zombieLevel: 'facil', shadows: true, autoLight: true, lightLevel: 0, sound: true, missions: [], missionsDone: 0,
 };
 let save = { ...defaultSave };
 try { Object.assign(save, JSON.parse(localStorage.getItem(SAVE_KEY) || '{}')); } catch (e) { /* ignore */ }
@@ -901,6 +901,58 @@ const rides = [];
   places.diversoes = { x: -100, z: 120, label: 'Diversões', icon: '🎡' };
   for (let i = 0; i < 10; i++) solidTree(rand(-155, -140), rand(84, 122), rand(0.8, 1.2));
 }
+// Parquinho no parque: balanço (usa o sistema de brinquedos) e escorregador
+{
+  const sx = 90, sz = -86;
+  const frame = new THREE.Group(); frame.position.set(sx, 0, sz); scene.add(frame);
+  for (const px of [-4, 4]) for (const pz of [-1.2, 1.2]) { const p = box(0.22, 4.0, 0.22, '#ff7a3a', px, 1.9, pz * 0.9, frame); p.rotation.x = -pz * 0.28; }
+  box(8.4, 0.25, 0.25, '#ff7a3a', 0, 3.75, 0, frame);
+  circleColliders.push({ x: sx - 4, z: sz, r: 0.5 }, { x: sx + 4, z: sz, r: 0.5 });
+  const seats = [], pivots = [];
+  for (const [ox, col] of [[-1.8, '#3aa0ff'], [1.8, '#ff5a8a']]) {
+    const pv = new THREE.Group(); pv.position.set(sx + ox, 3.7, sz); pv.userData.noBatch = true; scene.add(pv);
+    box(0.04, 2.9, 0.04, '#cfd4da', -0.45, -1.45, 0, pv, false); box(0.04, 2.9, 0.04, '#cfd4da', 0.45, -1.45, 0, pv, false);
+    box(1.1, 0.12, 0.55, col, 0, -2.9, 0, pv);
+    const seat = new THREE.Group(); seat.position.set(0, -2.9, 0); pv.add(seat);
+    mergeChildren(pv); pivots.push(pv); seats.push(seat);
+  }
+  rides.push({ name: 'Balanço', icon: '🪁', base: { x: sx, z: sz + 3.2 }, spin: (t) => { pivots.forEach((p, i) => { p.rotation.x = Math.sin(t * 2.2 + i * 1.7) * 0.75; }); }, seats, seatOff: new THREE.Vector3(0, -0.15, 0) });
+  mapRects.push({ x: sx, z: sz, w: 9, d: 3, color: '#ff7a3a' });
+}
+const slide = { x: 128, z: -86 };
+{
+  const g = new THREE.Group(); g.position.set(slide.x, 0, slide.z); scene.add(g);
+  // escada
+  for (const pz of [-0.6, 0.6]) box(0.15, 3.0, 0.15, '#2fbf5b', -3.2, 1.5, pz, g);
+  for (let k = 0; k < 6; k++) box(0.12, 0.1, 1.2, '#ffd34a', -3.2, 0.4 + k * 0.45, 0, g);
+  // plataforma com telhadinho
+  box(1.6, 0.18, 1.6, '#3aa0ff', -2.4, 2.7, 0, g);
+  for (const [px, pz] of [[-3.1, -0.7], [-3.1, 0.7], [-1.7, -0.7], [-1.7, 0.7]]) box(0.12, 1.8, 0.12, '#2fbf5b', px, 3.6, pz, g);
+  const roofM = new THREE.Mesh(new THREE.ConeGeometry(1.35, 0.9, 4), mat('#ff5a5a')); roofM.position.set(-2.4, 4.9, 0); roofM.rotation.y = Math.PI / 4; g.add(roofM);
+  // rampa
+  const len = Math.hypot(6, 2.4), ang = Math.atan2(2.4, 6);
+  const ramp = box(len, 0.14, 1.2, '#ff5a8a', 1.4, 1.5, 0, g); ramp.rotation.z = -ang;
+  for (const pz of [-0.62, 0.62]) { const r = box(len, 0.35, 0.08, '#ffd34a', 1.4, 1.7, pz, g); r.rotation.z = -ang; }
+  box(1.2, 0.14, 1.2, '#ff5a8a', 4.9, 0.25, 0, g);
+  circleColliders.push({ x: slide.x - 2.4, z: slide.z, r: 0.9 });
+  mapRects.push({ x: slide.x, z: slide.z, w: 9, d: 2, color: '#ff5a8a' });
+}
+function startSlide() {
+  player.slide = { t: 0 }; mission('slide');
+}
+function updateSlide(dt) {
+  if (!player.slide) return false;
+  const s = player.slide; s.t += dt;
+  const rig = player.rig;
+  let x, y;
+  if (s.t < 1.2) { const k = s.t / 1.2; x = slide.x - 3.6; y = k * 2.8; rig.armL.rotation.x = rig.armR.rotation.x = -2.6 + Math.sin(s.t * 14) * 0.4; rig.legL.rotation.x = Math.sin(s.t * 14) * 0.6; rig.legR.rotation.x = -rig.legL.rotation.x; player.heading = Math.PI / 2; }
+  else if (s.t < 1.6) { const k = (s.t - 1.2) / 0.4; x = slide.x - 3.6 + k * 1.4; y = 2.8; player.heading = Math.PI / 2; if (!s.whee) { s.whee = true; sfx('boing'); toast('🛝 Uhuuuu!'); } }
+  else if (s.t < 2.6) { const k = (s.t - 1.6) / 1.0, e = k * k; x = slide.x - 2.2 + e * 6.6; y = 2.8 - e * 2.4; rig.legL.rotation.x = rig.legR.rotation.x = -1.4; rig.armL.rotation.x = rig.armR.rotation.x = -2.8; }
+  else { player.slide = null; player.pos.set(slide.x + 6.2, 0, slide.z); player.vy = 0; return false; }
+  player.pos.set(x, y, slide.z);
+  rig.group.position.set(x, y + (s.t >= 1.6 ? -0.4 : 0), slide.z); rig.group.rotation.set(0, player.heading, 0);
+  return true;
+}
 // Mobiliário urbano: postes, pontos de ônibus, hidrantes e lixeiras
 {
   let k = 0;
@@ -1624,6 +1676,7 @@ function updateFlight(dt, mx, my) {
   const v = player.vehicle, d = v.def;
   const up = held.up || keys.Space, down = held.down || keys.KeyF || keys.ShiftLeft;
   const air = v.pos.y > 0.05;
+  if (v.pos.y > 6 && !v.flew) { v.flew = true; mission('fly'); }
   let vy = 0;
   if (d.fly === 'plane') {
     const throttle = -clamp(my, -1, 1);
@@ -1714,6 +1767,7 @@ function spawnVehicle(type) {
   enterVehicle(v);
 }
 function enterVehicle(v) {
+  sfx('door'); mission('enter'); v.flew = false;
   player.vehicle = v; player.rig.group.visible = false;
   v.sirenOn = !!v.def.siren;
   if (v.def.fly === 'plane') toast('✈️ Joystick pra frente: acelera e decola! ⬆️ sobe  ⬇️ desce');
@@ -1860,6 +1914,85 @@ const HAIR_POOL = ['curto', 'comprido', 'cacheado', 'coque', 'curto', 'tranca', 
 const HAIRC_POOL = ['#111111', '#3b2414', '#7a4a2a', '#e0b030', '#d0502a', '#eeeeee', '#111111'];
 const PANTS_POOL = ['#2b3a55', '#333333', '#5a3a2a', '#3a5a8a', '#8a8f98', '#1f3f8f', '#6a4a2a'];
 const randOf = (a) => a[Math.floor(Math.random() * a.length)];
+
+// ---------------------------------------------------------------------------
+// Sons feitos na hora (sem arquivos): moeda, pulo, boing, compra, vitória...
+// ---------------------------------------------------------------------------
+let actx = null;
+function audioOn() {
+  if (actx || !save.sound) return;
+  try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { actx = null; }
+}
+function tone(freq, dur, type = 'sine', vol = 0.15, when = 0, slide = 0) {
+  if (!actx || !save.sound) return;
+  const t0 = actx.currentTime + when;
+  const o = actx.createOscillator(), g = actx.createGain();
+  o.type = type; o.frequency.setValueAtTime(freq, t0);
+  if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(40, freq + slide), t0 + dur);
+  g.gain.setValueAtTime(vol, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+  o.connect(g); g.connect(actx.destination); o.start(t0); o.stop(t0 + dur + 0.02);
+}
+const SFX = {
+  coin: () => { tone(988, 0.08, 'square', 0.06); tone(1319, 0.18, 'square', 0.06, 0.07); },
+  jump: () => tone(300, 0.15, 'triangle', 0.08, 0, 300),
+  boing: () => tone(160, 0.35, 'sine', 0.18, 0, 500),
+  buy: () => { tone(660, 0.1, 'triangle', 0.1); tone(880, 0.15, 'triangle', 0.1, 0.09); },
+  yum: () => { tone(500, 0.08, 'sine', 0.1); tone(420, 0.08, 'sine', 0.1, 0.1); tone(560, 0.12, 'sine', 0.1, 0.2); },
+  yay: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.22, 'triangle', 0.12, i * 0.11)),
+  pop: () => tone(700, 0.12, 'square', 0.07, 0, -500),
+  door: () => { tone(220, 0.08, 'square', 0.05); tone(180, 0.1, 'square', 0.05, 0.08); },
+  horn: () => { tone(392, 0.35, 'sawtooth', 0.06); tone(494, 0.35, 'sawtooth', 0.05); },
+  bubble: () => { for (let i = 0; i < 6; i++) tone(500 + Math.random() * 700, 0.08, 'sine', 0.06, i * 0.07, 300); },
+  click: () => tone(1200, 0.04, 'square', 0.04),
+};
+function sfx(name) { if (save.sound && actx && SFX[name]) try { SFX[name](); } catch (e) { /* ignore */ } }
+
+// ---------------------------------------------------------------------------
+// Missões: três tarefas por vez, cada uma dá moedas
+// ---------------------------------------------------------------------------
+const MISSIONS = [
+  { id: 'moedas', icon: '🪙', text: 'Pegue 5 moedas', ev: 'coin', goal: 5, reward: 3 },
+  { id: 'sorvete', icon: '🍦', text: 'Tome um sorvete', ev: 'eat:🍦', goal: 1, reward: 3 },
+  { id: 'pizza', icon: '🍕', text: 'Coma uma pizza', ev: 'eat:🍕', goal: 1, reward: 4 },
+  { id: 'pao', icon: '🥐', text: 'Compre pão na padaria', ev: 'eat:🥐', goal: 1, reward: 2 },
+  { id: 'pet', icon: '💛', text: 'Faça carinho no seu pet 3 vezes', ev: 'cuddle', goal: 3, reward: 2 },
+  { id: 'filme', icon: '🎬', text: 'Assista a um filme no cinema', ev: 'movie', goal: 1, reward: 3 },
+  { id: 'roda', icon: '🎡', text: 'Ande na roda-gigante', ev: 'ride:Roda-gigante', goal: 1, reward: 3 },
+  { id: 'carrossel', icon: '🎠', text: 'Ande no carrossel', ev: 'ride:Carrossel', goal: 1, reward: 3 },
+  { id: 'carros', icon: '🚗', text: 'Entre em 3 veículos', ev: 'enter', goal: 3, reward: 3 },
+  { id: 'voar', icon: '✈️', text: 'Voe de avião ou helicóptero', ev: 'fly', goal: 1, reward: 5 },
+  { id: 'dormir', icon: '💤', text: 'Durma numa cama', ev: 'sleep', goal: 1, reward: 2 },
+  { id: 'banho', icon: '🛁', text: 'Tome um banho de espuma', ev: 'bath', goal: 1, reward: 2 },
+  { id: 'cozinhar', icon: '🍳', text: 'Cozinhe no fogão de casa', ev: 'eat:🍳', goal: 1, reward: 2 },
+  { id: 'tv', icon: '📺', text: 'Ligue a TV de uma casa', ev: 'tv', goal: 1, reward: 1 },
+  { id: 'pulos', icon: '🦘', text: 'Pule 20 vezes', ev: 'jump', goal: 20, reward: 2 },
+  { id: 'zumbis', icon: '🧟', text: 'Derrote 3 zumbis à noite', ev: 'zombie', goal: 3, reward: 5 },
+  { id: 'escorregar', icon: '🛝', text: 'Desça no escorregador do parque', ev: 'slide', goal: 1, reward: 2 },
+  { id: 'balanco', icon: '🪁', text: 'Brinque no balanço do parque', ev: 'ride:Balanço', goal: 1, reward: 2 },
+];
+function newMission(except) {
+  const busy = new Set(save.missions.map(m => m.id).concat(except || []));
+  const pool = MISSIONS.filter(m => !busy.has(m.id) && (m.id !== 'zumbis' || save.zombies));
+  const m = randOf(pool); return { id: m.id, n: 0 };
+}
+function ensureMissions() {
+  save.missions = (save.missions || []).filter(m => MISSIONS.some(d => d.id === m.id));
+  while (save.missions.length < 3) save.missions.push(newMission());
+}
+function mission(ev, amount = 1) {
+  let changed = false;
+  for (let i = 0; i < save.missions.length; i++) {
+    const m = save.missions[i], d = MISSIONS.find(x => x.id === m.id);
+    if (!d || d.ev !== ev) continue;
+    m.n += amount; changed = true;
+    if (m.n >= d.goal) {
+      save.coins += d.reward; save.missionsDone = (save.missionsDone || 0) + 1;
+      save.missions[i] = newMission([m.id]);
+      setTimeout(() => { toast(`🎯 Missão cumprida: ${d.text}! +${d.reward} 🪙`); sfx('yay'); poof(player.pos, '#ffd34a', 18); updateHUD(); }, 300);
+    }
+  }
+  if (changed) { persist(); if (openPanel === 'missions') renderPanel('missions'); }
+}
 function randomLook(extra = {}) {
   return Object.assign({
     skin: randOf(SKIN_LIST), shirt: randOf(SHIRT_LIST), pants: randOf(PANTS_POOL), hair: randOf(HAIR_POOL), hairColor: randOf(HAIRC_POOL),
@@ -2004,7 +2137,7 @@ function updateCoins(dt, t) {
     if (!c.on) { c.respawn -= dt; if (c.respawn <= 0) placeCoin(c); _cs.set(0, 0, 0); }
     else {
       if (Math.hypot(player.pos.x - c.x, player.pos.z - c.z) < pr && player.pos.y < 3) {
-        c.on = false; c.respawn = rand(25, 45); save.coins += 1; persist(); updateHUD();
+        c.on = false; c.respawn = rand(25, 45); save.coins += 1; persist(); updateHUD(); sfx('coin'); mission('coin');
         poof({ x: c.x, z: c.z }, '#ffd34a', 6);
       }
       _cs.set(1, 1, 1);
@@ -2019,7 +2152,7 @@ let heldFood = null;
 function holdFood(icon, msg) {
   if (heldFood) player.rig.armR.remove(heldFood.s);
   const s = textSprite(icon, '#fff', 0.9); s.material.depthTest = true; s.position.set(0, -1.15, 0.35); player.rig.armR.add(s);
-  heldFood = { s, t: 2.6, msg };
+  heldFood = { s, t: 2.6, msg, icon };
 }
 function updateFood(dt) {
   if (!heldFood) return;
@@ -2028,7 +2161,7 @@ function updateFood(dt) {
   if (heldFood.t <= 0) {
     player.rig.armR.remove(heldFood.s); heldFood.s.material.map.dispose();
     player.hearts = Math.min(player.maxHearts, player.hearts + 1); updateHUD();
-    toast(heldFood.msg); heldFood = null;
+    toast(heldFood.msg); sfx('yum'); mission('eat:' + heldFood.icon); heldFood = null;
   }
 }
 const SHOP_ITEMS = {
@@ -2043,7 +2176,7 @@ const SHOP_ITEMS = {
 function buy(item) {
   if (save.coins < item.cost) { toast(`Precisa de ${item.cost} 🪙. Pegue moedas pela cidade! ✨`); return; }
   if (item.pet && !myPet) { toast('Escolha um pet primeiro! 🐾'); return; }
-  save.coins -= item.cost; persist(); updateHUD();
+  save.coins -= item.cost; persist(); updateHUD(); sfx('buy');
   if (item.heal) { player.hearts = player.maxHearts; updateHUD(); toast('💖 Pronto, novinho(a) em folha!'); return; }
   if (item.pet) { petCuddle(myPet); toast(`${myPet.name} amou o petisco! 🦴`); return; }
   holdFood(item.icon, item.msg);
@@ -2053,14 +2186,14 @@ const tvOnMat = new THREE.MeshBasicMaterial({ color: '#ff7ad9' });
 function updateTV(t) { tvOnMat.color.setHSL((t * 0.15) % 1, 0.8, 0.6); }
 let bathFx = 0;
 function takeBath(h) {
-  bathFx = 2.5; toast('🛁 Banho de espuma! Que cheirinho bom ✨');
+  bathFx = 2.5; toast('🛁 Banho de espuma! Que cheirinho bom ✨'); sfx('bubble'); mission('bath');
   for (let i = 0; i < 3; i++) poof({ x: h.spots.bath.x + rand(-1, 1), z: h.spots.bath.z + rand(-0.5, 0.5) }, '#ffffff', 10);
 }
 function houseActions() {
   for (const h of houses) {
     const s = h.spots, px = player.pos.x, pz = player.pos.z;
     if (Math.abs(px - h.x) > 14 || Math.abs(pz - h.z) > 14) continue;
-    if (Math.hypot(px - s.tv.x, pz - s.tv.z) < 3.2) return { icon: '📺', label: h.tvOn ? 'Desligar TV' : 'Ver TV', run: () => { h.tvOn = !h.tvOn; h.tv.material = h.tvOn ? tvOnMat : mat('#2a6adf'); if (h.tvOn) toast('📺 Passando desenho!'); } };
+    if (Math.hypot(px - s.tv.x, pz - s.tv.z) < 3.2) return { icon: '📺', label: h.tvOn ? 'Desligar TV' : 'Ver TV', run: () => { h.tvOn = !h.tvOn; h.tv.material = h.tvOn ? tvOnMat : mat('#2a6adf'); if (h.tvOn) { toast('📺 Passando desenho!'); mission('tv'); } sfx('click'); } };
     if (Math.hypot(px - s.bath.x, pz - s.bath.z) < 2.2) return { icon: '🛁', label: 'Tomar banho', run: () => takeBath(h) };
     if (Math.hypot(px - s.stove.x, pz - s.stove.z) < 2.0) return { icon: '🍳', label: 'Cozinhar', run: () => holdFood('🍳', 'Ovo frito delicioso! 🍳 +❤️') };
   }
@@ -2186,6 +2319,7 @@ function petHearts(p) {
   }
 }
 function petCuddle(p) {
+  if (p === myPet) mission('cuddle');
   p.happy = 2; p.vy = 6; petHearts(p);
   toast(`${p.name} adorou o carinho! 💛`);
 }
@@ -2268,7 +2402,8 @@ function killZombie(z, reward = true) {
   poof(z.pos, '#7fbf5a');
   scene.remove(z.rig.group);
   zombies.splice(zombies.indexOf(z), 1);
-  if (reward) { save.coins += 1; persist(); updateHUD(); }
+  if (reward) { save.coins += 1; persist(); updateHUD(); mission('zombie'); }
+  sfx('pop');
 }
 
 // ---------------------------------------------------------------------------
@@ -2432,7 +2567,7 @@ let movieT = 0, movieFrame = 0;
 function startMovie() {
   player.movie = { x: -35.2, z: 98 }; movieT = 0;
   cineScreen.mesh.material.map = movieTex; cineScreen.mesh.material.needsUpdate = true;
-  holdFood('🍿', 'Pipoca deliciosa! 🍿 +❤️'); toast('🎬 O filme vai começar! Mexa o controle para sair.');
+  holdFood('🍿', 'Pipoca deliciosa! 🍿 +❤️'); toast('🎬 O filme vai começar! Mexa o controle para sair.'); mission('movie');
 }
 function stopMovie() {
   player.movie = null; cineScreen.mesh.material.map = cineScreen.tex; cineScreen.mesh.material.needsUpdate = true;
@@ -2456,6 +2591,8 @@ function findAction() {
   if (player.vehicle) return { icon: '🚪', label: 'Sair', run: exitVehicle };
   if (player.ride) return { icon: '🚪', label: 'Descer', run: stopRide };
   if (player.movie) return { icon: '🚪', label: 'Sair do filme', run: stopMovie };
+  if (player.slide) return null;
+  if (Math.hypot(player.pos.x - (slide.x - 4.2), player.pos.z - slide.z) < 2.2) return { icon: '🛝', label: 'Escorregar', run: startSlide };
   if (buildingAt(player.pos.x, player.pos.z) === cine) return { icon: '🍿', label: 'Ver filme', run: startMovie };
   for (const r of rides) if (Math.hypot(player.pos.x - r.base.x, player.pos.z - r.base.z) < 3.5) return { icon: r.icon, label: r.name, run: () => startRide(r) };
   for (const h of houses) {
@@ -2485,6 +2622,7 @@ function findAction() {
 const fadeEl = document.getElementById('fade');
 let zzz = null;
 function sleepIn(h) {
+  mission('sleep');
   if (player.sleeping > 0) return;
   player.sleeping = 4.2; player.sleepBed = h.bed; player.sleepDone = false;
   player.rig.attack = 0;
@@ -2523,9 +2661,10 @@ function updateSleep(dt) {
   return true;
 }
 function startRide(r) {
+  mission('ride:' + r.name);
   let best = r.seats[0], by = Infinity;
   const tmp = new THREE.Vector3();
-  for (const s of r.seats) { s.getWorldPosition(tmp); const sc = r.name === 'Carrossel' ? tmp.distanceTo(player.pos) : tmp.y; if (sc < by) { by = sc; best = s; } }
+  for (const s of r.seats) { s.getWorldPosition(tmp); const sc = r.name !== 'Roda-gigante' ? tmp.distanceTo(player.pos) : tmp.y; if (sc < by) { by = sc; best = s; } }
   player.ride = { ride: r, seat: best };
   toast(`${r.icon} Uhuu! Aperte Descer para sair`);
 }
@@ -2644,6 +2783,9 @@ function claimHouse(idx) {
 }
 function teleport(x, z) {
   if (player.vehicle) exitVehicle();
+  if (player.ride) stopRide();
+  if (player.movie) stopMovie();
+  player.slide = null;
   player.pos.set(x, 0, z); player.vy = 0;
   resolveCircle(player.pos, 0.6);
   // face the nearest building, with the camera behind the player
@@ -2793,6 +2935,16 @@ function renderPanel(name) {
     panelBody.appendChild(section('Cor do tênis'));
     panelBody.appendChild(swatches(COLORS, save.shoes, c => pick('shoes', c)));
   }
+  if (name === 'missions') {
+    panelTitle.textContent = '🎯 Missões';
+    ensureMissions();
+    panelBody.appendChild(section('Cumpra as missões para ganhar moedas!'));
+    for (const m of save.missions) {
+      const d = MISSIONS.find(x => x.id === m.id), pct = Math.min(100, Math.round(m.n / d.goal * 100));
+      panelBody.appendChild(el(`<div class="row" style="flex-direction:column;align-items:stretch;gap:6px"><div style="display:flex;justify-content:space-between;gap:8px"><span>${d.icon} ${d.text}</span><b>+${d.reward} 🪙</b></div><div style="height:12px;border-radius:6px;background:#dde3ea;overflow:hidden"><div style="height:100%;width:${pct}%;background:linear-gradient(90deg,#2fbf5b,#8ae05a)"></div></div><small style="opacity:.7">${m.n} de ${d.goal}</small></div>`));
+    }
+    panelBody.appendChild(el(`<div class="row"><span>⭐ Missões cumpridas</span><b>${save.missionsDone || 0}</b></div>`));
+  }
   if (name === 'houses') {
     panelTitle.textContent = '🏠 Casas';
     if (save.home >= 0) {
@@ -2899,6 +3051,7 @@ function renderPanel(name) {
       save.shadows = !save.shadows; persist(); applyLight();
       rerender();
     });
+    toggle('🔊 Sons', save.sound, () => { save.sound = !save.sound; persist(); if (save.sound) { audioOn(); sfx('coin'); } rerender(); });
     toggle('⚡ Modo leve automático', save.autoLight, () => { save.autoLight = !save.autoLight; persist(); rerender(); });
     {
       const r = el(`<div class="row"><span>🎨 Qualidade: ${LIGHT_NAMES[save.lightLevel]}</span></div>`);
@@ -2970,6 +3123,7 @@ function updatePlayer(dt) {
   }
   if (updateSleep(dt)) return;
   if (updateMovie(dt, mag)) return;
+  if (updateSlide(dt)) return;
   const speed = 8;
   if (mag > 0.05) {
     const fx = -Math.sin(camYaw), fz = -Math.cos(camYaw);
@@ -2987,12 +3141,12 @@ function updatePlayer(dt) {
   }
   camFreeLook += dt;
   // jump & gravity
-  if (input.jump && player.onGround) { player.vy = 11; player.onGround = false; }
+  if (input.jump && player.onGround) { player.vy = 11; player.onGround = false; sfx('jump'); mission('jump'); }
   player.vy -= 32 * dt;
   if (player.parachute) player.vy = Math.max(player.vy, -3.5);
   player.pos.y += player.vy * dt;
   if (player.pos.y <= 0) { player.pos.y = 0; player.vy = 0; player.onGround = true; player.parachute = false; }
-  for (const tp of trampolines) if (player.onGround && Math.hypot(player.pos.x - tp.x, player.pos.z - tp.z) < 1.4) { player.vy = 17; player.onGround = false; }
+  for (const tp of trampolines) if (player.onGround && Math.hypot(player.pos.x - tp.x, player.pos.z - tp.z) < 1.4) { player.vy = 17; player.onGround = false; sfx('boing'); }
   chute.visible = !!player.parachute;
   resolveCircle(player.pos, 0.6);
   // collide with vehicles
@@ -3292,6 +3446,7 @@ function loop() {
 const nameInput = document.getElementById('nameInput');
 nameInput.value = save.name || '';
 document.getElementById('playBtn').addEventListener('click', () => {
+  audioOn(); ensureMissions();
   save.name = nameInput.value.trim() || save.name || 'Jogador';
   persist();
   setNameTag();

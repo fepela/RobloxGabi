@@ -58,3 +58,10 @@ sem perder o desempenho no tablet.
 - [x] Decorar a sua casa: árvore de Natal, balões, luzinhas que piscam, piscina, cama elástica (pula alto!), ursão, quadros e jardim florido
 - [x] Modo leve automático: se o tablet ficar lento, baixa a resolução, tira as sombras e encurta a distância de visão (com ➖/➕ nas Configurações)
 - [x] Colisão com grade espacial (cada passo só olha os obstáculos de perto)
+
+## Sprint 6: Missões, sons e brincadeiras
+- [x] Sons feitos pelo próprio jogo (moeda, pulo, boing, compra, comer, vitória, porta, bolhas) com botão 🔊 nas Configurações
+- [x] Painel 🎯 Missões: três missões por vez (pegar moedas, tomar sorvete, ver filme, voar, dormir, brincar no parque...) que dão moedas
+- [x] Parquinho no parque: escorregador (sobe a escada e desce!) e balanço
+- [ ] Pega-pega com as crianças da praça
+- [ ] Chuva de vez em quando e arco-íris
