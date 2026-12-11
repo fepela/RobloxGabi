@@ -1664,6 +1664,10 @@ const VEHICLES = {
   helicoptero: { label: 'Helicóptero', icon: '🚁', color: '#ff4a4a', len: 7, wid: 2.6, hgt: 3, speed: 26, fly: 'heli' },
   lancha: { label: 'Lancha', icon: '🚤', color: '#ff4a4a', len: 5.4, wid: 2.2, hgt: 1.2, speed: 20, boat: true },
   jetski: { label: 'Jet ski', icon: '🌊', color: '#ffd34a', len: 2.9, wid: 1.2, hgt: 1, speed: 24, boat: true },
+  bicicleta: { label: 'Bicicleta', icon: '🚲', color: '#ff4a4a', len: 1.9, wid: 0.7, hgt: 1.2, speed: 14, rider: 'bike' },
+  skate: { label: 'Skate', icon: '🛹', color: '#3aa0ff', len: 1.05, wid: 0.45, hgt: 0.3, speed: 13, rider: 'skate' },
+  patinete: { label: 'Patinete', icon: '🛴', color: '#2fbf5b', len: 1.1, wid: 0.5, hgt: 1.2, speed: 11, rider: 'scooter' },
+  ponei: { label: 'Pônei', icon: '🐴', color: '#f4f4f4', mane: '#ff8af0', len: 2.0, wid: 0.8, hgt: 1.7, speed: 13, rider: 'pony' },
   cisne: { label: 'Pedalinho de cisne', icon: '🦢', color: '#ffffff', len: 3.2, wid: 2.1, hgt: 1.4, speed: 8, boat: true },
 };
 const vehicles = [];
@@ -1686,10 +1690,93 @@ function profileGeo(key, pts, width, bevel = 0.18) {
 const tireGeo = new THREE.CylinderGeometry(1, 1, 1, 18); tireGeo.rotateZ(Math.PI / 2);
 const rimGeo = new THREE.CylinderGeometry(1, 1, 1, 10); rimGeo.rotateZ(Math.PI / 2);
 const glassCarMat = new THREE.MeshLambertMaterial({ color: '#28384a', emissive: '#0a1420' });
+// bicicleta, skate, patinete e pônei: o personagem aparece em cima
+function makeRideable(type, x, z, heading, color) {
+  const def = VEHICLES[type];
+  const g = new THREE.Group(); scene.add(g);
+  const c = color || def.color, dark = '#24262c', wheels = [];
+  const extra = {};
+  const wheel = (r, t, zz, xx = 0) => {
+    const w = new THREE.Mesh(new THREE.TorusGeometry(r, t, 6, 16), mat(dark)); w.rotation.y = Math.PI / 2;
+    const hub = new THREE.Group(); hub.position.set(xx, r + t, zz); hub.add(w);
+    if (r > 0.25) for (let k = 0; k < 3; k++) { const s = box(0.03, r * 2, 0.03, '#d8d8d8', 0, 0, 0, hub, false); s.rotation.x = k * Math.PI / 3; }
+    g.add(hub); wheels.push(hub); hub.position.y = r + t; return hub;
+  };
+  if (type === 'bicicleta') {
+    wheel(0.4, 0.06, 0.62); wheel(0.4, 0.06, -0.62);
+    const tube = (len, x0, y0, z0, rx) => { const b = box(0.08, len, 0.08, c, x0, y0, z0, g); b.rotation.x = rx; return b; };
+    tube(0.95, 0, 0.78, 0.18, -0.85); tube(0.75, 0, 0.75, -0.2, 0.25); tube(0.9, 0, 1.0, 0.02, Math.PI / 2 - 0.12);
+    tube(0.6, 0, 0.75, 0.55, 0.3); tube(0.55, 0, 0.62, -0.42, -1.0);
+    box(0.24, 0.08, 0.36, dark, 0, 1.12, -0.28, g); box(0.62, 0.06, 0.06, dark, 0, 1.25, 0.5, g); box(0.06, 0.32, 0.06, c, 0, 1.08, 0.5, g, false);
+    box(0.36, 0.2, 0.26, '#ffffff', 0, 1.0, 0.72, g, false);
+    const crank = new THREE.Group(); crank.position.set(0, 0.46, 0.02); g.add(crank);
+    box(0.06, 0.4, 0.06, '#888', 0.14, 0, 0, crank, false).position.set(0.14, 0.15, 0); box(0.06, 0.4, 0.06, '#888', -0.14, -0.15, 0, crank, false);
+    box(0.2, 0.05, 0.12, dark, 0.22, 0.33, 0, crank, false); box(0.2, 0.05, 0.12, dark, -0.22, -0.33, 0, crank, false);
+    extra.crank = crank; extra.seat = 1.08;
+  } else if (type === 'skate') {
+    box(0.42, 0.06, 1.05, c, 0, 0.17, 0, g); box(0.42, 0.065, 0.5, '#24262c', 0, 0.175, 0, g, false);
+    for (const zz of [0.35, -0.35]) { box(0.36, 0.05, 0.08, '#aaa', 0, 0.11, zz, g, false); for (const xx of [-0.17, 0.17]) { const w = box(0.08, 0.1, 0.1, '#ffd34a', xx, 0.06, zz, g, false); w.position.y = 0.06; wheels.push(w); } }
+    extra.seat = 0.2;
+  } else if (type === 'patinete') {
+    box(0.32, 0.06, 0.95, c, 0, 0.16, -0.05, g); wheel(0.1, 0.04, 0.45); wheel(0.1, 0.04, -0.5);
+    const st = box(0.07, 1.0, 0.07, '#cccccc', 0, 0.68, 0.43, g); st.rotation.x = -0.12;
+    box(0.6, 0.06, 0.06, dark, 0, 1.18, 0.5, g); extra.seat = 0.19;
+  } else if (type === 'ponei') {
+    const body = mat(c), mane = mat(def.mane || '#ff8af0'), hoof = mat('#4a3a2a');
+    box(0.75, 0.62, 1.5, body, 0, 1.05, 0, g);
+    const legs = [];
+    for (const [xx, zz] of [[-0.24, 0.55], [0.24, 0.55], [-0.24, -0.55], [0.24, -0.55]]) {
+      const l = new THREE.Group(); l.position.set(xx, 0.8, zz); g.add(l);
+      box(0.2, 0.7, 0.22, body, 0, -0.35, 0, l); box(0.22, 0.12, 0.24, hoof, 0, -0.74, 0, l, false); legs.push(l);
+    }
+    const neck = box(0.38, 0.75, 0.42, body, 0, 1.55, 0.72, g); neck.rotation.x = 0.45;
+    const head = new THREE.Group(); head.position.set(0, 1.92, 0.98); g.add(head);
+    box(0.4, 0.4, 0.62, body, 0, 0, 0.12, head); box(0.36, 0.26, 0.2, '#f4c9a8', 0, -0.07, 0.48, head, false);
+    for (const sx of [-1, 1]) { box(0.05, 0.08, 0.08, '#111', sx * 0.2, 0.08, 0.25, head, false); box(0.1, 0.18, 0.08, body, sx * 0.13, 0.27, -0.08, head, false); }
+    box(0.1, 0.5, 0.7, mane, 0, 1.75, 0.62, g).rotation.x = 0.45; box(0.12, 0.16, 0.3, mane, 0, 0.24, 0.05, head, false);
+    const tail = new THREE.Group(); tail.position.set(0, 1.2, -0.78); g.add(tail); box(0.16, 0.7, 0.18, mane, 0, -0.3, -0.08, tail).rotation.x = 0.35;
+    box(0.8, 0.12, 0.6, '#8a3a2a', 0, 1.42, -0.05, g); box(0.82, 0.3, 0.1, '#8a3a2a', 0, 1.25, -0.05, g, false);
+    extra.legs = legs; extra.head = head; extra.tail = tail; extra.seat = 1.48;
+  }
+  const v = { type, def, group: g, pos: new THREE.Vector3(x, 0, z), heading, speed: 0, sirens: [], wheels, owned: false, radius: Math.max(def.wid, def.len) * 0.42, sirenOn: false, rider: def.rider, extra, home: { x, z, heading } };
+  vehicles.push(v); return v;
+}
+function poseRider(v, dt) {
+  const r = player.rig, e = v.extra, t = clock.elapsedTime, sp = Math.abs(v.speed);
+  r.group.visible = true;
+  r.group.position.set(v.pos.x, 0, v.pos.z); r.group.rotation.set(0, v.heading, 0);
+  r.armL.rotation.set(0, 0, 0); r.armR.rotation.set(0, 0, 0); r.legL.rotation.set(0, 0, 0); r.legR.rotation.set(0, 0, 0);
+  if (v.type === 'bicicleta') {
+    v.pedal = (v.pedal || 0) + v.speed * dt * 1.6; e.crank.rotation.x = v.pedal;
+    r.group.position.y = e.seat - 1.0 + 0.02; r.group.position.addScaledVector(new THREE.Vector3(Math.sin(v.heading), 0, Math.cos(v.heading)), -0.25);
+    r.legL.rotation.x = -0.75 + Math.sin(v.pedal) * 0.45; r.legR.rotation.x = -0.75 - Math.sin(v.pedal) * 0.45;
+    r.armL.rotation.x = -1.15; r.armR.rotation.x = -1.15; r.group.rotation.x = 0.15;
+    v.group.rotation.z = -clamp(v.steer || 0, -1, 1) * 0.15 * Math.min(1, sp / 5);
+  } else if (v.type === 'skate') {
+    r.group.position.y = e.seat; r.group.rotation.y = v.heading - Math.PI / 2 * 0.8;
+    r.legL.rotation.z = 0.18; r.legR.rotation.z = -0.18; r.legL.rotation.x = -0.15; r.legR.rotation.x = 0.15;
+    r.armL.rotation.z = -1.0 + Math.sin(t * 2) * 0.1; r.armR.rotation.z = 1.0 - Math.sin(t * 2) * 0.1;
+    r.group.rotation.z = (v.steer || 0) * 0.15;
+  } else if (v.type === 'patinete') {
+    r.group.position.y = e.seat; r.armL.rotation.x = -1.0; r.armR.rotation.x = -1.0;
+    const kick = sp > 0.5 && sp < v.def.speed * 0.8 ? Math.sin(t * 6) : 0;
+    r.legR.rotation.x = kick > 0 ? kick * 0.7 : 0; r.legL.rotation.x = -0.1;
+  } else if (v.type === 'ponei') {
+    v.gait = (v.gait || 0) + sp * dt * 1.4;
+    const s = Math.sin(v.gait), bob = Math.abs(Math.cos(v.gait)) * 0.08 * Math.min(1, sp / 3);
+    e.legs.forEach((l, i) => { l.rotation.x = ((i === 0 || i === 3) ? s : -s) * 0.6 * Math.min(1, sp / 2); });
+    e.head.rotation.x = Math.sin(v.gait * 2) * 0.08; e.tail.rotation.z = Math.sin(t * 4) * 0.25;
+    v.group.position.y = bob;
+    r.group.position.y = e.seat - 1.0 + bob + 0.05;
+    r.legL.rotation.set(-1.2, 0, 0.45); r.legR.rotation.set(-1.2, 0, -0.45);
+    r.armL.rotation.x = -0.9; r.armR.rotation.x = -0.9;
+  }
+}
 function makeVehicle(type, x, z, heading, color) {
   const def = VEHICLES[type];
   if (def.fly) return makeAircraft(type, x, z, heading, color);
   if (def.boat) return makeBoat(type, x, z, heading, color);
+  if (def.rider) return makeRideable(type, x, z, heading, color);
   const g = new THREE.Group(); scene.add(g);
   const bodyM = mat(color || def.color);
   const L = def.len, W = def.wid, H = def.hgt, hl = L / 2;
@@ -1923,6 +2010,8 @@ makeVehicle('helicoptero', 46, -118, Math.PI, '#ff4a4a');
 for (const sp of garageSpots) makeVehicle(sp.type, sp.x, sp.z, sp.heading, sp.color);
 for (const v of vehicles) v.sirenOn = false;
 const lateStaticMark = scene.children.length;
+makeVehicle('bicicleta', 17, 24.5, 0, '#ff4a4a'); makeVehicle('skate', 19.2, 24.5, 0.3); makeVehicle('patinete', -17, 24.5, 0);
+makeVehicle('ponei', 47, 142.5, 1.2); makeVehicle('ponei', 57, 142.5, 2.2, '#a0683a');
 
 // ---------------------------------------------------------------------------
 // Praia do Lago: água, areia, píer, barcos, patos, peixes e pescaria
@@ -2242,11 +2331,13 @@ function enterVehicle(v) {
   if (v.def.fly === 'plane') toast('✈️ Joystick pra frente: acelera e decola! ⬆️ sobe  ⬇️ desce');
   else if (v.def.fly === 'heli') toast('🚁 ⬆️ sobe, ⬇️ desce, joystick pra voar');
   else if (v.boat) { toast(`${v.def.icon} Navegando no lago!`); mission('boat'); }
+  else if (v.rider) { toast(`${v.def.icon} ${v.rider === 'pony' ? 'Cavalgando! Upa, upa!' : 'Bora passear!'}`); mission(v.rider === 'pony' ? 'pony' : 'wheels'); }
   else toast(`${v.def.icon} Dirigindo!`);
 }
 function exitVehicle() {
   const v = player.vehicle; if (!v) return;
   player.vehicle = null; player.rig.group.visible = true;
+  player.rig.group.rotation.set(0, player.heading, 0); for (const l of [player.rig.legL, player.rig.legR, player.rig.armL, player.rig.armR]) l.rotation.set(0, 0, 0);
   const side = new THREE.Vector3(Math.cos(v.heading), 0, -Math.sin(v.heading));
   player.pos.copy(v.pos).addScaledVector(side, v.def.wid / 2 + 1.2);
   resolveCircle(player.pos, 0.6);
@@ -2757,6 +2848,8 @@ const MISSIONS = [
   { id: 'danca', icon: '💃', text: 'Dance com os amigos (botão 😀)', ev: 'dance', goal: 1, reward: 2 },
   { id: 'tchau', icon: '👋', text: 'Dê tchau para os amigos 3 vezes', ev: 'wave', goal: 3, reward: 2 },
   { id: 'foto', icon: '📷', text: 'Tire uma foto da cidade', ev: 'photo', goal: 1, reward: 1 },
+  { id: 'bike', icon: '🚲', text: 'Ande de bicicleta, skate ou patinete', ev: 'wheels', goal: 1, reward: 2 },
+  { id: 'ponei', icon: '🐴', text: 'Passeie de pônei', ev: 'pony', goal: 1, reward: 2 },
   { id: 'quiz', icon: '🧠', text: 'Faça o Desafio na porta da Escola', ev: 'quiz', goal: 1, reward: 3 },
   { id: 'truque', icon: '🐾', text: 'Faça 3 truques com o seu pet', ev: 'trick', goal: 3, reward: 2 },
   { id: 'esconde', icon: '🙈', text: 'Ache 3 amigos no esconde-esconde', ev: 'hide', goal: 3, reward: 4 },
@@ -4677,6 +4770,7 @@ function updatePlayer(dt) {
     { const bb = buildingAt(v.pos.x, v.pos.z); if (bb && bb.kind !== 'garage') { v.pos.copy(prev); v.speed = -v.speed * 0.3; } }
     if (inLake(v.pos.x, v.pos.z, 0.5)) { v.pos.copy(prev); v.speed = -v.speed * 0.3; }
     player.pos.copy(v.pos);
+    if (v.rider) { v.steer = steer; poseRider(v, dt); }
     // run over zombies
     if (Math.abs(v.speed) > 5) for (const z of [...zombies]) if (z.pos.distanceTo(v.pos) < v.radius + 0.5) killZombie(z);
     camYaw = angLerp(camYaw, v.heading + Math.PI, Math.min(1, dt * (joyId !== null || mag > 0 ? 2.5 : 0.8)));

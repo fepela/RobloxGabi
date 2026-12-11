@@ -133,3 +133,9 @@ sem perder o desempenho no tablet.
 - [x] Álbum com 30 figurinhas para colecionar (primeira moeda, pescador, piuí, caça-zumbis, detetive, sabichão...), no painel de Missões, mostrando quanto falta para cada uma
 - [x] Níveis: tudo que você faz dá experiência, a barrinha enche e ao subir de nível ganha moedas e confete
 - [x] Mensagens do topo não cobrem mais as moedas e o nível em telas menores
+
+## Sprint 15: Bicicleta, skate, patinete e pônei 🚲🛹🛴🐴
+- [x] Quatro novos jeitos de passear, com o personagem aparecendo em cima: pedalando a bicicleta, equilibrando no skate, dando impulso no patinete e cavalgando o pônei
+- [x] Bicicleta, skate e patinete estacionados na praça; dois pôneis na praia do lago
+- [x] Todos também aparecem no menu de Veículos 🚗
+- [x] Novas missões: andar de bicicleta/skate/patinete e passear de pônei
