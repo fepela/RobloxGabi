@@ -107,3 +107,11 @@ sem perder o desempenho no tablet.
 - [x] Musiquinha alegre feita na hora tocando nos carros, barcos e na dança (dá para desligar nas Configurações)
 - [x] Botão 📷 para tirar foto da cidade (salva nos Downloads) e as crianças fazem pose
 - [x] Novas missões: dançar com os amigos, dar tchau e tirar foto
+
+## Sprint 11: Trem da Vila e fogos 🚂🎆
+- [x] Trilho em volta da cidade inteira com um trem de verdade: locomotiva com fumaça e 3 vagões abertos coloridos
+- [x] Duas estações (Oeste e Leste): o trem diminui, para, apita e parte de novo
+- [x] Dá para embarcar, ver o personagem sentado dando tchau e descer em qualquer lugar
+- [x] O trem empurra quem fica no trilho e derruba zumbis
+- [x] Fogos de artifício na praça no começo de cada noite (e o ano-novo todo), com botão "🎆 Fogos" nas Configurações
+- [x] Novas missões: andar de trem e ver os fogos

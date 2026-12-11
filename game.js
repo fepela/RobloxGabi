@@ -502,7 +502,7 @@ for (const x of [30, 34, 38, 42]) { box(1.6, 1, 1.6, '#ff9a3a', x, 0.9, 92); }
 // pines along the edge of the world
 for (let i = -WORLD; i <= WORLD; i += 11) {
   for (const [x, z] of [[i, -WORLD], [i, WORLD], [-WORLD, i], [WORLD, i]]) {
-    const px = x + rand(-3, 3), pz = z + rand(-3, 3);
+    const px = Math.abs(x) === WORLD ? x + Math.sign(x) * rand(1.5, 5) : x + rand(-3, 3), pz = Math.abs(z) === WORLD ? z + Math.sign(z) * rand(1.5, 5) : z + rand(-3, 3);
     if (Math.random() < 0.7) solidPine(px, pz, rand(1.1, 1.7)); else solidTree(px, pz, rand(1, 1.4));
   }
 }
@@ -1985,7 +1985,7 @@ waterTex.wrapS = waterTex.wrapT = THREE.RepeatWrapping; waterTex.repeat.set(10, 
   addCollider(lx - 1.2, lx + 1.2, lz - 1.2, lz + 1.2);
   // coqueiros
   const leafG = new THREE.BoxGeometry(0.5, 0.06, 2.6); leafG.translate(0, 0, 1.3);
-  [[-66, 140], [-62, 134], [-30, 133.5], [22, 133.5], [62, 134], [67, 141], [-14, 167.5], [24, 168]].forEach(([x, z], i) => {
+  [[-66, 140], [-62, 134], [-30, 133.5], [22, 133.5], [62, 134], [67, 141], [-70, 150], [71, 152]].forEach(([x, z], i) => {
     const lean = (i % 2 ? 1 : -1) * 0.06;
     for (let k = 0; k < 6; k++) { const s = box(0.42 - k * 0.03, 0.9, 0.42 - k * 0.03, k % 2 ? '#9a6a3a' : '#8a5a2a', x + lean * k * 3, 0.45 + k * 0.85, z); s.rotation.z = -lean * 2; }
     const top = new THREE.Vector3(x + lean * 18, 5.4, z);
@@ -2253,6 +2253,229 @@ function exitVehicle() {
 // ---------------------------------------------------------------------------
 // NPCs (daytime townsfolk in the plaza)
 // ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// Trem da Vila: dá a volta na cidade, para nas estações e dá para andar nele
+// ---------------------------------------------------------------------------
+const TRK = { h: 168.5, r: 12 }; TRK.L = TRK.h - TRK.r;
+const TRK_SEGS = (() => {
+  const { h, r, L } = TRK, S = 2 * L, A = Math.PI * r / 2;
+  return [
+    { kind: 's', x0: -h, z0: -L, dx: 0, dz: 1, len: S }, { kind: 'a', cx: -L, cz: L, a0: Math.PI, a1: Math.PI / 2, len: A },
+    { kind: 's', x0: -L, z0: h, dx: 1, dz: 0, len: S }, { kind: 'a', cx: L, cz: L, a0: Math.PI / 2, a1: 0, len: A },
+    { kind: 's', x0: h, z0: L, dx: 0, dz: -1, len: S }, { kind: 'a', cx: L, cz: -L, a0: 0, a1: -Math.PI / 2, len: A },
+    { kind: 's', x0: L, z0: -h, dx: -1, dz: 0, len: S }, { kind: 'a', cx: -L, cz: -L, a0: -Math.PI / 2, a1: -Math.PI, len: A },
+  ];
+})();
+const TRK_LEN = TRK_SEGS.reduce((a, s) => a + s.len, 0);
+function trackAt(s) {
+  s = ((s % TRK_LEN) + TRK_LEN) % TRK_LEN;
+  for (const g of TRK_SEGS) {
+    if (s > g.len) { s -= g.len; continue; }
+    if (g.kind === 's') return { x: g.x0 + g.dx * s, z: g.z0 + g.dz * s, h: Math.atan2(g.dx, g.dz) };
+    const a = g.a0 + (g.a1 - g.a0) * (s / g.len), x = g.cx + Math.cos(a) * TRK.r, z = g.cz + Math.sin(a) * TRK.r;
+    return { x, z, h: 0 };
+  }
+  return { x: TRK_SEGS[0].x0, z: TRK_SEGS[0].z0, h: 0 };
+}
+function trackDir(s) { const a = trackAt(s - 1.5), b = trackAt(s + 1.5); return Math.atan2(b.x - a.x, b.z - a.z); }
+const STATIONS = [
+  { name: 'Estação Oeste', s: TRK.L + 5, x: -TRK.h - 3.4, z: 5 },
+  { name: 'Estação Leste', s: 2 * (2 * TRK.L) + 2 * (Math.PI * TRK.r / 2) + TRK.L + 5, x: TRK.h + 3.4, z: -5 },
+];
+const platforms = [];
+places.estacao = { x: STATIONS[0].x, z: STATIONS[0].z, label: 'Estação de Trem', icon: '🚂' };
+// trilhos e dormentes (instanciados: poucas chamadas de desenho)
+{
+  const n = Math.floor(TRK_LEN / 1.4);
+  const sleeper = new THREE.InstancedMesh(new THREE.BoxGeometry(3.0, 0.14, 0.45), mat('#7a5230'), n);
+  const rail = new THREE.InstancedMesh(new THREE.BoxGeometry(0.16, 0.16, 1.45), mat('#9aa3ad'), n * 2);
+  const bed = new THREE.InstancedMesh(new THREE.BoxGeometry(3.8, 0.06, 1.45), mat('#b9aa95'), n);
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1), p = new THREE.Vector3();
+  for (let i = 0; i < n; i++) {
+    const s = i * 1.4, t = trackAt(s), h = trackDir(s);
+    q.setFromAxisAngle(up, h);
+    m4.compose(p.set(t.x, 0.03, t.z), q, one); bed.setMatrixAt(i, m4);
+    m4.compose(p.set(t.x, 0.1, t.z), q, one); sleeper.setMatrixAt(i, m4);
+    for (const sd of [-0.75, 0.75]) { m4.compose(p.set(t.x + Math.cos(h) * sd, 0.23, t.z - Math.sin(h) * sd), q, one); rail.setMatrixAt(i * 2 + (sd > 0 ? 1 : 0), m4); }
+  }
+  for (const im of [sleeper, rail, bed]) { im.receiveShadow = true; im.userData.noBatch = true; scene.add(im); }
+  mapRects.push({ x: -TRK.h, z: 0, w: 2.5, d: TRK.h * 2, color: '#7a5230' }, { x: TRK.h, z: 0, w: 2.5, d: TRK.h * 2, color: '#7a5230' },
+    { x: 0, z: -TRK.h, w: TRK.h * 2, d: 2.5, color: '#7a5230' }, { x: 0, z: TRK.h, w: TRK.h * 2, d: 2.5, color: '#7a5230' });
+  // estações
+  for (const st of STATIONS) {
+    const sx = Math.sign(st.x), x = st.x, z = st.z;
+    box(3.2, 0.45, 30, '#c9c3b8', x, 0.225, z); box(0.25, 0.47, 30, '#ffd34a', x - sx * 1.5, 0.235, z, scene, false);
+    platforms.push({ minX: x - 1.6, maxX: x + 1.6, minZ: z - 15, maxZ: z + 15, top: 0.45 });
+    for (const dz of [-10, 0, 10]) { box(0.2, 4.2, 0.2, '#555b63', x + sx * 1.2, 2.55, z + dz); }
+    box(2.6, 0.18, 24, '#d63a2f', x + sx * 0.5, 4.7, z).rotation.z = sx * 0.12;
+    box(0.6, 0.5, 2.2, '#8a5a2b', x + sx * 0.8, 0.75, z - 4); box(0.6, 0.5, 2.2, '#8a5a2b', x + sx * 0.8, 0.75, z + 4);
+    const sign = textSprite(`🚂 ${st.name}`, '#fff', 1.1); sign.position.set(x + sx * 0.5, 5.8, z); scene.add(sign);
+  }
+}
+const train = (() => {
+  const cars = [];
+  const wheelG = new THREE.CylinderGeometry(0.5, 0.5, 0.25, 14); wheelG.rotateZ(Math.PI / 2);
+  const mkWheels = (g, zs, c = '#d63a2f') => { for (const z of zs) for (const sx of [-1.05, 1.05]) { const w = new THREE.Mesh(wheelG, mat(c)); w.position.set(sx, 0.5, z); g.add(w); } };
+  // locomotiva
+  {
+    const g = new THREE.Group(); g.userData.noBatch = true;
+    box(2.4, 0.5, 6.6, '#2a2d35', 0, 0.8, 0, g);
+    mkWheels(g, [-2, -0.4, 1.4, 2.6]);
+    const boiler = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.95, 4, 16), mat('#d63a2f')); boiler.rotation.x = Math.PI / 2; boiler.position.set(0, 1.95, 1.2); boiler.castShadow = true; g.add(boiler);
+    for (const z of [-0.2, 1.2, 2.6]) { const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.98, 0.98, 0.14, 16), mat('#ffd34a')); ring.rotation.x = Math.PI / 2; ring.position.set(0, 1.95, z); g.add(ring); }
+    const front = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.7, 0.12, 16), mat('#2a2d35')); front.rotation.x = Math.PI / 2; front.position.set(0, 1.95, 3.25); g.add(front);
+    const chim = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.3, 1.3, 12), mat('#2a2d35')); chim.position.set(0, 3.3, 2.3); g.add(chim);
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(0.45, 12, 8), mat('#ffd34a')); dome.position.set(0, 2.9, 0.9); g.add(dome);
+    box(2.5, 2.3, 2.2, '#1f6fd0', 0, 2.2, -2.1, g); box(2.9, 0.22, 2.7, '#2a2d35', 0, 3.45, -2.1, g);
+    box(2.52, 0.8, 1.2, '#26303d', 0, 2.55, -2.0, g, false);
+    const cc = box(2.2, 0.6, 0.9, '#ffd34a', 0, 0.5, 3.6, g); cc.rotation.x = 0.6;
+    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 8), new THREE.MeshLambertMaterial({ color: '#fff6b0', emissive: '#ffd34a' })); lamp.position.set(0, 2.95, 3.2); lamp.userData.keep = true; g.add(lamp);
+    mergeChildren(g); scene.add(g);
+    cars.push({ g, off: 0, len: 6.6, loco: true });
+  }
+  // vagões abertos (dá para ver quem está sentado)
+  const wc = [['#2fbf5b', '#ffffff'], ['#ffc21a', '#ff5a8a'], ['#b05aff', '#ffd34a']];
+  for (let i = 0; i < 3; i++) {
+    const g = new THREE.Group(); g.userData.noBatch = true; const [c1, c2] = wc[i];
+    box(2.4, 0.4, 6, '#2a2d35', 0, 0.8, 0, g); mkWheels(g, [-1.9, 1.9], '#2a2d35');
+    box(2.5, 0.8, 6, c1, 0, 1.4, 0, g); box(2.2, 0.82, 5.7, '#f3e7c9', 0, 1.45, 0, g, false);
+    for (const z of [-1.6, 0.4, 2.2]) box(2.0, 0.35, 0.7, '#8a5a2b', 0, 1.55, z, g, false);
+    for (const [sx, z] of [[-1.15, -2.8], [1.15, -2.8], [-1.15, 2.8], [1.15, 2.8]]) box(0.12, 2.2, 0.12, '#ffffff', sx, 2.9, z, g, false);
+    for (let k = 0; k < 6; k++) box(2.7, 0.14, 1.05, k % 2 ? c2 : '#ffffff', 0, 4.05, -2.6 + k * 1.04, g);
+    mergeChildren(g); scene.add(g);
+    cars.push({ g, off: -7.2 - i * 6.8, len: 6, seats: [-1.6, 0.4, 2.2] });
+  }
+  return { cars, s: STATIONS[0].s + 7.2 + 0.1, speed: 0, max: 11, stop: 6, smoke: 0, lastSt: 0 };
+})();
+function trainCarPos(c) { const s = train.s + c.off, t = trackAt(s); return { x: t.x, z: t.z, h: trackDir(s) }; }
+function boardTrain(c) {
+  stopEmote(); if (fishing) stopFishing();
+  player.train = { car: c, seat: c.seats[Math.floor(Math.random() * c.seats.length)] };
+  toast('🚂 Piuí! Boa viagem! O trem dá a volta na cidade'); sfx('door'); mission('train');
+}
+function leaveTrain() {
+  const c = player.train.car; player.train = null;
+  const p = trainCarPos(c);
+  const st = STATIONS.find(st => Math.hypot(st.x - p.x, st.z - p.z) < 18);
+  if (st) player.pos.set(st.x, 0.45, clamp(p.z, st.z - 13, st.z + 13));
+  else { const ix = -Math.sign(p.x) * (Math.abs(p.x) > TRK.L ? 1 : 0), iz = -Math.sign(p.z) * (Math.abs(p.z) > TRK.L ? 1 : 0); player.pos.set(p.x + ix * 3.6, 0, p.z + iz * 3.6); }
+  player.vy = 0; player.rig.group.rotation.set(0, player.heading, 0); sfx('door');
+}
+function updateTrainRider(dt) {
+  const r = player.train, c = r.car, p = trainCarPos(c);
+  player.pos.set(p.x + Math.sin(p.h) * r.seat, 0, p.z + Math.cos(p.h) * r.seat);
+  player.heading = p.h;
+  player.rig.group.position.set(player.pos.x, 0.95, player.pos.z); player.rig.group.rotation.set(0, p.h, 0);
+  animateRig(player.rig, 0, dt);
+  player.rig.legL.rotation.x = -1.4; player.rig.legR.rotation.x = -1.4;
+  const wave = train.speed > 3 && Math.sin(clock.elapsedTime * 0.7) > 0.6;
+  player.rig.armR.rotation.x = wave ? -2.8 : -0.3; player.rig.armR.rotation.z = wave ? Math.sin(clock.elapsedTime * 10) * 0.4 : 0;
+  if (camTouches.size === 0) camYaw = angLerp(camYaw, p.h + Math.PI - 0.7, Math.min(1, dt * 1.2));
+}
+function whistle(vol = 1) { tone(660, 0.45, 'square', 0.035 * vol); tone(880, 0.55, 'square', 0.03 * vol, 0.04); tone(660, 0.5, 'square', 0.03 * vol, 0.6); }
+function updateTrain(dt) {
+  const T = train, carS = T.s + T.cars[1].off;
+  const pd = Math.hypot(player.pos.x - trackAt(T.s).x, player.pos.z - trackAt(T.s).z);
+  if (T.stop > 0) {
+    T.stop -= dt; T.speed = 0;
+    if (T.stop <= 0) { if (pd < 90 || player.train) whistle(player.train ? 1 : clamp(1 - pd / 90, 0.2, 1)); if (player.train) toast('🚂 Piuí! Partindo!'); }
+  } else {
+    let target = T.max;
+    for (const st of STATIONS) {
+      let d = st.s - carS; d = ((d % TRK_LEN) + TRK_LEN) % TRK_LEN;
+      if (d < 28) target = Math.min(target, Math.max(1.2, d * 0.45));
+      if (d < 0.4 && T.lastSt !== st) { T.stop = 8; T.lastSt = st; T.speed = 0; if (player.train) toast(`🚉 ${st.name}! Aperte Descer para sair`); }
+    }
+    T.speed += (target - T.speed) * Math.min(1, dt * 1.2);
+    T.s += T.speed * dt;
+  }
+  const near = Math.hypot(camera.position.x - trackAt(T.s).x, camera.position.z - trackAt(T.s).z) < 170;
+  for (const c of T.cars) {
+    const p = trainCarPos(c);
+    c.g.visible = near || !!player.train; c.x = p.x; c.z = p.z; c.h = p.h;
+    c.g.position.set(p.x, Math.abs(Math.sin(T.s * 2.1 + c.off)) * 0.03 * Math.min(1, T.speed), p.z); c.g.rotation.y = p.h;
+    // empurra quem estiver no trilho e derruba zumbis
+    const hit = (o) => { const dx = o.x - p.x, dz = o.z - p.z, lx = dx * Math.cos(p.h) - dz * Math.sin(p.h), lz = dx * Math.sin(p.h) + dz * Math.cos(p.h); return Math.abs(lx) < 1.7 && Math.abs(lz) < c.len / 2 + 0.4 ? lx : null; };
+    if (!player.train && player.pos.y < 2.5) {
+      const tgt = player.vehicle ? player.vehicle.pos : player.pos, lx = hit(tgt);
+      if (lx !== null) { const push = (lx >= 0 ? 1 : -1) * (1.75 - Math.abs(lx)); tgt.x += Math.cos(p.h) * push; tgt.z -= Math.sin(p.h) * push; if (player.vehicle) player.pos.copy(tgt); }
+    }
+    if (T.speed > 2) for (const z of [...zombies]) if (hit(z.pos) !== null) killZombie(z);
+  }
+  if (near && T.speed > 1) {
+    T.smoke -= dt;
+    if (T.smoke <= 0) { T.smoke = 0.35; const c = T.cars[0]; poof(new THREE.Vector3(c.x + Math.sin(c.h) * 2.3, 4.1, c.z + Math.cos(c.h) * 2.3), '#e8e8e8', 3); }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Fogos de artifício na praça (no começo de cada noite e no botão das Configurações)
+// ---------------------------------------------------------------------------
+const fireworks = (() => {
+  const dot = canvasTex(32, 32, (g) => { const gr = g.createRadialGradient(16, 16, 0, 16, 16, 16); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.4, 'rgba(255,255,255,0.8)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 32, 32); });
+  const N = 90, pool = [];
+  for (let i = 0; i < 7; i++) {
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 3), 3));
+    const m = new THREE.Points(geo, new THREE.PointsMaterial({ size: 2.4, map: dot, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, color: '#ffffff' }));
+    m.frustumCulled = false; m.visible = false; scene.add(m);
+    pool.push({ m, vel: new Float32Array(N * 3), age: 9 });
+  }
+  const rocketM = new THREE.Mesh(new THREE.SphereGeometry(0.25, 8, 6), new THREE.MeshBasicMaterial({ color: '#fff3b0' }));
+  const rockets = [];
+  return { pool, rockets, rocketM, show: 0, next: 0, wasNight: false, seen: false };
+})();
+const FW_COLORS = ['#ff4a6a', '#ffd34a', '#4ad0ff', '#7aff6a', '#ff8af0', '#ffffff', '#ff9a3a', '#b08aff'];
+function startFireworks(t = 40) { fireworks.show = t; fireworks.seen = false; }
+function fwVol() { return clamp(1 - Math.hypot(player.pos.x, player.pos.z) / 220, 0.08, 1); }
+function updateFireworks(dt) {
+  const F = fireworks, night = isNight();
+  if (night && !F.wasNight) {
+    startFireworks(45);
+    if (Math.hypot(player.pos.x, player.pos.z) < 140) setTimeout(() => toast('🎆 Olha os fogos de artifício na praça!'), 2500);
+    const k = kids.find(k => Math.hypot(k.pos.x, k.pos.z) < 40); if (k) setTimeout(() => kidSay(k, 'Uaaau! Fogos! 🎆'), 3500);
+  }
+  F.wasNight = night;
+  const d = new Date(); if (night && ((d.getMonth() === 11 && d.getDate() === 31) || (d.getMonth() === 0 && d.getDate() === 1))) F.show = Math.max(F.show, 5);
+  if (F.show > 0) {
+    F.show -= dt; F.next -= dt;
+    if (F.next <= 0) {
+      F.next = rand(0.5, 1.4);
+      const r = F.rocketM.clone(); r.position.set(rand(-14, 14), 1, rand(-14, 14)); scene.add(r);
+      F.rockets.push({ m: r, t: rand(1.1, 1.6), vx: rand(-1.5, 1.5), vz: rand(-1.5, 1.5) });
+      tone(500, 0.7, 'sine', 0.025 * fwVol(), 0, 800);
+    }
+  }
+  for (const r of [...F.rockets]) {
+    r.t -= dt; r.m.position.x += r.vx * dt; r.m.position.z += r.vz * dt; r.m.position.y += 19 * dt;
+    if (r.t <= 0) {
+      scene.remove(r.m); F.rockets.splice(F.rockets.indexOf(r), 1);
+      const b = F.pool.find(b => b.age > 2) || F.pool[0];
+      const pos = b.m.geometry.attributes.position.array, sp = rand(8, 13);
+      for (let i = 0; i < pos.length / 3; i++) {
+        const u = Math.random() * 2 - 1, a = Math.random() * Math.PI * 2, s = Math.sqrt(1 - u * u), k = sp * (0.85 + Math.random() * 0.15);
+        pos[i * 3] = r.m.position.x; pos[i * 3 + 1] = r.m.position.y; pos[i * 3 + 2] = r.m.position.z;
+        b.vel[i * 3] = Math.cos(a) * s * k; b.vel[i * 3 + 1] = u * k; b.vel[i * 3 + 2] = Math.sin(a) * s * k;
+      }
+      b.m.material.color.set(randOf(FW_COLORS)); b.m.material.opacity = 1; b.age = 0; b.m.visible = true;
+      const v = fwVol(); tone(70, 0.7, 'sine', 0.22 * v, 0, -30); for (let i = 0; i < 5; i++) tone(2000 + Math.random() * 3000, 0.03, 'square', 0.015 * v, 0.25 + i * 0.07);
+      if (!F.seen && Math.hypot(player.pos.x - r.m.position.x, player.pos.z - r.m.position.z) < 90) { F.seen = true; mission('fireworks'); }
+    }
+  }
+  for (const b of F.pool) {
+    if (b.age > 2) continue;
+    b.age += dt;
+    const pos = b.m.geometry.attributes.position.array, damp = Math.max(0, 1 - dt * 1.2);
+    for (let i = 0; i < pos.length; i += 3) { pos[i] += b.vel[i] * dt; pos[i + 1] += b.vel[i + 1] * dt; pos[i + 2] += b.vel[i + 2] * dt; b.vel[i] *= damp; b.vel[i + 1] = b.vel[i + 1] * damp - 6 * dt; b.vel[i + 2] *= damp; }
+    b.m.geometry.attributes.position.needsUpdate = true;
+    b.m.material.opacity = Math.max(0, 1 - b.age / 2);
+    if (b.age > 2) b.m.visible = false;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// (fim do trem)
+// ---------------------------------------------------------------------------
 const npcs = [];
 const npcLooks = [
   { skin: '#8d5524', shirt: '#ff7a3a', pants: '#333', hair: 'curto', hairColor: '#111', job: 'cidadao' },
@@ -2504,6 +2727,8 @@ const MISSIONS = [
   { id: 'danca', icon: '💃', text: 'Dance com os amigos (botão 😀)', ev: 'dance', goal: 1, reward: 2 },
   { id: 'tchau', icon: '👋', text: 'Dê tchau para os amigos 3 vezes', ev: 'wave', goal: 3, reward: 2 },
   { id: 'foto', icon: '📷', text: 'Tire uma foto da cidade', ev: 'photo', goal: 1, reward: 1 },
+  { id: 'trem', icon: '🚂', text: 'Ande de trem (vá até a estação)', ev: 'train', goal: 1, reward: 3 },
+  { id: 'fogos', icon: '🎆', text: 'Veja os fogos na praça à noite', ev: 'fireworks', goal: 1, reward: 2 },
 ];
 function newMission(except) {
   const busy = new Set(save.missions.map(m => m.id).concat(except || []));
@@ -3550,6 +3775,7 @@ function updateMovie(dt, mag) {
 
 function findAction() {
   if (player.sleeping > 0) return null;
+  if (player.train) return { icon: '🚶', label: 'Descer', run: leaveTrain };
   if (player.vehicle) return { icon: '🚪', label: 'Sair', run: exitVehicle };
   if (player.ride) return { icon: '🚪', label: 'Descer', run: stopRide };
   if (player.movie) return { icon: '🚪', label: 'Sair do filme', run: stopMovie };
@@ -3570,6 +3796,7 @@ function findAction() {
   for (const p of pets) {
     if (p.rig.group.visible && Math.hypot(player.pos.x - p.pos.x, player.pos.z - p.pos.z) < 1.9) return { icon: '💛', label: 'Carinho', run: () => petCuddle(p) };
   }
+  if (!player.vehicle && player.pos.y < 2) for (const c of train.cars) if (c.seats && c.x !== undefined && Math.hypot(player.pos.x - c.x, player.pos.z - c.z) < 4.6) return { icon: '🚂', label: 'Embarcar', run: () => boardTrain(c) };
   let best = null, bd = 4.5;
   for (const v of vehicles) {
     const d = v.pos.distanceTo(player.pos) - v.radius * 0.6;
@@ -3747,6 +3974,7 @@ function claimHouse(idx) {
   drawMinimapStatic();
 }
 function teleport(x, z) {
+  if (player.train) leaveTrain();
   stopEmote();
   if (fishing) stopFishing();
   if (player.vehicle) exitVehicle();
@@ -4046,7 +4274,8 @@ function renderPanel(name) {
       const bs = el('<span style="display:flex;gap:6px"></span>');
       const d = el('<button class="pill">☀️ Dia</button>'); d.addEventListener('click', () => { timeOfDay = 0.3; });
       const n = el('<button class="pill">🌙 Noite</button>'); n.addEventListener('click', () => { timeOfDay = 0.83; });
-      bs.append(d, n); r.appendChild(bs); panelBody.appendChild(r);
+      const f = el('<button class="pill">🎆 Fogos</button>'); f.addEventListener('click', () => { audioOn(); startFireworks(30); fireworks.wasNight = isNight(); toast('🎆 Fogos na praça!'); });
+      bs.append(d, n, f); r.appendChild(bs); panelBody.appendChild(r);
     }
     toggle('🌤️ Sombras (desligue se travar)', save.shadows, () => {
       save.shadows = !save.shadows; persist(); applyLight();
@@ -4092,6 +4321,7 @@ function updatePlayer(dt) {
   if (keys.KeyA || keys.ArrowLeft) mx -= 1;
   if (keys.KeyD || keys.ArrowRight) mx += 1;
   const mag = Math.min(1, Math.hypot(mx, my));
+  if (player.train) { updateTrainRider(dt); return; }
 
   if (player.vehicle && player.vehicle.def.fly) { updateFlight(dt, mx, my); return; }
   if (player.vehicle) {
@@ -4183,6 +4413,7 @@ function updatePlayer(dt) {
     if (player.pos.x > r.minX && player.pos.x < r.maxX && player.pos.z > r.minZ && player.pos.z < r.maxZ && Math.max(prevY, player.pos.y) >= r.top - 0.3) floor = Math.max(floor, r.top);
   }
   if (onDock(player.pos.x, player.pos.z) && Math.max(prevY, player.pos.y) >= DOCK.top - 0.45) floor = Math.max(floor, DOCK.top);
+  for (const pl of platforms) if (player.pos.x > pl.minX && player.pos.x < pl.maxX && player.pos.z > pl.minZ && player.pos.z < pl.maxZ && Math.max(prevY, player.pos.y) >= pl.top - 0.5) floor = Math.max(floor, pl.top);
   if (player.pos.y <= floor) { player.pos.y = floor; player.vy = 0; player.onGround = true; player.parachute = false; }
   for (const tp of trampolines) if (player.onGround && Math.hypot(player.pos.x - tp.x, player.pos.z - tp.z) < 1.4) { player.vy = 17; player.onGround = false; sfx('boing'); }
   chute.visible = !!player.parachute;
@@ -4227,7 +4458,7 @@ function updatePlayer(dt) {
 }
 
 function hurtPlayer() {
-  if (player.invuln > 0 || player.vehicle) return;
+  if (player.invuln > 0 || player.vehicle || player.train) return;
   player.hearts -= 1; player.invuln = 1.5; updateHUD();
   if (player.hearts <= 0) {
     poof(player.pos, '#ffffff');
@@ -4481,6 +4712,7 @@ function loop() {
     updateDecor(t);
     updateLake(dt, t);
     updateMusic(); tickBubble(player, dt);
+    updateTrain(dt); updateFireworks(dt);
     updateXmas(dt, t);
     updateWorkers(dt, t);
     cullFar(dt);
@@ -4519,4 +4751,4 @@ drawMinimapStatic();
 updateHUD();
 refreshMyPet();
 loop();
-window.vg = { startEmote, get emote() { return player.emote; }, kids2: kids, get swimming() { return swimming; }, get fishing() { return fishing; }, startFishing, DOCK, LAKE, renderer, colliders, roadSegs, rides, player, houses, vehicles, teleport, enterVehicle, coins, save, workers, kids, weather, get task() { return task; }, buildingAtTest: buildingAt, roofTops, gifts, peds, workersList: workers, newTask: () => { clearTask(); task = newTask(); if (task) setBeaconIcon(task.icon); return !!task; }, get tag() { return tagGame; }, get action() { return currentAction; }, setCam(y, p, d) { camYaw = y; camPitch = p; camDist = d; camFreeLook = -999; } };
+window.vg = { train, boardTrain, leaveTrain, startFireworks, fireworks, trackAt, STATIONS, startEmote, get emote() { return player.emote; }, kids2: kids, get swimming() { return swimming; }, get fishing() { return fishing; }, startFishing, DOCK, LAKE, renderer, colliders, roadSegs, rides, player, houses, vehicles, teleport, enterVehicle, coins, save, workers, kids, weather, get task() { return task; }, buildingAtTest: buildingAt, roofTops, gifts, peds, workersList: workers, newTask: () => { clearTask(); task = newTask(); if (task) setBeaconIcon(task.icon); return !!task; }, get tag() { return tagGame; }, get action() { return currentAction; }, setCam(y, p, d) { camYaw = y; camPitch = p; camDist = d; camFreeLook = -999; } };
