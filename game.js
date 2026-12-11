@@ -1159,6 +1159,11 @@ const rain = new THREE.LineSegments(rainGeo, new THREE.LineBasicMaterial({ color
 rain.frustumCulled = false; rain.visible = false; rain.userData.noBatch = true; scene.add(rain);
 const rainDrops = [];
 for (let i = 0; i < RAIN_N; i++) rainDrops.push({ x: rand(-30, 30), y: rand(0, 26), z: rand(-30, 30), v: rand(26, 34) });
+const snowPos = new Float32Array(RAIN_N * 3);
+const snowGeo = new THREE.BufferGeometry(); snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPos, 3));
+const snowDot = canvasTex(32, 32, (g) => { const gr = g.createRadialGradient(16, 16, 0, 16, 16, 16); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.6, 'rgba(255,255,255,0.8)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 32, 32); });
+const snow = new THREE.Points(snowGeo, new THREE.PointsMaterial({ color: '#ffffff', size: 0.35, map: snowDot, transparent: true, depthWrite: false }));
+snow.frustumCulled = false; snow.visible = false; snow.userData.noBatch = true; scene.add(snow);
 const rainbow = new THREE.Group(); rainbow.visible = false; rainbow.userData.noBatch = true; scene.add(rainbow);
 const bowMats = [];
 ['#ff3b3b', '#ff9a2a', '#ffe23a', '#3ad05a', '#3a9cff', '#4a4adf', '#a24adf'].forEach((c, i) => {
@@ -1166,17 +1171,17 @@ const bowMats = [];
   const ring = new THREE.Mesh(new THREE.TorusGeometry(120 - i * 3.2, 1.7, 6, 64, Math.PI), m);
   rainbow.add(ring); bowMats.push(m);
 });
-const RAIN_SKY = new THREE.Color('#7d8a99');
+const RAIN_SKY = new THREE.Color('#7d8a99'), SNOW_SKY = new THREE.Color('#c8d4e2');
 function updateWeather(dt) {
   if (!save.rain && weather.state === 'chuva') { weather.state = 'sol'; weather.t = rand(150, 260); }
   weather.t -= dt;
   if (weather.t <= 0) {
     if (weather.state === 'sol') {
-      if (save.rain && !isNight()) { weather.state = 'chuva'; weather.t = rand(45, 80); toast('🌧️ Começou a chover! Que tal se abrigar?'); }
+      if (save.rain && (!isNight() || xmasOn())) { weather.state = 'chuva'; weather.t = rand(45, 80) * (xmasOn() ? 1.6 : 1); toast(xmasOn() ? '❄️ Começou a nevar! Que lindo!' : '🌧️ Começou a chover! Que tal se abrigar?'); }
       else weather.t = rand(60, 120);
     } else {
       weather.state = 'sol'; weather.t = rand(180, 320);
-      if (!isNight()) { weather.bow = 40; toast('🌈 Olha o arco-íris!'); sfx('yay'); }
+      if (!isNight() && !xmasOn()) { weather.bow = 40; toast('🌈 Olha o arco-íris!'); sfx('yay'); }
     }
   }
   const want = weather.state === 'chuva' ? 1 : 0;
@@ -1184,11 +1189,27 @@ function updateWeather(dt) {
   const a = weather.amt;
   // céu mais cinza e sol mais fraco com chuva
   if (a > 0.01) {
-    scene.background.lerp(RAIN_SKY, a * 0.7); scene.fog.color.lerp(RAIN_SKY, a * 0.7);
-    skyUniforms.top.value.lerp(RAIN_SKY, a * 0.6); skyUniforms.bottom.value.lerp(RAIN_SKY, a * 0.6);
+    const sk = xmasOn() ? SNOW_SKY : RAIN_SKY, kk = xmasOn() && isNight() ? 0.25 : 1;
+    scene.background.lerp(sk, a * 0.7 * kk); scene.fog.color.lerp(sk, a * 0.7 * kk);
+    skyUniforms.top.value.lerp(sk, a * 0.6 * kk); skyUniforms.bottom.value.lerp(sk, a * 0.6 * kk);
     sun.intensity *= 1 - a * 0.55;
   }
-  rain.visible = a > 0.05;
+  const snowy = xmasOn();
+  rain.visible = a > 0.05 && !snowy;
+  snow.visible = a > 0.05 && snowy;
+  if (snow.visible) {
+    const n = Math.floor(RAIN_N * a * (save.lightLevel >= 2 ? 0.5 : 1));
+    const cx = camera.position.x, cz = camera.position.z, cy = Math.max(0, camera.position.y - 6), tt = clock.elapsedTime;
+    for (let i = 0; i < RAIN_N; i++) {
+      const d = rainDrops[i], o = i * 3;
+      if (i >= n) { snowPos[o + 1] = -50; continue; }
+      d.y -= d.v * 0.12 * dt;
+      if (d.y < 0) { d.y = 26; d.x = rand(-30, 30); d.z = rand(-30, 30); }
+      snowPos[o] = cx + d.x + Math.sin(tt * 0.8 + i) * 0.6; snowPos[o + 1] = cy + d.y; snowPos[o + 2] = cz + d.z + Math.cos(tt * 0.6 + i * 1.3) * 0.6;
+    }
+    snowGeo.attributes.position.needsUpdate = true;
+    snow.material.opacity = a;
+  }
   if (rain.visible) {
     const n = Math.floor(RAIN_N * a * (save.lightLevel >= 2 ? 0.5 : 1));
     const cx = camera.position.x, cz = camera.position.z, cy = Math.max(0, camera.position.y - 6);
@@ -1950,6 +1971,7 @@ const SKIN_LIST = ['#ffdbac', '#f1c27d', '#e0ac69', '#c68642', '#8d5524', '#5a3a
 const SHIRT_LIST = ['#ff4a4a', '#ff9a3a', '#ffd34a', '#2fbf5b', '#3aa0ff', '#b05aff', '#ff7ad9', '#ffffff', '#1f3f8f', '#8a5a2b'];
 const KID_NAMES = ['Lulu', 'Theo', 'Bia', 'Davi', 'Nina', 'Caio', 'Mel', 'Juca', 'Lara', 'Tomás'];
 const RAIN_LINES = ['Tá chovendo! ☔', 'Vamos pular nas poças! 💦', 'Que chuva gostosa! 🌧️'];
+const SNOW_LINES = ['Tá nevando! ❄️', 'Vamos fazer um boneco de neve! ⛄', 'Feliz Natal! 🎄', 'Achei um presente! 🎁'];
 const KID_LINES = ['Oi! 👋', 'Vamos brincar? 😄', 'Me segue! 🏃', 'Que legal! ⭐', 'Corrida até a praça! 🏁', 'Olha eu pulando! 🦘', 'Você é meu amigo! 💛', 'Bora pro cinema? 🎬', 'Cuidado com os zumbis! 🧟', 'Hehe! 😆'];
 const NIGHT_LINES = ['Aqui na praça é seguro! 🏮', 'Tô com medo dos zumbis! 😱', 'Fica aqui com a gente! 💛'];
 function bubble(text) {
@@ -2045,7 +2067,7 @@ function updateKids(dt) {
       k.chatCd = rand(8, 16);
       if (isNight() && save.zombies) kidSay(k, NIGHT_LINES[Math.floor(Math.random() * NIGHT_LINES.length)]);
       else {
-        kidSay(k, weather.state === 'chuva' && Math.random() < 0.6 ? randOf(RAIN_LINES) : KID_LINES[Math.floor(Math.random() * KID_LINES.length)]);
+        kidSay(k, weather.state === 'chuva' && Math.random() < 0.6 ? randOf(xmasOn() ? SNOW_LINES : RAIN_LINES) : xmasOn() && Math.random() < 0.3 ? randOf(SNOW_LINES) : KID_LINES[Math.floor(Math.random() * KID_LINES.length)]);
         if (Math.random() < 0.5 && !player.vehicle) k.follow = rand(15, 30);
       }
     }
@@ -2155,12 +2177,13 @@ const MISSIONS = [
   { id: 'trabalho', icon: '💼', text: 'Faça 2 trabalhos da sua profissão', ev: 'job', goal: 2, reward: 4 },
   { id: 'pega', icon: '🏃', text: 'Pegue 3 amigos no pega-pega', ev: 'tag', goal: 3, reward: 4 },
   { id: 'jato', icon: '🚀', text: 'Voe com a mochila a jato', ev: 'jet', goal: 1, reward: 3 },
+  { id: 'presentes', icon: '🎁', text: 'Ache 3 presentes de Natal', ev: 'gift', goal: 3, reward: 4, xmas: true },
   { id: 'escorregar', icon: '🛝', text: 'Desça no escorregador do parque', ev: 'slide', goal: 1, reward: 2 },
   { id: 'balanco', icon: '🪁', text: 'Brinque no balanço do parque', ev: 'ride:Balanço', goal: 1, reward: 2 },
 ];
 function newMission(except) {
   const busy = new Set(save.missions.map(m => m.id).concat(except || []));
-  const pool = MISSIONS.filter(m => !busy.has(m.id) && (m.id !== 'zumbis' || save.zombies));
+  const pool = MISSIONS.filter(m => !busy.has(m.id) && (m.id !== 'zumbis' || save.zombies) && (!m.xmas || xmasOn()));
   const m = randOf(pool); return { id: m.id, n: 0 };
 }
 function ensureMissions() {
@@ -2285,6 +2308,92 @@ function updateWorkers(dt, t) {
     else { w.rig.armR.rotation.z = 0; w.rig.armR.rotation.x = Math.sin(t * 1.5 + w.pos.x) * 0.05; }
   }
 }
+// ---------------------------------------------------------------------------
+// Natal na Vila (ligado sozinho em dezembro): árvore, Papai Noel, presentes e neve
+// ---------------------------------------------------------------------------
+function xmasOn() { return save.xmas !== undefined ? save.xmas : new Date().getMonth() === 11; }
+const xmas = new THREE.Group(); xmas.userData.noBatch = true; scene.add(xmas);
+const xmasLights = [];
+{
+  const tx = -15.5, tz = 0;
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.6, 1.4, 8), mat('#6a4020')); trunk.position.set(tx, 0.7, tz); xmas.add(trunk);
+  for (let k = 0; k < 5; k++) {
+    const c = new THREE.Mesh(new THREE.ConeGeometry(3.0 - k * 0.5, 2.4, 10), mat(k % 2 ? '#1f8a3a' : '#23a046'));
+    c.position.set(tx, 2.2 + k * 1.45, tz); c.castShadow = true; xmas.add(c);
+  }
+  const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.7), new THREE.MeshBasicMaterial({ color: '#ffe04a' })); star.position.set(tx, 9.9, tz); xmas.add(star); xmas.userData.star = star;
+  const cols = ['#ff3b3b', '#ffd34a', '#3aa0ff', '#ff7ad9', '#ffffff'];
+  for (let i = 0; i < 46; i++) {
+    const k = i % 5, y = 1.8 + (i / 46) * 7.4, r = 2.9 * (1 - (y - 1.4) / 9.2) + 0.15, a = i * 2.39;
+    const m = new THREE.MeshBasicMaterial({ color: cols[i % 5] });
+    const b = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 6), m); b.position.set(tx + Math.cos(a) * r, y, tz + Math.sin(a) * r); xmas.add(b); xmasLights.push(m);
+    void k;
+  }
+  for (let i = 0; i < 6; i++) {
+    const a = i * 1.05 + 0.3, gx = tx + Math.cos(a) * 3.3, gz = tz + Math.sin(a) * 3.3, c = cols[i % 5];
+    box(0.9, 0.7, 0.9, c === '#ffffff' ? '#2fbf5b' : c, gx, 0.35, gz, xmas); box(0.95, 0.15, 0.2, '#ffffff', gx, 0.45, gz, xmas); box(0.2, 0.15, 0.95, '#ffffff', gx, 0.45, gz, xmas);
+  }
+  circleColliders.push({ x: tx, z: tz, r: 3.0 });
+}
+// Papai Noel
+let santa = null;
+{
+  const rig = makeRig({ skin: '#f1c27d', shirt: '#d62a3a', pants: '#d62a3a', hair: 'curto', hairColor: '#ffffff', expr: 'feliz', shoes: '#222', shoeStyle: 'bota', accessory: 'gorro', accColor: '#d62a3a' });
+  rig.group.scale.setScalar(1.15);
+  box(0.86, 0.5, 0.2, '#ffffff', 0, -0.32, 0.38, rig.head); box(0.6, 0.3, 0.18, '#ffffff', 0, -0.62, 0.36, rig.head);
+  box(1.04, 0.16, 0.54, '#222', 0, -0.2, 0, rig.torso); box(0.26, 0.2, 0.06, '#ffd34a', 0, -0.2, 0.28, rig.torso);
+  const sack = new THREE.Mesh(new THREE.SphereGeometry(0.75, 10, 8), mat('#8a5a2a')); sack.position.set(-0.9, -0.1, -0.5); sack.scale.y = 1.2; rig.torso.add(sack);
+  rig.group.position.set(-11.2, 0, 3.5); rig.group.rotation.y = Math.PI / 2; xmas.add(rig.group);
+  santa = { rig, pos: new THREE.Vector3(-11.2, 0, 3.5), heading: Math.PI / 2, line: 'Ho ho ho! Ache os presentes pela cidade! 🎁', bubble: null, bubbleT: 0, cd: 0, wave: 0 };
+  workers.push(santa);
+  circleColliders.push({ x: -11.2, z: 3.5, r: 0.6 });
+}
+// presentes
+const GIFT_N = 12, gifts = [];
+const giftCols = ['#ff3b3b', '#3aa0ff', '#2fbf5b', '#b05aff', '#ffd34a', '#ff7ad9'];
+function placeGift(g) {
+  for (let tries = 0; tries < 40; tries++) {
+    const [x, z] = segPoint(randOf(roadSegs), rand(0.05, 0.95), Math.random() < 0.5 ? 1 : -1);
+    const p = new THREE.Vector3(x, 0, z), q = p.clone(); resolveCircle(q, 0.7);
+    if (q.distanceTo(p) < 0.01 && !buildingAt(x, z) && gifts.every(o => o === g || Math.hypot(o.group.position.x - x, o.group.position.z - z) > 25)) {
+      g.group.position.set(x, 0, z); g.group.visible = xmasOn(); g.on = true; return;
+    }
+  }
+  g.on = false; g.respawn = 10;
+}
+for (let i = 0; i < GIFT_N; i++) {
+  const grp = new THREE.Group(); grp.userData.noBatch = true; scene.add(grp);
+  const c = giftCols[i % giftCols.length];
+  box(0.9, 0.8, 0.9, c, 0, 0.6, 0, grp); box(0.96, 0.18, 0.24, '#ffffff', 0, 0.62, 0, grp); box(0.24, 0.18, 0.96, '#ffffff', 0, 0.62, 0, grp);
+  box(0.96, 0.82, 0.24, '#ffffff', 0, 0.6, 0, grp);
+  const bow1 = box(0.3, 0.3, 0.12, '#ffffff', -0.15, 1.12, 0, grp); bow1.rotation.z = 0.6; const bow2 = box(0.3, 0.3, 0.12, '#ffffff', 0.15, 1.12, 0, grp); bow2.rotation.z = -0.6;
+  mergeChildren(grp);
+  const g = { group: grp, on: false, respawn: 0, ph: Math.random() * 6 };
+  gifts.push(g);
+}
+gifts.forEach(placeGift);
+function updateXmas(dt, t) {
+  const on = xmasOn();
+  xmas.visible = on;
+  const santaNear = santa.near !== false;
+  santa.rig.group.visible = on && santaNear;
+  if (!on) { santa.cd = 99; for (const g of gifts) g.group.visible = false; return; }
+  xmas.userData.star.rotation.y = t;
+  for (let i = 0; i < xmasLights.length; i++) xmasLights[i].color.setHSL(((i * 0.13) + Math.floor(t * 2) * 0.2) % 1, 0.9, 0.6);
+  const v = player.vehicle, pr = v ? v.radius * 0.7 : 1.6;
+  for (const g of gifts) {
+    if (!g.on) { g.group.visible = false; g.respawn -= dt; if (g.respawn <= 0) placeGift(g); continue; }
+    g.group.visible = Math.hypot(g.group.position.x - camera.position.x, g.group.position.z - camera.position.z) < 120;
+    g.group.rotation.y = t * 0.8 + g.ph; g.group.position.y = Math.sin(t * 2 + g.ph) * 0.12;
+    if (Math.hypot(player.pos.x - g.group.position.x, player.pos.z - g.group.position.z) < pr && player.pos.y < 3) {
+      g.on = false; g.respawn = rand(120, 200);
+      const c = Math.floor(rand(2, 6)); save.coins += c; save.giftsFound = (save.giftsFound || 0) + 1; persist(); updateHUD();
+      toast(`🎁 Presente! Tinha ${c} 🪙 dentro! (${save.giftsFound} achados)`); sfx('yay'); poof(g.group.position, '#ff3b3b', 8); poof(g.group.position, '#ffffff', 8);
+      mission('gift');
+    }
+  }
+}
+
 // esconde o que está longe da câmera (deixa o tablet leve)
 let cullTimer = 0;
 function cullFar(dt) {
@@ -3460,6 +3569,7 @@ function renderPanel(name) {
       save.shadows = !save.shadows; persist(); applyLight();
       rerender();
     });
+    toggle('🎄 Natal na Vila (neve, Papai Noel e presentes)', xmasOn(), () => { save.xmas = !xmasOn(); persist(); rerender(); });
     toggle('🌧️ Chuva de vez em quando', save.rain, () => { save.rain = !save.rain; persist(); rerender(); });
     toggle('🔊 Sons', save.sound, () => { save.sound = !save.sound; persist(); if (save.sound) { audioOn(); sfx('coin'); } rerender(); });
     toggle('⚡ Modo leve automático', save.autoLight, () => { save.autoLight = !save.autoLight; persist(); rerender(); });
@@ -3853,6 +3963,7 @@ function loop() {
     updateFood(dt);
     updateTV(t);
     updateDecor(t);
+    updateXmas(dt, t);
     updateWorkers(dt, t);
     cullFar(dt);
     updateDayNight(dt);
@@ -3890,4 +4001,4 @@ drawMinimapStatic();
 updateHUD();
 refreshMyPet();
 loop();
-window.vg = { renderer, player, houses, vehicles, teleport, enterVehicle, coins, save, workers, kids, weather, get task() { return task; }, buildingAtTest: buildingAt, roofTops, newTask: () => { clearTask(); task = newTask(); if (task) setBeaconIcon(task.icon); return !!task; }, get tag() { return tagGame; }, get action() { return currentAction; }, setCam(y, p, d) { camYaw = y; camPitch = p; camDist = d; camFreeLook = -999; } };
+window.vg = { renderer, player, houses, vehicles, teleport, enterVehicle, coins, save, workers, kids, weather, get task() { return task; }, buildingAtTest: buildingAt, roofTops, gifts, newTask: () => { clearTask(); task = newTask(); if (task) setBeaconIcon(task.icon); return !!task; }, get tag() { return tagGame; }, get action() { return currentAction; }, setCam(y, p, d) { camYaw = y; camPitch = p; camDist = d; camFreeLook = -999; } };

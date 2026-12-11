@@ -84,3 +84,10 @@ sem perder o desempenho no tablet.
 - [x] Mochila a jato: segurando o pulo, voa pela cidade (com foguinho!)
 - [x] Algumas crianças da praça também usam capa, asas e mochila
 - [x] Dá para pousar no telhado dos prédios e das casas (com a mochila a jato ou as asas)
+
+## Evento: Natal na Vila 🎄 (liga sozinho em dezembro)
+- [x] Árvore de Natal gigante na praça com luzinhas coloridas e presentes embaixo
+- [x] Papai Noel na praça com saco de presentes ("Ho ho ho!")
+- [x] 12 presentes escondidos pelas calçadas (cada um tem de 2 a 5 moedas e volta a aparecer depois)
+- [x] Neve no lugar da chuva e crianças falando do Natal
+- [x] Missão "Ache 3 presentes" e botão nas Configurações para ligar/desligar
