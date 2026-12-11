@@ -83,3 +83,4 @@ sem perder o desempenho no tablet.
 - [x] Asas: batem e deixam planar segurando o botão de pular
 - [x] Mochila a jato: segurando o pulo, voa pela cidade (com foguinho!)
 - [x] Algumas crianças da praça também usam capa, asas e mochila
+- [x] Dá para pousar no telhado dos prédios e das casas (com a mochila a jato ou as asas)

@@ -1599,6 +1599,15 @@ function resolveCircle(p, r) {
   if (Math.abs(p.x) > lim || Math.abs(p.z) > lim) { p.x = clamp(p.x, -lim, lim); p.z = clamp(p.z, -lim, lim); hit = true; }
   return hit;
 }
+const roofTops = [];
+function buildRoofTops() {
+  roofTops.length = 0;
+  for (const b of buildings) {
+    const i = b.inner, e = b.kind === 'house' || b.kind === 'garage' ? 0.4 : 0.7;
+    const top = b.kind === 'house' ? b.h + 3.62 : b.kind === 'garage' ? b.h + 0.3 : b.h + 0.5;
+    roofTops.push({ minX: i.minX - e, maxX: i.maxX + e, minZ: i.minZ - e, maxZ: i.maxZ + e, top });
+  }
+}
 function buildingAt(x, z) {
   for (const b of buildings) { const i = b.inner; if (x > i.minX && x < i.maxX && z > i.minZ && z < i.maxZ) return b; }
   return null;
@@ -3553,12 +3562,20 @@ function updatePlayer(dt) {
   }
   if ((save.back === 'asas' || save.back === 'anjo') && holdUp && player.vy < 0 && !player.onGround) { player.vy = Math.max(player.vy, -2.2); backMode = 'glide'; }
   if (player.parachute) player.vy = Math.max(player.vy, -3.5);
+  const prevY = player.pos.y;
   player.pos.y += player.vy * dt;
-  if (player.pos.y <= 0) { player.pos.y = 0; player.vy = 0; player.onGround = true; player.parachute = false; }
+  // telhados: dá para pousar em cima dos prédios e das casas
+  let floor = 0;
+  if (!roofTops.length) buildRoofTops();
+  if (Math.max(prevY, player.pos.y) > 1.2) for (const r of roofTops) {
+    if (player.pos.x > r.minX && player.pos.x < r.maxX && player.pos.z > r.minZ && player.pos.z < r.maxZ && Math.max(prevY, player.pos.y) >= r.top - 0.3) floor = Math.max(floor, r.top);
+  }
+  if (player.pos.y <= floor) { player.pos.y = floor; player.vy = 0; player.onGround = true; player.parachute = false; }
   for (const tp of trampolines) if (player.onGround && Math.hypot(player.pos.x - tp.x, player.pos.z - tp.z) < 1.4) { player.vy = 17; player.onGround = false; sfx('boing'); }
   chute.visible = !!player.parachute;
   animateBack(player.rig, clock.elapsedTime, player.onGround ? speed * mag : 6, backMode);
-  resolveCircle(player.pos, 0.6);
+  if (player.pos.y < 2.2) resolveCircle(player.pos, 0.6);
+  else { const lim = WORLD - 2; player.pos.x = clamp(player.pos.x, -lim, lim); player.pos.z = clamp(player.pos.z, -lim, lim); }
   // collide with vehicles
   for (const v of vehicles) {
     const d = Math.hypot(player.pos.x - v.pos.x, player.pos.z - v.pos.z), m = v.radius * 0.75;
@@ -3733,7 +3750,7 @@ function updateVehicles(dt, t) {
 function updateCamera(dt) {
   const target = tmpV.copy(player.pos); target.y += player.vehicle ? 2 : 2.2;
   // when inside a building: hide roof and look from higher up
-  let inside = player.vehicle ? null : buildingAt(player.pos.x, player.pos.z);
+  let inside = player.vehicle || player.pos.y > 2.2 ? null : buildingAt(player.pos.x, player.pos.z);
   if (!inside && !player.vehicle) {
     for (const b of buildings) { if (Math.hypot(player.pos.x - b.door.x, player.pos.z - b.door.z) < 2.6) { inside = b; break; } }
   }
@@ -3873,4 +3890,4 @@ drawMinimapStatic();
 updateHUD();
 refreshMyPet();
 loop();
-window.vg = { renderer, player, houses, vehicles, teleport, enterVehicle, coins, save, workers, kids, weather, get task() { return task; }, buildingAtTest: buildingAt, newTask: () => { clearTask(); task = newTask(); if (task) setBeaconIcon(task.icon); return !!task; }, get tag() { return tagGame; }, get action() { return currentAction; }, setCam(y, p, d) { camYaw = y; camPitch = p; camDist = d; camFreeLook = -999; } };
+window.vg = { renderer, player, houses, vehicles, teleport, enterVehicle, coins, save, workers, kids, weather, get task() { return task; }, buildingAtTest: buildingAt, roofTops, newTask: () => { clearTask(); task = newTask(); if (task) setBeaconIcon(task.icon); return !!task; }, get tag() { return tagGame; }, get action() { return currentAction; }, setCam(y, p, d) { camYaw = y; camPitch = p; camDist = d; camFreeLook = -999; } };
