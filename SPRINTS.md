@@ -202,3 +202,4 @@ sem perder o desempenho no tablet.
 - [x] Quadra de basquete cercada no pátio: pegue a bola e arremesse (cesta de 3 pontos de longe!) 🏀
 - [x] Novas missões e figurinhas: Trancado na cela 🔒, Grande fuga 🕳️, Cestinha 🏀 e Heliponto 🚁
 - [x] (Versão 45) Correção do personagem andando sozinho, segunda tentativa: o joystick agora usa os eventos de toque, que trazem a lista de todos os dedos na tela. Se o dedo do joystick sumir da lista, o personagem para na hora. Basta encostar ou mexer qualquer dedo na tela.
+- [x] (Versão 46) Correções do mapa e dos veículos: os morros saíram de cima das ruas e do trilho do trem nas bordas do mapa; carros do trânsito não ficam mais travados um esperando o outro no cruzamento e param atrás de carros estacionados na rua; veículos largados longe voltam sozinhos para o lugar deles depois de um tempo (e o carro do trânsito volta a rodar)

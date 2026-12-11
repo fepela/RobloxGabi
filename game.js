@@ -859,11 +859,15 @@ for (let i = -WORLD; i <= WORLD; i += 11) {
   const sea = new THREE.Mesh(new THREE.PlaneGeometry(3000, 3000), new THREE.MeshLambertMaterial({ color: '#2f7fd0' }));
   sea.rotation.x = -Math.PI / 2; sea.position.y = -0.6; sea.userData.noBatch = true; scene.add(sea);
   const hillColors = ['#4fae44', '#46a03e', '#5bb84c'];
-  for (let i = 0; i < 26; i++) {
-    const a = (i / 26) * Math.PI * 2 + rand(-0.05, 0.05);
-    const R = WORLD + rand(38, 70);
-    const hx = Math.cos(a) * R, hz = Math.sin(a) * R;
-    const rx = rand(45, 80), ry = rand(18, 40), rz = rand(40, 70);
+  // os morros ficam FORA do quadrado da cidade (antes alguns entravam nas ruas e no trilho do trem)
+  for (let i = 0; i < 34; i++) {
+    const a = (i / 34) * Math.PI * 2 + rand(-0.04, 0.04);
+    const ca = Math.cos(a), sa = Math.sin(a);
+    const rx = rand(45, 75), ry = rand(18, 40), rz = rand(40, 70);
+    const edge = WORLD / Math.max(Math.abs(ca), Math.abs(sa));          // distância até a borda do mapa nessa direção
+    const reach = Math.abs(ca) > Math.abs(sa) ? rx : rz;                  // quanto o morro avança para dentro
+    const R = edge + reach * 0.98 + rand(6, 14);
+    const hx = ca * R, hz = sa * R;
     const m = new THREE.Mesh(hillGeo, mat(hillColors[i % 3]));
     m.scale.set(rx, ry, rz); m.position.set(hx, -ry * 0.25, hz); m.receiveShadow = true; m.userData.noBatch = true;
     scene.add(m);
@@ -2372,7 +2376,7 @@ function updateAircraftVisual(v, dt) {
 // parked vehicles around town
 makeVehicle('policia', 33.4, -60, 0);
 makeVehicle('policia', 33.4, -38, Math.PI);
-POL.heli = makeVehicle('helicoptero', 52.5, -49, Math.PI / 2, '#1f3f8f'); POL.heli.pos.y = POL.H + 0.5; POL.heli.group.position.copy(POL.heli.pos);
+POL.heli = makeVehicle('helicoptero', 52.5, -49, Math.PI / 2, '#1f3f8f'); POL.heli.pos.y = POL.H + 0.5; POL.heli.home.y = POL.H + 0.5; POL.heli.group.position.copy(POL.heli.pos);
 makeVehicle('ambulancia', -40, -36, -Math.PI / 2);
 makeVehicle('bombeiro', 30, -84, 0);
 makeVehicle('carro', 96, -6, Math.PI / 2, '#ffb43a');
@@ -6360,7 +6364,7 @@ for (let i = 0; i < 18; i++) {
   const [x1, z1] = loop[wp], [x2, z2] = loop[next];
   const t = 0.35 + (i % 3) * 0.15;
   const v = makeVehicle(TRAFFIC_TYPES[i % TRAFFIC_TYPES.length], x1 + (x2 - x1) * t, z1 + (z2 - z1) * t, Math.atan2(x2 - x1, z2 - z1), trafficColors[i % trafficColors.length]);
-  v.ai = { loop, idx: next };
+  v.ai = { loop, idx: next }; v.aiHome = { loop, idx: next, x: v.pos.x, z: v.pos.z, heading: v.heading };
 }
 function updateTraffic(dt) {
   for (const v of vehicles) {
@@ -6377,7 +6381,17 @@ function updateTraffic(dt) {
     if (!player.vehicle) check(player.pos); else if (player.vehicle !== v) check(player.vehicle.pos);
     for (const k of kids) check(k.pos);
     for (const pp of peds) if (pp.rig.group.visible) check(pp.pos);
-    for (const o of vehicles) if (o !== v && o.ai) check(o.pos);
+    // outros carros (inclusive parados na rua). Se dois carros ficam se esperando, um passa.
+    v.ai.by = null;
+    if (!(v.ai.ghost > 0)) for (const o of vehicles) {
+      if (o === v || o.def.fly || o.boat || o.rider || o.racer || o.pos.y > 1) continue;
+      const was = blocked; blocked = false; check(o.pos);
+      if (blocked) { if (o.ai && o.ai.by === v && vehicles.indexOf(v) < vehicles.indexOf(o)) blocked = false; else { v.ai.by = o; } }
+      blocked = blocked || was;
+      if (v.ai.by) break;
+    }
+    if (v.ai.ghost > 0) v.ai.ghost -= dt;
+    if (v.ai.by) { v.ai.wait = (v.ai.wait || 0) + dt; if (v.ai.wait > 4) { v.ai.ghost = 2.5; v.ai.wait = 0; } } else v.ai.wait = 0;
     if (!blocked && redAhead(v, fx, fz)) blocked = true;
     const target = blocked ? 0 : 10;
     v.speed += (target - v.speed) * Math.min(1, dt * (blocked ? 5 : 1.2));
@@ -6391,6 +6405,17 @@ function updateVehicles(dt, t) {
   updateTrafficLights(t);
   spray.update(dt);
   for (const v of vehicles) {
+    // veículo largado longe: depois de um tempo volta para o lugar dele (e o carro do trânsito volta a rodar)
+    if (player.vehicle !== v && !v.racer && !v.owned && v.home) {
+      const away = Math.hypot(v.pos.x - v.home.x, v.pos.z - v.home.z) > 4 || Math.abs(v.pos.y - (v.home.y || 0)) > 1;
+      const farP = Math.hypot(v.pos.x - player.pos.x, v.pos.z - player.pos.z) > 45 && Math.hypot(v.home.x - player.pos.x, v.home.z - player.pos.z) > 45;
+      if (away && !v.ai && farP) v.awayT = (v.awayT || 0) + dt; else v.awayT = 0;
+      if (v.awayT > 25) {
+        v.awayT = 0; v.speed = 0; v.vy = 0; v.pitchV = 0; v.rollV = 0;
+        v.pos.set(v.home.x, v.home.y || 0, v.home.z); v.heading = v.home.heading;
+        if (v.aiHome) v.ai = { loop: v.aiHome.loop, idx: v.aiHome.idx };
+      }
+    }
     v.group.position.copy(v.pos); v.group.rotation.y = v.heading;
     if (v.def.fly) updateAircraftVisual(v, dt);
     if (v.boat) { v.group.position.y = 0.05 + Math.sin(t * 2 + v.pos.x) * 0.06; v.group.rotation.z = Math.sin(t * 1.6 + v.pos.z) * 0.03; v.group.rotation.x = -Math.min(0.12, Math.abs(v.speed) * 0.006); if (player.vehicle !== v) v.speed *= 0.97; }
