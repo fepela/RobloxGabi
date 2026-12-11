@@ -121,3 +121,10 @@ sem perder o desempenho no tablet.
 - [x] Salva-vidas: alguém pede socorro no lago, nade ou vá de barco para salvar
 - [x] Carteiro(a): entregue 3 cartas nas casas da cidade
 - [x] Bonés e uniformes novos para as três profissões
+
+## Sprint 13: Brincadeiras 🎲
+- [x] Perto das crianças, o botão "🎲 Brincar" deixa escolher Pega-pega ou Esconde-esconde
+- [x] Esconde-esconde: você conta até 10 de olhos fechados, os amigos se escondem e dão risadinhas para ajudar a achar
+- [x] Desafio da Escola 🧠: 5 perguntas para crianças (contas, contar figuras, letras, cores e animais), moedas por acerto
+- [x] Truques do pet: chegue pertinho e aperte "🐾 Truque" (carinho, sentar, pular, girar e rolar)
+- [x] Novas missões: desafio da escola, truques com o pet e esconde-esconde

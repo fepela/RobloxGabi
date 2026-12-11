@@ -2613,6 +2613,25 @@ function updateKids(dt) {
         continue;
       }
     }
+    if (k.hide && hideGame && !k.hide.found) {
+      if (hideGame.phase === 'count') {
+        const dx = k.hide.x - k.pos.x, dz = k.hide.z - k.pos.z, d = Math.hypot(dx, dz);
+        if (d > 0.3) { k.pos.x += dx / d * Math.min(d, 9 * dt); k.pos.z += dz / d * Math.min(d, 9 * dt); k.heading = Math.atan2(dx, dz); }
+        k.rig.group.position.copy(k.pos); k.rig.group.rotation.set(0, k.heading, 0); animateRig(k.rig, d > 0.3 ? 9 : 0, dt);
+      } else {
+        k.pos.set(k.hide.x, 0, k.hide.z); k.rig.group.position.copy(k.pos); animateRig(k.rig, 0, dt);
+        emotePose(k.rig, 'sentar', 0, k.heading, 0);
+        k.hide.giggle -= dt;
+        if (k.hide.giggle <= 0) { k.hide.giggle = rand(7, 13); kidSay(k, randOf(['hihi 🤭', 'Não me acha! 🤫', 'hehe 😆', 'Tô aqui... 🙊'])); }
+        if (pd < 3.4) {
+          k.hide.found = true; hideGame.found++; k.follow = 15;
+          kidSay(k, randOf(['Achou! 😆', 'Ah, me achou! 🙈', 'Você é bom nisso! ⭐']));
+          save.coins += 1; persist(); updateHUD(); sfx('pop'); poof(k.pos, '#ffd34a', 10); mission('hide');
+        }
+      }
+      if (k.bubbleT > 0) { k.bubbleT -= dt; if (k.bubbleT <= 0 && k.bubble) { k.rig.group.remove(k.bubble); k.bubble.material.map.dispose(); k.bubble = null; } }
+      continue;
+    }
     // start following the player sometimes when close
     k.chatCd -= dt;
     if (pd < 9 && k.chatCd <= 0) {
@@ -2738,6 +2757,9 @@ const MISSIONS = [
   { id: 'danca', icon: '💃', text: 'Dance com os amigos (botão 😀)', ev: 'dance', goal: 1, reward: 2 },
   { id: 'tchau', icon: '👋', text: 'Dê tchau para os amigos 3 vezes', ev: 'wave', goal: 3, reward: 2 },
   { id: 'foto', icon: '📷', text: 'Tire uma foto da cidade', ev: 'photo', goal: 1, reward: 1 },
+  { id: 'quiz', icon: '🧠', text: 'Faça o Desafio na porta da Escola', ev: 'quiz', goal: 1, reward: 3 },
+  { id: 'truque', icon: '🐾', text: 'Faça 3 truques com o seu pet', ev: 'trick', goal: 3, reward: 2 },
+  { id: 'esconde', icon: '🙈', text: 'Ache 3 amigos no esconde-esconde', ev: 'hide', goal: 3, reward: 4 },
   { id: 'trem', icon: '🚂', text: 'Ande de trem (vá até a estação)', ev: 'train', goal: 1, reward: 3 },
   { id: 'fogos', icon: '🎆', text: 'Veja os fogos na praça à noite', ev: 'fireworks', goal: 1, reward: 2 },
 ];
@@ -3241,6 +3263,7 @@ function updatePets(dt, t) {
     r.extras.wings.forEach((w, i) => { w.rotation.z = (i ? -1 : 1) * (p.type === 'dragao' ? Math.sin(t * 9) * 0.5 : Math.sin(t * (speed > 0 ? 14 : 3)) * 0.4); });
     r.head.rotation.x = speed > 0 ? 0 : Math.sin(t * 1.3 + p.phase) * 0.08;
     if (p.happy > 0) { p.happy -= dt; r.group.rotation.y += Math.sin(p.happy * 10) * 0.4; }
+    applyTrick(p, dt);
   }
   for (const h of [...heartFx]) {
     h.life -= dt; h.s.position.y += dt * 1.2; h.s.material.opacity = Math.min(1, h.life);
@@ -3881,6 +3904,141 @@ function updateMovie(dt, mag) {
   return true;
 }
 
+
+// ---- Esconde-esconde com as crianças ----------------------------------------
+let hideGame = null;
+const countOverlay = document.createElement('div');
+countOverlay.style.cssText = 'position:fixed;inset:0;background:#000a;color:#fff;display:none;align-items:center;justify-content:center;flex-direction:column;font:bold 64px sans-serif;z-index:7;pointer-events:none;text-shadow:0 3px 8px #000';
+document.body.appendChild(countOverlay);
+function startHide() {
+  if (isNight() && save.zombies) { toast('🌙 De noite é melhor ficar na praça!'); return; }
+  const players = kids.filter(k => !k.hurt && k.pos.distanceTo(player.pos) < 60).slice(0, 5);
+  if (!players.length) return;
+  for (const k of players) {
+    let spot = null;
+    for (let i = 0; i < 40 && !spot; i++) {
+      const a = rand(0, 6.28), d = rand(14, 38), x = player.pos.x + Math.cos(a) * d, z = player.pos.z + Math.sin(a) * d;
+      if (Math.abs(x) > WORLD - 8 || Math.abs(z) > WORLD - 8 || inLake(x, z, 2) || buildingAt(x, z) || inPlaza(x, z)) continue;
+      if (roadSegs.some(sg => distToSeg(x, z, sg) < sg.w / 2 + 2.2)) continue;
+      const q = new THREE.Vector3(x, 0, z); resolveCircle(q, 0.6); if (Math.hypot(q.x - x, q.z - z) > 0.05) continue;
+      if (players.some(o => o.hide && Math.hypot(o.hide.x - x, o.hide.z - z) < 8)) continue;
+      spot = { x, z };
+    }
+    if (!spot) continue;
+    k.hide = { x: spot.x, z: spot.z, found: false, giggle: rand(4, 10) }; k.tag = null; k.follow = 0; k.emote = null;
+  }
+  const hiders = players.filter(k => k.hide);
+  if (!hiders.length) return;
+  kidSay(hiders[0], 'Conta até 10! 🙈');
+  hideGame = { phase: 'count', t: 6, total: hiders.length, found: 0, cx: player.pos.x, cz: player.pos.z };
+  sfx('buy');
+}
+function endHide(msg) {
+  for (const k of kids) if (k.hide) { if (!k.hide.found) kidSay(k, 'Aqui! Você não me achou! 😜'); k.hide = null; }
+  hideGame = null; countOverlay.style.display = 'none'; toast(msg);
+}
+function updateHide(dt) {
+  if (!hideGame) return;
+  const H = hideGame; H.t -= dt;
+  if (H.phase === 'count') {
+    countOverlay.style.display = 'flex';
+    countOverlay.innerHTML = `<div>🙈 ${Math.max(1, Math.ceil(H.t / 6 * 10))}</div><div style="font-size:26px;margin-top:10px">Os amigos estão se escondendo...</div>`;
+    if (H.t <= 0) {
+      countOverlay.style.display = 'none'; H.phase = 'seek'; H.t = 90;
+      for (const k of kids) if (k.hide) k.pos.set(k.hide.x, 0, k.hide.z);
+      toast('🔎 Lá vou eu! Procure os amigos escondidos (escute as risadinhas 🤭)'); sfx('click');
+    }
+  } else {
+    tagHud.style.display = 'block';
+    tagHud.textContent = `🙈 Esconde-esconde: ${H.found}/${H.total} • ${Math.max(0, Math.ceil(H.t))}s`;
+    if (H.found >= H.total) { save.coins += 3; persist(); updateHUD(); sfx('yay'); endHide('🏆 Você achou todo mundo! +3 🪙'); }
+    else if (H.t <= 0) endHide('⏰ Acabou o tempo! Os amigos saíram do esconderijo');
+    else if (isNight() && save.zombies) endHide('🌙 Escureceu! Todo mundo para a praça');
+  }
+}
+// ---- Menu de brincadeiras (pega-pega ou esconde-esconde) -------------------
+const gameMenu = document.createElement('div'); gameMenu.id = 'gameMenu'; gameMenu.className = 'hidden';
+gameMenu.style.gridTemplateColumns = 'repeat(2, 96px)';
+for (const [icon, label, fn] of [['🏃', 'Pega-pega', () => startTag()], ['🙈', 'Esconde-esconde', () => startHide()]]) {
+  const b = document.createElement('button'); b.style.width = '96px'; b.innerHTML = `${icon}<span>${label}</span>`;
+  b.addEventListener('pointerdown', ev => { ev.preventDefault(); ev.stopPropagation(); gameMenu.classList.add('hidden'); fn(); });
+  gameMenu.appendChild(b);
+}
+document.body.appendChild(gameMenu);
+function openGameMenu() { gameMenu.classList.toggle('hidden'); sfx('click'); }
+
+// ---- Desafio da escola (perguntas para crianças) ----------------------------
+const QUIZ_FIXED = [
+  ['Qual animal faz "miau"?', '🐱', ['🐶', '🐮']], ['"Au au" é o som do...', '🐶', ['🐱', '🐷']], ['Qual animal faz "muu"?', '🐮', ['🐴', '🐔']],
+  ['Quem faz "có-có-ri-có"?', '🐓', ['🦆', '🐸']], ['Qual animal pula e faz "croac"?', '🐸', ['🐰', '🐢']], ['Qual animal vive no mar?', '🐠', ['🐄', '🐒']],
+  ['De que cor é a banana madura?', '💛 Amarela', ['💙 Azul', '💜 Roxa']], ['De que cor é a grama?', '💚 Verde', ['❤️ Vermelha', '🤍 Branca']],
+  ['De que cor é o morango?', '❤️ Vermelho', ['💙 Azul', '💛 Amarelo']], ['De que cor é o céu num dia de sol?', '💙 Azul', ['💚 Verde', '🧡 Laranja']],
+  ['Qual palavra começa com A?', 'Abacaxi', ['Banana', 'Uva']], ['Com que letra começa "Gato"?', 'G', ['P', 'M']], ['Com que letra começa "Sol"?', 'S', ['L', 'T']],
+  ['Com que letra começa "Bola"?', 'B', ['D', 'V']], ['Qual palavra começa com P?', 'Pato', ['Rato', 'Gato']],
+  ['Quantos lados tem um triângulo?', '3', ['4', '5']], ['Quantas patas tem um cachorro?', '4', ['2', '6']], ['Quantos dedos tem uma mão?', '5', ['4', '10']],
+  ['Quantas rodas tem uma bicicleta?', '2', ['3', '4']], ['O que usamos para ver as horas?', '⏰', ['🥄', '🧦']], ['O que a gente usa quando chove?', '☂️', ['🕶️', '🧤']],
+  ['Qual destes é uma fruta?', '🍎', ['🚗', '🧱']], ['Qual destes voa?', '🦋', ['🐢', '🐌']], ['O que vem depois do 7?', '8', ['6', '9']], ['O que vem antes do 5?', '4', ['6', '3']],
+];
+const QUIZ_EMOJI = ['🍎', '⭐', '🐟', '🎈', '🍪', '🐥', '🌸'];
+function quizQuestion() {
+  const r = Math.random();
+  const opts = (ok, wrongs) => [ok, ...wrongs].map(String).sort(() => Math.random() - 0.5);
+  const near = (n) => { const s = new Set(); while (s.size < 2) { const w = n + randOf([-3, -2, -1, 1, 2, 3]); if (w >= 0 && w !== n) s.add(w); } return [...s]; };
+  if (r < 0.22) { const a = Math.floor(rand(1, 10)), b = Math.floor(rand(1, 10)); return { q: `Quanto é ${a} + ${b}?`, ok: String(a + b), a: opts(a + b, near(a + b)) }; }
+  if (r < 0.36) { const a = Math.floor(rand(5, 15)), b = Math.floor(rand(1, a)); return { q: `Quanto é ${a} − ${b}?`, ok: String(a - b), a: opts(a - b, near(a - b)) }; }
+  if (r < 0.52) { const n = Math.floor(rand(3, 10)), e = randOf(QUIZ_EMOJI); return { q: `Quantos ${e} tem aqui?<div style="font-size:34px;margin-top:8px;letter-spacing:2px">${e.repeat(n)}</div>`, ok: String(n), a: opts(n, near(n)) }; }
+  if (r < 0.58 && save.name) { const l = save.name[0].toUpperCase(), w = 'ABCDEFGHIJLMNOPRSTUV'.split('').filter(x => x !== l).sort(() => Math.random() - 0.5).slice(0, 2); return { q: `Com que letra começa o nome "${save.name}"?`, ok: l, a: opts(l, w) }; }
+  const [q, ok, w] = randOf(QUIZ_FIXED); return { q, ok, a: opts(ok, w) };
+}
+const quizBox = document.createElement('div'); quizBox.id = 'quizBox'; quizBox.className = 'hidden'; document.body.appendChild(quizBox);
+let quiz = null;
+function startQuiz() { quiz = { i: 0, score: 0, used: new Set() }; quizBox.classList.remove('hidden'); quizNext(); sfx('buy'); }
+function quizNext() {
+  if (quiz.i >= 5) {
+    const s = quiz.score, stars = s >= 5 ? '⭐⭐⭐' : s >= 3 ? '⭐⭐' : '⭐';
+    if (s >= 5) { save.coins += 3; persist(); updateHUD(); sfx('yay'); }
+    mission('quiz');
+    quizBox.innerHTML = `<div class="qTitle">🧠 Desafio da Escola</div><div class="qText">Você acertou ${s} de 5!<div style="font-size:48px;margin:8px 0">${stars}</div>${s >= 5 ? 'Perfeito! +3 🪙 de bônus' : 'Muito bem! Tente de novo para acertar todas!'}</div><div class="qAns"><button class="qBtn" id="qClose">👍 Fechar</button></div>`;
+    quizBox.querySelector('#qClose').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); quizBox.classList.add('hidden'); quiz = null; });
+    return;
+  }
+  let q; for (let k = 0; k < 10; k++) { q = quizQuestion(); if (!quiz.used.has(q.q)) break; } quiz.used.add(q.q);
+  quizBox.innerHTML = `<div class="qTitle">🧠 Desafio da Escola • ${quiz.i + 1} de 5 • ✅ ${quiz.score}</div><div class="qText">${q.q}</div><div class="qAns"></div><button class="qX">✖</button>`;
+  quizBox.querySelector('.qX').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); quizBox.classList.add('hidden'); quiz = null; });
+  const box = quizBox.querySelector('.qAns');
+  for (const a of q.a) {
+    const b = document.createElement('button'); b.className = 'qBtn'; b.textContent = a; box.appendChild(b);
+    b.addEventListener('pointerdown', e => {
+      e.preventDefault(); e.stopPropagation(); if (quiz.lock) return; quiz.lock = true;
+      const right = a === q.ok;
+      b.classList.add(right ? 'ok' : 'bad');
+      if (!right) [...box.children].find(x => x.textContent === q.ok).classList.add('ok');
+      if (right) { quiz.score++; save.coins += 1; persist(); updateHUD(); sfx('coin'); } else sfx('pop');
+      setTimeout(() => { if (!quiz) return; quiz.lock = false; quiz.i++; quizNext(); }, 1200);
+    });
+  }
+}
+
+// ---- Truques do pet ---------------------------------------------------------
+const TRICKS = [['carinho', 'adorou o carinho! 💛'], ['sentar', 'sentou! 🐾'], ['pular', 'deu um pulão! ⬆️'], ['girar', 'rodou, rodou! 🌀'], ['rolar', 'rolou no chão! 😆']];
+function petTrick(p) {
+  p.trickN = ((p.trickN || 0) + 1) % TRICKS.length;
+  const [id, msg] = TRICKS[p.trickN];
+  if (id === 'carinho') { petCuddle(p); return; }
+  p.trick = { id, t: 0 }; if (id === 'pular') p.vy = 9;
+  petHearts(p); toast(`${p.name} ${msg}`); sfx(id === 'pular' ? 'boing' : 'pop'); mission('trick');
+  if (p === myPet) mission('cuddle');
+}
+function applyTrick(p, dt) {
+  const tr = p.trick; if (!tr) return;
+  tr.t += dt; const u = Math.min(1, tr.t / 1.4), g = p.rig.group;
+  if (tr.id === 'sentar') { g.rotation.x = -0.45 * Math.sin(u * Math.PI); }
+  if (tr.id === 'pular') { g.rotation.x = -u * Math.PI * 2; }
+  if (tr.id === 'girar') { g.rotation.y = p.heading + u * Math.PI * 4; }
+  if (tr.id === 'rolar') { g.rotation.z = u * Math.PI * 2; g.position.y += Math.sin(u * Math.PI) * 0.3; }
+  if (u >= 1) { p.trick = null; g.rotation.x = 0; g.rotation.z = 0; }
+}
+
 function findAction() {
   if (player.sleeping > 0) return null;
   if (player.train) return { icon: '🚶', label: 'Descer', run: leaveTrain };
@@ -3889,6 +4047,7 @@ function findAction() {
   if (player.movie) return { icon: '🚪', label: 'Sair do filme', run: stopMovie };
   if (player.slide) return null;
   { const ja = jobAction(); if (ja) return ja; }
+  if (!quiz && places.escola && Math.hypot(player.pos.x - places.escola.x, player.pos.z - places.escola.z) < 4) return { icon: '🧠', label: 'Desafio', run: startQuiz };
   if (!fishing && onDock(player.pos.x, player.pos.z) && player.pos.z > DOCK.z2 - 2.5) return { icon: '🎣', label: 'Pescar', run: startFishing };
   if (Math.hypot(player.pos.x - (slide.x - 4.2), player.pos.z - slide.z) < 2.2) return { icon: '🛝', label: 'Escorregar', run: startSlide };
   if (buildingAt(player.pos.x, player.pos.z) === cine) return { icon: '🍿', label: 'Ver filme', run: startMovie };
@@ -3902,6 +4061,7 @@ function findAction() {
     if (it && Math.hypot(player.pos.x - w.pos.x, player.pos.z - w.pos.z) < 3.6) return { icon: it.icon, label: it.cost ? `${it.label} (${it.cost}🪙)` : it.label, run: () => buy(it) };
   }
   for (const p of pets) {
+    if (p === myPet && p.rig.group.visible && Math.hypot(player.pos.x - p.pos.x, player.pos.z - p.pos.z) < 1.9) return { icon: '🐾', label: 'Truque', run: () => petTrick(p) };
     if (p.rig.group.visible && Math.hypot(player.pos.x - p.pos.x, player.pos.z - p.pos.z) < 1.9) return { icon: '💛', label: 'Carinho', run: () => petCuddle(p) };
   }
   if (!player.vehicle && player.pos.y < 2) for (const c of train.cars) if (c.seats && c.x !== undefined && Math.hypot(player.pos.x - c.x, player.pos.z - c.z) < 4.6) return { icon: '🚂', label: 'Embarcar', run: () => boardTrain(c) };
@@ -3916,7 +4076,7 @@ function findAction() {
     const dx = player.pos.x - h.b.door.x, dz = player.pos.z - h.b.door.z;
     if (dx * dx + dz * dz < 9) return { icon: '🏠', label: 'Morar', run: () => claimHouse(h.idx) };
   }
-  if (!tagGame) for (const k of kids) if (k.pos.distanceTo(player.pos) < 3) return { icon: '🏃', label: 'Pega-pega', run: startTag };
+  if (!tagGame && !hideGame) for (const k of kids) if (k.pos.distanceTo(player.pos) < 3) return { icon: '🎲', label: 'Brincar', run: openGameMenu };
   return null;
 }
 const fadeEl = document.getElementById('fade');
@@ -4809,7 +4969,7 @@ function loop() {
     updateZombies(dt);
     updateNPCs(dt);
     updateKids(dt);
-    updateTag(dt);
+    updateTag(dt); updateHide(dt);
     updateTask(dt, t);
     updatePets(dt, t);
     for (const r of rides) r.spin(t);
@@ -4859,4 +5019,4 @@ drawMinimapStatic();
 updateHUD();
 refreshMyPet();
 loop();
-window.vg = { BUS_STOPS, get taskObj() { return task; }, train, boardTrain, leaveTrain, startFireworks, fireworks, trackAt, STATIONS, startEmote, get emote() { return player.emote; }, kids2: kids, get swimming() { return swimming; }, get fishing() { return fishing; }, startFishing, DOCK, LAKE, renderer, colliders, roadSegs, rides, player, houses, vehicles, teleport, enterVehicle, coins, save, workers, kids, weather, get task() { return task; }, buildingAtTest: buildingAt, roofTops, gifts, peds, workersList: workers, newTask: () => { clearTask(); task = newTask(); if (task) setBeaconIcon(task.icon); return !!task; }, get tag() { return tagGame; }, get action() { return currentAction; }, setCam(y, p, d) { camYaw = y; camPitch = p; camDist = d; camFreeLook = -999; } };
+window.vg = { startHide, get hideGame() { return hideGame; }, startQuiz, get quiz() { return quiz; }, petTrick, get myPet() { return myPet; }, BUS_STOPS, get taskObj() { return task; }, train, boardTrain, leaveTrain, startFireworks, fireworks, trackAt, STATIONS, startEmote, get emote() { return player.emote; }, kids2: kids, get swimming() { return swimming; }, get fishing() { return fishing; }, startFishing, DOCK, LAKE, renderer, colliders, roadSegs, rides, player, houses, vehicles, teleport, enterVehicle, coins, save, workers, kids, weather, get task() { return task; }, buildingAtTest: buildingAt, roofTops, gifts, peds, workersList: workers, newTask: () => { clearTask(); task = newTask(); if (task) setBeaconIcon(task.icon); return !!task; }, get tag() { return tagGame; }, get action() { return currentAction; }, setCam(y, p, d) { camYaw = y; camPitch = p; camDist = d; camFreeLook = -999; } };

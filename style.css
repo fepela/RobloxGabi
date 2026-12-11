@@ -74,10 +74,20 @@ button { font-family: inherit; cursor: pointer; }
 
 /* Gestos e foto */
 #btnEmote { right: 124px; bottom: 104px; width: 66px; height: 66px; background: #b05affcc; font-size: 32px; }
-#emoteMenu { position: fixed; right: 24px; bottom: 262px; display: grid; grid-template-columns: repeat(3, 76px); gap: 8px; background: #ffffffee; border-radius: 20px; padding: 10px; z-index: 6; box-shadow: 0 6px 16px #0005; }
-#emoteMenu.hidden { display: none; }
-#emoteMenu button { width: 76px; height: 76px; border-radius: 16px; border: 3px solid #b05aff; background: #fff; font-size: 32px; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1; padding: 0; }
-#emoteMenu button span { font-size: 13px; font-weight: bold; color: #534; margin-top: 3px; }
+#emoteMenu, #gameMenu { position: fixed; right: 24px; bottom: 262px; display: grid; grid-template-columns: repeat(3, 76px); gap: 8px; background: #ffffffee; border-radius: 20px; padding: 10px; z-index: 6; box-shadow: 0 6px 16px #0005; }
+#emoteMenu.hidden, #gameMenu.hidden { display: none; }
+#emoteMenu button, #gameMenu button { width: 76px; height: 76px; border-radius: 16px; border: 3px solid #b05aff; background: #fff; font-size: 32px; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1; padding: 0; }
+#emoteMenu button span, #gameMenu button span { font-size: 13px; font-weight: bold; color: #534; margin-top: 3px; }
 #btnPhoto { position: fixed; top: 176px; right: 18px; width: 58px; height: 58px; border-radius: 50%; border: 3px solid #fff; background: #0007; font-size: 28px; z-index: 4; padding: 0; box-shadow: 0 3px 6px #0005; }
 #photoFlash { position: fixed; inset: 0; background: #fff; opacity: 0; pointer-events: none; z-index: 9; }
 @media (max-height: 520px) { #btnPhoto { top: 146px; width: 50px; height: 50px; font-size: 24px; } }
+
+/* Desafio da escola */
+#quizBox { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(560px, 92vw); background: #fff; border-radius: 26px; box-shadow: 0 10px 40px #0007; z-index: 8; padding: 18px 22px 22px; text-align: center; border: 5px solid #ffd34a; }
+#quizBox .qTitle { font-size: 18px; font-weight: bold; color: #2a5bd7; }
+#quizBox .qText { font-size: 30px; font-weight: bold; color: #234; margin: 14px 0 18px; }
+#quizBox .qAns { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+#quizBox .qBtn { min-width: 130px; font-size: 30px; font-weight: bold; padding: 14px 18px; border-radius: 18px; border: 4px solid #3aa0ff; background: #eef6ff; color: #234; }
+#quizBox .qBtn.ok { background: #2fbf5b; border-color: #1c8a3d; color: #fff; }
+#quizBox .qBtn.bad { background: #ff5a5a; border-color: #c43a3a; color: #fff; }
+#quizBox .qX { position: absolute; top: 10px; right: 12px; border: none; background: #eee; border-radius: 50%; width: 38px; height: 38px; font-size: 18px; }
