@@ -445,6 +445,7 @@ places.bombeiros = { x: fire.door.x, z: fire.door.z + 2, label: 'Bombeiros', ico
 box(0.3, 7, 0.3, '#ccc', 44, 3.5, -98); // poste de descida
 
 // ---- Sul: cinema e lanchonete -------------------------------------------
+const cineScreen = {};
 const cine = building({ name: 'Cinema', x: -36, z: 96, w: 26, d: 20, h: 8, wall: '#5a2a8a', trim: '#ffd34a', roof: '#2f1550', facing: 'n', sign: 'CINEMA', signBg: '#1a0a2a', signFg: '#ffd34a', icon: '🎬', windows: false });
 places.cinema = { x: cine.door.x, z: cine.door.z - 2, label: 'Cinema', icon: '🎬' };
 {
@@ -453,7 +454,9 @@ places.cinema = { x: cine.door.x, z: cine.door.z - 2, label: 'Cinema', icon: '�
     g.fillStyle = gr; g.fillRect(0, 0, w, h);
     g.fillStyle = '#fff'; g.font = 'bold 34px sans-serif'; g.textAlign = 'center'; g.fillText('🎬 Em breve!', w / 2, h / 2 + 12);
   });
+  cineScreen.tex = screenTex; cineScreen.idle = screenTex.image;
   const scr = new THREE.Mesh(new THREE.PlaneGeometry(16, 5.5), new THREE.MeshBasicMaterial({ map: screenTex }));
+  cineScreen.mesh = scr;
   scr.position.set(-36, 4.4, 105.6); scr.rotation.y = Math.PI; scene.add(scr);
   for (let r = 0; r < 4; r++) for (let c = 0; c < 6; c++) box(1.4, 1, 1.2, '#c0303a', -42.5 + c * 2.6, 0.5, 92 + r * 3);
 }
@@ -930,23 +933,34 @@ const rides = [];
 }
 
 // ---- Faixas de pedestre, semáforos, flores e arbustos ----------------------
-function zebra(cx, cz, horizontal) {
+function zebra(cx, cz, horizontal, len = 7) {
   // stripes across a road; horizontal = road runs along x
   for (let k = -3; k <= 3; k++) {
-    if (horizontal) box(0.9, 0.03, 7, '#f4f4f4', cx + k * 1.6, 0.05, cz, scene, false);
-    else box(7, 0.03, 0.9, '#f4f4f4', cx, 0.05, cz + k * 1.6, scene, false);
+    if (horizontal) box(0.9, 0.03, len, '#f4f4f4', cx + k * 1.6, 0.05, cz, scene, false);
+    else box(len, 0.03, 0.9, '#f4f4f4', cx, 0.05, cz + k * 1.6, scene, false);
   }
 }
 zebra(0, -26, true); zebra(0, 26, true); zebra(-26, 0, false); zebra(26, 0, false);
 zebra(0, -36, false); zebra(0, 36, false); zebra(-36, 0, true); zebra(36, 0, true);
 const trafficLights = [];
-const tlMats = { r: new THREE.MeshLambertMaterial({ color: '#ff3030', emissive: '#000' }), y: new THREE.MeshLambertMaterial({ color: '#ffd34a', emissive: '#000' }), g: new THREE.MeshLambertMaterial({ color: '#2fdf5b', emissive: '#000' }) };
-for (const [x, z] of [[-31, -31], [31, -31], [-31, 31], [31, 31]]) {
+// dois grupos de luzes: as que olham para quem anda no eixo x e as do eixo z
+const tlSet = () => ({ r: new THREE.MeshLambertMaterial({ color: '#ff3030', emissive: '#000' }), y: new THREE.MeshLambertMaterial({ color: '#ffd34a', emissive: '#000' }), g: new THREE.MeshLambertMaterial({ color: '#2fdf5b', emissive: '#000' }) });
+const tlMats = { x: tlSet(), z: tlSet() };
+const CROSSINGS = [[0, 72], [0, -72], [72, 72], [-72, 72], [72, -72], [-72, -72], [72, 0], [-72, 0], [0, 128], [72, 128], [-72, 128]];
+const tlSpots = [[-31, -31], [31, -31], [-31, 31], [31, 31]];
+for (const [X, Z] of CROSSINGS) {
+  const wx = X === 0 ? 10 : 9, wz = Z === 0 ? 10 : 9; // largura da rua vertical (x=X) e horizontal (z=Z)
+  zebra(X - wx / 2 - 5.5, Z, true, wz - 1); zebra(X + wx / 2 + 5.5, Z, true, wz - 1);
+  zebra(X, Z - wz / 2 - 5.5, false, wx - 1);
+  if (Z !== 128) zebra(X, Z + wz / 2 + 5.5, false, wx - 1); // ao sul de z=128 as ruas acabam logo
+  tlSpots.push([X + wx / 2 + 1.2, Z + wz / 2 + 1.2], [X - wx / 2 - 1.2, Z - wz / 2 - 1.2]);
+}
+for (const [x, z] of tlSpots) {
   box(0.3, 4.2, 0.3, '#333a44', x, 2.1, z);
   box(0.8, 2.2, 0.8, '#222', x, 5.2, z);
   for (const [k, c] of [[0, 'r'], [1, 'y'], [2, 'g']]) {
     for (const [ox, oz] of [[0, 0.42], [0, -0.42], [0.42, 0], [-0.42, 0]]) {
-      const m = box(ox ? 0.05 : 0.45, 0.45, oz ? 0.05 : 0.45, tlMats[c], x + ox, 5.9 - k * 0.65, z + oz, scene, false);
+      const m = box(ox ? 0.05 : 0.45, 0.45, oz ? 0.05 : 0.45, tlMats[ox ? 'x' : 'z'][c], x + ox, 5.9 - k * 0.65, z + oz, scene, false);
     }
   }
   circleColliders.push({ x, z, r: 0.3 });
@@ -2351,10 +2365,69 @@ holdButton(document.getElementById('btnAction'), () => doAction());
 // ---------------------------------------------------------------------------
 let currentAction = null;
 const btnAction = document.getElementById('btnAction');
+// ---- Sessão de cinema: um desenho curtinho feito na hora --------------------
+const movieCanvas = document.createElement('canvas'); movieCanvas.width = 320; movieCanvas.height = 110;
+const movieTex = new THREE.CanvasTexture(movieCanvas); movieTex.colorSpace = THREE.SRGBColorSpace;
+function drawMovie(t) {
+  const g = movieCanvas.getContext('2d'), w = 320, h = 110;
+  const scene = Math.floor(t / 8) % 3, k = (t % 8) / 8;
+  const sky = g.createLinearGradient(0, 0, 0, h);
+  sky.addColorStop(0, scene === 2 ? '#1a1850' : '#6ec8ff'); sky.addColorStop(1, scene === 2 ? '#6a3a9a' : '#c8f0ff');
+  g.fillStyle = sky; g.fillRect(0, 0, w, h);
+  if (scene === 2) { g.fillStyle = '#fff'; for (let i = 0; i < 25; i++) g.fillRect((i * 53) % w, (i * 29) % 60, 2, 2); g.fillStyle = '#fff6c0'; g.beginPath(); g.arc(270, 22, 12, 0, 7); g.fill(); }
+  else { g.fillStyle = '#ffd34a'; g.beginPath(); g.arc(40, 24, 13, 0, 7); g.fill(); g.fillStyle = '#fff'; for (const cx of [100, 210]) { const x = (cx + t * 8) % (w + 60) - 30; g.beginPath(); g.arc(x, 22, 10, 0, 7); g.arc(x + 12, 18, 12, 0, 7); g.arc(x + 25, 23, 9, 0, 7); g.fill(); } }
+  g.fillStyle = scene === 2 ? '#2a5a3a' : '#5ad06a';
+  g.beginPath(); g.moveTo(0, h); for (let x = 0; x <= w; x += 10) g.lineTo(x, 82 + Math.sin(x * 0.03 + t * 0.6) * 6); g.lineTo(w, h); g.fill();
+  const bx = -40 + k * (w + 80), by = 76 + Math.sin(bx * 0.03 + t * 0.6) * 6;
+  if (scene === 0) { // cachorrinho correndo atrás da bola
+    const hop = Math.abs(Math.sin(t * 9)) * 6;
+    g.fillStyle = '#ff5a5a'; g.beginPath(); g.arc(bx + 40, by - 4 - Math.abs(Math.sin(t * 6)) * 18, 5, 0, 7); g.fill();
+    g.fillStyle = '#d9a066'; g.beginPath(); g.ellipse(bx, by - 8 - hop, 13, 8, 0, 0, 7); g.fill(); g.beginPath(); g.arc(bx + 12, by - 16 - hop, 7, 0, 7); g.fill();
+    g.fillStyle = '#8a5a2a'; g.beginPath(); g.ellipse(bx + 9, by - 20 - hop, 3, 6, -0.4, 0, 7); g.fill();
+    g.fillStyle = '#111'; g.beginPath(); g.arc(bx + 15, by - 17 - hop, 1.5, 0, 7); g.fill();
+  } else if (scene === 1) { // carrinho na estrada
+    g.fillStyle = '#ff3a6a'; g.fillRect(bx - 18, by - 16, 36, 10); g.fillRect(bx - 9, by - 24, 18, 9);
+    g.fillStyle = '#bfe8ff'; g.fillRect(bx - 6, by - 22, 12, 6);
+    g.fillStyle = '#222'; for (const o of [-10, 10]) { g.beginPath(); g.arc(bx + o, by - 5, 5, 0, 7); g.fill(); }
+  } else { // foguete indo para a lua
+    const rx = 40 + k * 230, ry = 90 - k * 70;
+    g.save(); g.translate(rx, ry); g.rotate(-0.3); g.fillStyle = '#eee'; g.fillRect(-6, -18, 12, 26); g.fillStyle = '#ff5a5a'; g.beginPath(); g.moveTo(-6, -18); g.lineTo(0, -28); g.lineTo(6, -18); g.fill();
+    g.fillStyle = '#ffb43a'; g.beginPath(); g.moveTo(-5, 8); g.lineTo(0, 18 + Math.random() * 6); g.lineTo(5, 8); g.fill(); g.restore();
+  }
+  g.fillStyle = 'rgba(0,0,0,0.45)'; g.fillRect(0, h - 16, w, 16);
+  g.fillStyle = '#fff'; g.font = 'bold 12px sans-serif'; g.textAlign = 'center';
+  g.fillText(['A Bola Fujona 🐶', 'Corrida na Estrada 🚗', 'Viagem até a Lua 🚀'][scene], w / 2, h - 4);
+  movieTex.needsUpdate = true;
+}
+let movieT = 0, movieFrame = 0;
+function startMovie() {
+  player.movie = { x: -35.2, z: 98 }; movieT = 0;
+  cineScreen.mesh.material.map = movieTex; cineScreen.mesh.material.needsUpdate = true;
+  holdFood('🍿', 'Pipoca deliciosa! 🍿 +❤️'); toast('🎬 O filme vai começar! Mexa o controle para sair.');
+}
+function stopMovie() {
+  player.movie = null; cineScreen.mesh.material.map = cineScreen.tex; cineScreen.mesh.material.needsUpdate = true;
+  player.pos.set(-35.2, 0, 90); player.rig.group.rotation.set(0, 0, 0);
+}
+function updateMovie(dt, mag) {
+  if (!player.movie) return false;
+  movieT += dt; movieFrame -= dt;
+  if (movieFrame <= 0) { movieFrame = 0.1; drawMovie(movieT); }
+  player.pos.set(player.movie.x, 0, player.movie.z);
+  player.rig.group.position.set(player.movie.x, 0.45, player.movie.z);
+  player.heading = 0; player.rig.group.rotation.set(0, 0, 0);
+  player.rig.legL.rotation.x = -1.4; player.rig.legR.rotation.x = -1.4; player.rig.armL.rotation.x = -0.4;
+  camYaw = angLerp(camYaw, Math.PI, Math.min(1, dt * 3)); camFreeLook = 0;
+  if (mag > 0.6 && movieT > 1) stopMovie();
+  return true;
+}
+
 function findAction() {
   if (player.sleeping > 0) return null;
   if (player.vehicle) return { icon: '🚪', label: 'Sair', run: exitVehicle };
   if (player.ride) return { icon: '🚪', label: 'Descer', run: stopRide };
+  if (player.movie) return { icon: '🚪', label: 'Sair do filme', run: stopMovie };
+  if (buildingAt(player.pos.x, player.pos.z) === cine) return { icon: '🍿', label: 'Ver filme', run: startMovie };
   for (const r of rides) if (Math.hypot(player.pos.x - r.base.x, player.pos.z - r.base.z) < 3.5) return { icon: r.icon, label: r.name, run: () => startRide(r) };
   for (const h of houses) {
     if (Math.hypot(player.pos.x - h.bed.x, player.pos.z - h.bed.z) < 2.8) return { icon: '💤', label: 'Dormir', run: () => sleepIn(h) };
@@ -2771,6 +2844,7 @@ function updatePlayer(dt) {
     return;
   }
   if (updateSleep(dt)) return;
+  if (updateMovie(dt, mag)) return;
   const speed = 8;
   if (mag > 0.05) {
     const fx = -Math.sin(camYaw), fz = -Math.cos(camYaw);
@@ -2884,11 +2958,26 @@ function updateNPCs(dt) {
   }
 }
 
+// ciclo de 14 s: eixo x verde 6 s, amarelo 1 s; depois eixo z verde 6 s, amarelo 1 s
+const lightState = { x: 'g', z: 'r' };
 function updateTrafficLights(t) {
-  const c = Math.floor(t / 4) % 3; // 0 green, 1 yellow, 2 red
-  tlMats.g.emissive.set(c === 0 ? '#2fdf5b' : '#000');
-  tlMats.y.emissive.set(c === 1 ? '#ffd34a' : '#000');
-  tlMats.r.emissive.set(c === 2 ? '#ff3030' : '#000');
+  const c = t % 14;
+  lightState.x = c < 6 ? 'g' : c < 7 ? 'y' : 'r';
+  lightState.z = c < 7 ? 'r' : c < 13 ? 'g' : 'y';
+  for (const ax of ['x', 'z']) for (const k of ['r', 'y', 'g']) {
+    const on = lightState[ax] === k;
+    tlMats[ax][k].emissive.set(on ? (k === 'r' ? '#ff3030' : k === 'y' ? '#ffd34a' : '#2fdf5b') : '#000');
+  }
+}
+function redAhead(v, fx, fz) {
+  const ax = Math.abs(fx) > Math.abs(fz) ? 'x' : 'z';
+  if (lightState[ax] === 'g') return false;
+  for (const [X, Z] of CROSSINGS) {
+    const ox = X - v.pos.x, oz = Z - v.pos.z;
+    const ahead = ox * fx + oz * fz, side = Math.abs(ox * fz - oz * fx);
+    if (side < 6 && ahead > 6 && ahead < 6 + v.def.len / 2 + 4) return true;
+  }
+  return false;
 }
 // Carros que circulam sozinhos pelas ruas de fora
 const rectLoop = (x1, x2, z1, z2) => [[x1, z1], [x1, z2], [x2, z2], [x2, z1]];
@@ -2927,6 +3016,7 @@ function updateTraffic(dt) {
     for (const k of kids) check(k.pos);
     for (const pp of peds) if (pp.rig.group.visible) check(pp.pos);
     for (const o of vehicles) if (o !== v && o.ai) check(o.pos);
+    if (!blocked && redAhead(v, fx, fz)) blocked = true;
     const target = blocked ? 0 : 10;
     v.speed += (target - v.speed) * Math.min(1, dt * (blocked ? 5 : 1.2));
     v.pos.x += fx * v.speed * dt; v.pos.z += fz * v.speed * dt;
@@ -2965,9 +3055,10 @@ function updateCamera(dt) {
     for (const h of houses) h.tag.visible = !(inside && h.b === inside);
     player.inside = inside;
   }
-  const pitch = inside ? Math.max(camPitch, 1.2) : camPitch;
+  const pitch = player.movie ? 0.12 : inside ? Math.max(camPitch, 1.2) : camPitch;
   const fly = player.vehicle && player.vehicle.def.fly;
-  const dist = inside ? Math.min(camDist, 11) : camDist * (fly === 'plane' ? 2.4 : fly ? 1.7 : player.vehicle ? 1.25 : 1);
+  const dist = player.movie ? 5 : inside ? Math.min(camDist, 11) : camDist * (fly === 'plane' ? 2.4 : fly ? 1.7 : player.vehicle ? 1.25 : 1);
+  if (player.movie) target.y += 1.6;
   const want = new THREE.Vector3(
     target.x + Math.sin(camYaw) * Math.cos(pitch) * dist,
     target.y + Math.sin(pitch) * dist,

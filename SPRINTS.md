@@ -30,7 +30,7 @@ sem perder o desempenho no tablet.
 - [x] Posto de gasolina, hotel com piscina, biblioteca, prédios de apartamentos e quadra de basquete
 - [x] Parque de diversões: roda-gigante e carrossel em que dá para andar
 - [x] Postes, pontos de ônibus, hidrantes e lixeiras ao longo das ruas
-- [ ] Faixas e semáforos nos cruzamentos novos (fica para a Sprint 5)
+- [x] Faixas e semáforos nos cruzamentos novos (feito na Sprint 5)
 
 ## Sprint 4: Cidade viva ✅
 - [x] 16 pedestres adultos andando pelas calçadas, que cumprimentam o jogador
@@ -38,7 +38,7 @@ sem perder o desempenho no tablet.
 - [x] Trânsito em todos os bairros (18 carros, ônibus, ambulância e viatura)
 - [x] Animais passeando (praça, parque, pet shop, quadra e parque de diversões) e o pet do jogador
 - [x] Otimização: ruas em uma malha só, peças dos carros/bonecos juntas e tudo que está longe fica escondido
-- [ ] Trânsito respeitando semáforos (Sprint 5)
+- [x] Trânsito respeitando semáforos (feito na Sprint 5)
 
 ## Sprint 4b: Avatares ✅
 - [x] Proporções de bonecos de bloco (braços da largura das pernas)
@@ -52,6 +52,8 @@ sem perder o desempenho no tablet.
 - [x] Comprar com os atendentes: maçã, lanche, pão, sorvete e pizza (come e ganha ❤️)
 - [x] Hospital cura de graça; pet shop vende petisco para o pet
 - [x] Em casa: ligar/desligar TV, tomar banho de espuma, cozinhar no fogão
-- [ ] Assistir filme no cinema
+- [x] Cinema: sentar com pipoca e assistir desenhos curtinhos (A Bola Fujona, Corrida na Estrada, Viagem até a Lua)
+- [x] Faixas de pedestre e semáforos em 11 cruzamentos novos
+- [x] Semáforos com dois tempos (um para cada direção) e carros que param no vermelho
 - [ ] Decorar a casa e trocar cores
 - [ ] Ajustes de desempenho (níveis de detalhe, distância de desenho, modo leve automático)
