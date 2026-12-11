@@ -139,3 +139,11 @@ sem perder o desempenho no tablet.
 - [x] Bicicleta, skate e patinete estacionados na praça; dois pôneis na praia do lago
 - [x] Todos também aparecem no menu de Veículos 🚗
 - [x] Novas missões: andar de bicicleta/skate/patinete e passear de pônei
+
+## Sprint 16: Horta da Vila 🌻🍓🥕🍉
+- [x] Horta cercada no oeste da cidade, com 6 canteiros, caminho de terra, barril de água, espantalho e placa (aparece no mapa e no menu de lugares)
+- [x] Plantar 🌱: escolha entre girassol, morango, cenoura e melancia
+- [x] As plantas crescem sozinhas, mesmo com o jogo fechado: semente → broto → plantinha → pronta (uns 4 minutos)
+- [x] Quando aparece 💧 é hora de regar: a água cai sobre o canteiro e a planta cresce mais rápido
+- [x] Colher dá moedas e um coraçãozinho; a coleção de colheitas aparece no painel de Missões
+- [x] Novas missões (plantar, regar, colher) e figurinhas Jardineiro 🌱 e Fazendeiro 🧑‍🌾

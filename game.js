@@ -2573,6 +2573,170 @@ function updateFireworks(dt) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Horta da Vila: plantar, regar e colher (cresce mesmo com o jogo fechado)
+// ---------------------------------------------------------------------------
+const GARDEN = { x: -138, z: 100, x1: -145, x2: -131, z1: 88, z2: 112 };
+places.horta = { x: GARDEN.x2 + 1, z: GARDEN.z, label: 'Horta', icon: '🌻' };
+const SEEDS = [
+  { id: 'girassol', icon: '🌻', name: 'Girassol', coins: 2 },
+  { id: 'morango', icon: '🍓', name: 'Morango', coins: 3 },
+  { id: 'cenoura', icon: '🥕', name: 'Cenoura', coins: 2 },
+  { id: 'melancia', icon: '🍉', name: 'Melancia', coins: 4 },
+];
+const GROW_STAGE = 75;           // segundos por fase (semente, broto, planta, pronta)
+const plots = [];
+{
+  const { x1, x2, z1, z2 } = GARDEN, wood = mat('#b07a45'), soil = mat('#6b4426');
+  // tira arbustos e árvores que já estavam onde a horta fica
+  { const m4 = new THREE.Matrix4(), v = new THREE.Vector3(), zero = new THREE.Matrix4().makeScale(0, 0, 0);
+    for (const o of scene.children) if (o.isInstancedMesh) { let ch = false;
+      for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, m4); v.setFromMatrixPosition(m4);
+        if (v.x > x1 - 1 && v.x < x2 + 1 && v.z > z1 - 1 && v.z < z2 + 1 && v.y < 8) { o.setMatrixAt(i, zero); ch = true; } }
+      if (ch) { o.instanceMatrix.needsUpdate = true; o.computeBoundingSphere(); } } }
+  // grama mais clara e caminho de terra
+  const lawn = new THREE.Mesh(new THREE.PlaneGeometry(x2 - x1, z2 - z1), mat('#8fd06a'));
+  lawn.rotation.x = -Math.PI / 2; lawn.position.set(GARDEN.x, 0.02, GARDEN.z); lawn.receiveShadow = true; scene.add(lawn);
+  box(2.2, 0.04, z2 - z1 - 1, '#d9b98a', GARDEN.x, 0.05, GARDEN.z, scene, false);
+  box(x2 - GARDEN.x, 0.04, 2, '#d9b98a', (GARDEN.x + x2) / 2, 0.05, GARDEN.z, scene, false);
+  box(GARDEN.x - x1, 0.04, 2, '#d9b98a', (GARDEN.x + x1) / 2, 0.05, z1 + 1.2, scene, false);
+  // cerca baixa com portões a leste (perto da cidade) e ao norte
+  const fence = (ax, az, bx, bz) => {
+    const len = Math.hypot(bx - ax, bz - az), hor = az === bz;
+    box(hor ? len : 0.12, 0.12, hor ? 0.12 : len, wood, (ax + bx) / 2, 0.75, (az + bz) / 2);
+    box(hor ? len : 0.12, 0.12, hor ? 0.12 : len, wood, (ax + bx) / 2, 0.4, (az + bz) / 2);
+    const n = Math.max(1, Math.round(len / 2));
+    for (let i = 0; i <= n; i++) box(0.2, 1.0, 0.2, wood, ax + (bx - ax) * i / n, 0.5, az + (bz - az) * i / n);
+    addCollider(Math.min(ax, bx) - 0.15, Math.max(ax, bx) + 0.15, Math.min(az, bz) - 0.15, Math.max(az, bz) + 0.15);
+  };
+  fence(x1, z2, x2, z2); fence(x1, z1, x1, z2);
+  fence(x1, z1, GARDEN.x - 1.6, z1); fence(GARDEN.x + 1.6, z1, x2, z1);
+  fence(x2, z1, x2, GARDEN.z - 1.6); fence(x2, GARDEN.z + 1.6, x2, z2);
+  // placa
+  const sign = textSprite('🌻 Horta', '#fff8d0', 1.3); sign.position.set(x2 + 0.6, 2.9, GARDEN.z - 2.6); scene.add(sign);
+  box(0.2, 2.2, 0.2, wood, x2 + 0.6, 1.1, GARDEN.z - 2.6);
+  // regador, barril de água e espantalho
+  box(0.9, 1.1, 0.9, '#3a7bd5', x1 + 1.2, 0.55, z2 - 1.2); box(0.95, 0.08, 0.95, '#7fc8ff', x1 + 1.2, 1.12, z2 - 1.2, scene, false);
+  { const sx = x1 + 2.2, sz = GARDEN.z;
+    box(0.18, 2.6, 0.18, wood, sx, 1.3, sz); box(1.8, 0.16, 0.16, wood, sx, 1.9, sz);
+    box(0.7, 0.9, 0.4, '#e05050', sx, 1.75, sz); box(0.55, 0.55, 0.55, '#f2d38a', sx, 2.5, sz);
+    box(0.9, 0.12, 0.9, '#d9a640', sx, 2.82, sz); box(0.5, 0.3, 0.5, '#d9a640', sx, 2.98, sz); }
+  // canteiros: 2 colunas x 3 linhas
+  for (const cx of [GARDEN.x - 3.6, GARDEN.x + 3.6]) for (const cz of [GARDEN.z - 7, GARDEN.z, GARDEN.z + 7]) {
+    box(3.4, 0.3, 3.4, wood, cx, 0.15, cz); box(3.0, 0.32, 3.0, soil, cx, 0.17, cz, scene, false);
+    for (let r = -1; r <= 1; r++) box(2.8, 0.06, 0.25, '#5a3820', cx, 0.35, cz + r * 0.9, scene, false);
+    const g = new THREE.Group(); g.position.set(cx, 0.33, cz); g.userData.noBatch = true; scene.add(g);
+    plots.push({ x: cx, z: cz, g, stage: -2, tag: null });
+  }
+  mapRects.push({ x: GARDEN.x, z: GARDEN.z, w: x2 - x1, d: z2 - z1, color: '#7bc25a' });
+}
+save.garden = Array.isArray(save.garden) ? save.garden.slice(0, plots.length) : [];
+while (save.garden.length < plots.length) save.garden.push(null);
+function plotAge(st) { return (Date.now() - st.p) / 1000 + (st.w || 0); }
+function plotStage(st) { return st ? Math.min(3, Math.floor(plotAge(st) / GROW_STAGE)) : -1; }
+function thirsty(st) { return st && plotStage(st) < 3 && Date.now() - (st.lw || 0) > 25000; }
+function buildPlant(g, type, stage) {
+  while (g.children.length) g.remove(g.children[0]);
+  if (stage < 0) return;
+  const leaf = '#3fae3a', leaf2 = '#2f8f2c';
+  for (const dx of [-0.9, 0, 0.9]) for (const dz of [-0.9, 0.9]) {
+    const s = new THREE.Group(); s.position.set(dx, 0, dz); g.add(s);
+    if (stage === 0) { box(0.35, 0.12, 0.35, '#4a2c16', 0, 0.06, 0, s, false); continue; }
+    if (stage === 1) { box(0.06, 0.3, 0.06, leaf, 0, 0.15, 0, s, false); box(0.22, 0.04, 0.1, leaf, 0.08, 0.3, 0, s, false); box(0.22, 0.04, 0.1, leaf, -0.08, 0.28, 0, s, false); continue; }
+    const big = stage === 3;
+    if (type === 'girassol') {
+      const h = big ? 1.6 : 0.8;
+      box(0.08, h, 0.08, leaf2, 0, h / 2, 0, s, false); box(0.4, 0.05, 0.16, leaf, 0.15, h * 0.45, 0, s, false); box(0.4, 0.05, 0.16, leaf, -0.15, h * 0.6, 0, s, false);
+      if (big) { box(0.62, 0.62, 0.08, '#ffd21f', 0, h + 0.1, 0.06, s, false); box(0.3, 0.3, 0.1, '#6b3b12', 0, h + 0.1, 0.1, s, false); }
+    } else if (type === 'morango') {
+      box(big ? 0.6 : 0.4, big ? 0.3 : 0.2, big ? 0.6 : 0.4, leaf, 0, 0.15, 0, s, false);
+      if (big) for (const [fx, fz] of [[0.25, 0.2], [-0.22, 0.25], [0.1, -0.28]]) box(0.14, 0.16, 0.14, '#e8202a', fx, 0.12, fz, s, false);
+    } else if (type === 'cenoura') {
+      for (const a of [-0.25, 0, 0.25]) { const l = box(0.08, big ? 0.6 : 0.4, 0.08, leaf, Math.sin(a) * 0.1, big ? 0.38 : 0.2, 0, s, false); l.rotation.z = a; }
+      if (big) box(0.26, 0.14, 0.26, '#ff8a1f', 0, 0.05, 0, s, false);
+    } else {
+      box(big ? 0.5 : 0.35, 0.12, big ? 0.5 : 0.35, leaf, 0, 0.08, 0, s, false);
+      if (big && dz > 0) { box(0.7, 0.5, 0.5, '#2f9a3a', 0, 0.25, -0.35, s, false); box(0.72, 0.1, 0.52, '#1f6f28', 0, 0.3, -0.35, s, false); }
+    }
+  }
+}
+function refreshPlot(i) {
+  const pl = plots[i], st = save.garden[i], stage = plotStage(st), dry = thirsty(st);
+  const key = st ? st.t + stage + (dry ? 'd' : '') : 'x';
+  if (pl.stage === key) return;
+  pl.stage = key;
+  buildPlant(pl.g, st && st.t, stage);
+  if (pl.tag) { scene.remove(pl.tag); pl.tag = null; }
+  const icon = !st ? null : stage >= 3 ? SEEDS.find(s => s.id === st.t).icon : dry ? '💧' : null;
+  if (icon) { pl.tag = textSprite(icon, '#fff', 1.1); pl.tag.position.set(pl.x, 2.6, pl.z); scene.add(pl.tag); }
+}
+for (let i = 0; i < plots.length; i++) refreshPlot(i);
+let gardenT = 0, waterDrops = null;
+function updateGarden(dt) {
+  if (Math.abs(player.pos.x - GARDEN.x) > 90 || Math.abs(player.pos.z - GARDEN.z) > 90) return;
+  gardenT += dt;
+  if (!seedMenu.classList.contains('hidden') && nearPlot() !== seedPlot) seedMenu.classList.add('hidden');
+  if (gardenT > 1) { gardenT = 0; for (let i = 0; i < plots.length; i++) refreshPlot(i); }
+  const t = clock.elapsedTime;
+  for (const pl of plots) if (pl.tag) pl.tag.position.y = 2.6 + Math.sin(t * 3 + pl.x) * 0.15;
+  if (waterDrops) {
+    waterDrops.t -= dt; const a = waterDrops.m.geometry.attributes.position;
+    for (let i = 0; i < a.count; i++) { a.setY(i, a.getY(i) - dt * 4); if (a.getY(i) < 0.4) a.setY(i, 2.2); }
+    a.needsUpdate = true;
+    if (waterDrops.t <= 0) { scene.remove(waterDrops.m); waterDrops = null; }
+  }
+}
+function nearPlot() {
+  let best = -1, bd = 2.6;
+  for (let i = 0; i < plots.length; i++) { const d = Math.hypot(player.pos.x - plots[i].x, player.pos.z - plots[i].z); if (d < bd) { bd = d; best = i; } }
+  return best;
+}
+function gardenAction() {
+  if (player.pos.x < GARDEN.x1 || player.pos.x > GARDEN.x2 || player.pos.z < GARDEN.z1 || player.pos.z > GARDEN.z2) return null;
+  const i = nearPlot(); if (i < 0) return null;
+  const st = save.garden[i], stage = plotStage(st);
+  if (!st) return { icon: '🌱', label: 'Plantar', run: () => openSeedMenu(i) };
+  if (stage >= 3) { const s = SEEDS.find(x => x.id === st.t); return { icon: s.icon, label: 'Colher', run: () => harvest(i) }; }
+  if (thirsty(st)) return { icon: '💧', label: 'Regar', run: () => waterPlot(i) };
+  const left = Math.max(1, Math.ceil((GROW_STAGE * 3 - plotAge(st)) / 60));
+  return { icon: '⏳', label: `Crescendo (~${left} min)`, run: () => { toast(`🌱 Falta pouquinho! Volte em uns ${left} minuto(s) ou regue quando aparecer 💧`); sfx('click'); } };
+}
+const seedMenu = document.createElement('div'); seedMenu.id = 'seedMenu'; seedMenu.className = 'hidden';
+let seedPlot = -1;
+for (const s of SEEDS) {
+  const b = document.createElement('button'); b.innerHTML = `${s.icon}<span>${s.name}</span>`;
+  b.addEventListener('pointerdown', ev => { ev.preventDefault(); ev.stopPropagation(); seedMenu.classList.add('hidden'); plant(seedPlot, s.id); });
+  seedMenu.appendChild(b);
+}
+document.body.appendChild(seedMenu);
+function openSeedMenu(i) { seedPlot = i; seedMenu.classList.toggle('hidden'); sfx('click'); }
+function plant(i, type) {
+  if (i < 0 || save.garden[i]) return;
+  save.garden[i] = { t: type, p: Date.now(), w: 0, lw: Date.now() };
+  persist(); refreshPlot(i); poof(new THREE.Vector3(plots[i].x, 0.6, plots[i].z), '#8a5a2b', 10); sfx('pop');
+  const s = SEEDS.find(x => x.id === type);
+  toast(`🌱 Você plantou ${s.name}! Regue quando aparecer 💧`); mission('plant');
+}
+function waterPlot(i) {
+  const st = save.garden[i]; if (!st) return;
+  st.w = (st.w || 0) + 40; st.lw = Date.now(); persist(); refreshPlot(i);
+  if (waterDrops) scene.remove(waterDrops.m);
+  const n = 40, pos = new Float32Array(n * 3);
+  for (let k = 0; k < n; k++) { pos[k * 3] = plots[i].x + rand(-1.4, 1.4); pos[k * 3 + 1] = rand(0.4, 2.2); pos[k * 3 + 2] = plots[i].z + rand(-1.4, 1.4); }
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const m = new THREE.Points(geo, new THREE.PointsMaterial({ color: '#5ab8ff', size: 0.18 })); scene.add(m);
+  waterDrops = { m, t: 1.6 };
+  player.rig.attack = 0.4; sfx('bubble'); toast('💧 Plantinha regada! Ela cresce mais rápido'); mission('water');
+}
+function harvest(i) {
+  const st = save.garden[i]; if (!st) return;
+  const s = SEEDS.find(x => x.id === st.t);
+  save.garden[i] = null; save.harvest = save.harvest || {}; save.harvest[s.id] = (save.harvest[s.id] || 0) + 1;
+  save.coins += s.coins; if (player.hearts < player.maxHearts) player.hearts++;
+  persist(); refreshPlot(i); updateHUD();
+  poof(new THREE.Vector3(plots[i].x, 1, plots[i].z), '#ffd34a', 16); sfx('yay');
+  toast(`${s.icon} Você colheu ${s.name}! +${s.coins} 🪙`); mission('harvest');
+}
 // peças paradas do lago e das estações também viram instâncias
 batchStatic(scene.children.slice(lateStaticMark).filter(o => o.isMesh));
 // ---------------------------------------------------------------------------
@@ -2855,6 +3019,9 @@ const MISSIONS = [
   { id: 'esconde', icon: '🙈', text: 'Ache 3 amigos no esconde-esconde', ev: 'hide', goal: 3, reward: 4 },
   { id: 'trem', icon: '🚂', text: 'Ande de trem (vá até a estação)', ev: 'train', goal: 1, reward: 3 },
   { id: 'fogos', icon: '🎆', text: 'Veja os fogos na praça à noite', ev: 'fireworks', goal: 1, reward: 2 },
+  { id: 'plantar', icon: '🌱', text: 'Plante uma semente na Horta', ev: 'plant', goal: 1, reward: 2 },
+  { id: 'regar', icon: '💧', text: 'Regue 3 plantinhas na Horta', ev: 'water', goal: 3, reward: 2 },
+  { id: 'colher', icon: '🧺', text: 'Colha 2 plantas na Horta', ev: 'harvest', goal: 2, reward: 4 },
 ];
 function newMission(except) {
   const busy = new Set(save.missions.map(m => m.id).concat(except || []));
@@ -2895,6 +3062,7 @@ const STICKERS = [
   ['escorrega', '🛝', 'Escorregador', 'slide', 5], ['dormir', '😴', 'Dorminhoco', 'sleep', 3], ['fogos', '🎆', 'Noite de festa', 'fireworks', 1],
   ['sorvete', '🍦', 'Sorveteiro', 'eat:🍦', 5], ['tchau', '👋', 'Simpático', 'wave', 10], ['pulos', '🦘', 'Canguru', 'jump', 100],
   ['missao', '🎯', 'Missionário', 'mission', 10], ['natal', '🎅', 'Ajudante do Noel', 'gift', 10],
+  ['horta1', '🌱', 'Jardineiro', 'harvest', 1], ['horta10', '🧑‍🌾', 'Fazendeiro', 'harvest', 10],
 ];
 function levelNeed(l) { return 15 + l * 10; }
 function addXp(n) {
@@ -4186,6 +4354,7 @@ function findAction() {
   if (player.movie) return { icon: '🚪', label: 'Sair do filme', run: stopMovie };
   if (player.slide) return null;
   { const ja = jobAction(); if (ja) return ja; }
+  { const ga = gardenAction(); if (ga) return ga; }
   if (!quiz && places.escola && Math.hypot(player.pos.x - places.escola.x, player.pos.z - places.escola.z) < 4) return { icon: '🧠', label: 'Desafio', run: startQuiz };
   if (!fishing && onDock(player.pos.x, player.pos.z) && player.pos.z > DOCK.z2 - 2.5) return { icon: '🎣', label: 'Pescar', run: startFishing };
   if (Math.hypot(player.pos.x - (slide.x - 4.2), player.pos.z - slide.z) < 2.2) return { icon: '🛝', label: 'Escorregar', run: startSlide };
@@ -4582,6 +4751,7 @@ function renderPanel(name) {
       panelBody.appendChild(g);
     }
     { const dex = save.fishDex || {}; panelBody.appendChild(el(`<div class="row" style="flex-direction:column;align-items:stretch;gap:4px"><span>🎣 Coleção de pesca (${Object.keys(dex).length} de ${FISH.length})</span><span style="font-size:26px;letter-spacing:4px">${FISH.map(f => dex[f.icon] ? f.icon : '❔').join(' ')}</span></div>`)); }
+    { const hv = save.harvest || {}; panelBody.appendChild(el(`<div class="row" style="flex-direction:column;align-items:stretch;gap:4px"><span>🧺 Colheitas da Horta</span><span style="font-size:22px;letter-spacing:2px">${SEEDS.map(x => `${x.icon}×${hv[x.id] || 0}`).join('  ')}</span></div>`)); }
   }
   if (name === 'houses') {
     panelTitle.textContent = '🏠 Casas';
@@ -5130,7 +5300,7 @@ function loop() {
     updateDecor(t);
     updateLake(dt, t);
     updateMusic(); tickBubble(player, dt);
-    updateTrain(dt); updateFireworks(dt);
+    updateTrain(dt); updateFireworks(dt); updateGarden(dt);
     updateXmas(dt, t);
     updateWorkers(dt, t);
     cullFar(dt);
@@ -5169,4 +5339,4 @@ drawMinimapStatic();
 updateHUD();
 refreshMyPet();
 loop();
-window.vg = { addXp, STICKERS, startHide, get hideGame() { return hideGame; }, startQuiz, get quiz() { return quiz; }, petTrick, get myPet() { return myPet; }, BUS_STOPS, get taskObj() { return task; }, train, boardTrain, leaveTrain, startFireworks, fireworks, trackAt, STATIONS, startEmote, get emote() { return player.emote; }, kids2: kids, get swimming() { return swimming; }, get fishing() { return fishing; }, startFishing, DOCK, LAKE, renderer, colliders, roadSegs, rides, player, houses, vehicles, teleport, enterVehicle, coins, save, workers, kids, weather, get task() { return task; }, buildingAtTest: buildingAt, roofTops, gifts, peds, workersList: workers, newTask: () => { clearTask(); task = newTask(); if (task) setBeaconIcon(task.icon); return !!task; }, get tag() { return tagGame; }, get action() { return currentAction; }, setCam(y, p, d) { camYaw = y; camPitch = p; camDist = d; camFreeLook = -999; } };
+window.vg = { camera, scene, THREE, GARDEN, plots, plant, waterPlot, harvest, plotStage, refreshPlot, addXp, STICKERS, startHide, get hideGame() { return hideGame; }, startQuiz, get quiz() { return quiz; }, petTrick, get myPet() { return myPet; }, BUS_STOPS, get taskObj() { return task; }, train, boardTrain, leaveTrain, startFireworks, fireworks, trackAt, STATIONS, startEmote, get emote() { return player.emote; }, kids2: kids, get swimming() { return swimming; }, get fishing() { return fishing; }, startFishing, DOCK, LAKE, renderer, colliders, roadSegs, rides, player, houses, vehicles, teleport, enterVehicle, coins, save, workers, kids, weather, get task() { return task; }, buildingAtTest: buildingAt, roofTops, gifts, peds, workersList: workers, newTask: () => { clearTask(); task = newTask(); if (task) setBeaconIcon(task.icon); return !!task; }, get tag() { return tagGame; }, get action() { return currentAction; }, setCam(y, p, d) { camYaw = y; camPitch = p; camDist = d; camFreeLook = -999; } };
