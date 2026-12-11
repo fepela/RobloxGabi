@@ -164,8 +164,9 @@ function road(x1, z1, x2, z2, width = 9, dashed = true) {
 road(-30, -26, 30, -26, 9); road(-30, 26, 30, 26, 9);
 road(-26, -30, -26, 30, 9); road(26, -30, 26, 30, 9);
 road(0, -30, 0, -128, 10); road(0, 30, 0, 140, 10);
-road(30, 0, 140, 0, 10); road(-30, 0, -140, 0, 10);
-road(-140, -72, 140, -72, 9); road(-140, 72, 140, 72, 9);
+road(30, 0, 155.5, 0, 10); road(-30, 0, -155.5, 0, 10);
+road(-160, -72, 160, -72, 9); road(-160, 72, 160, 72, 9);
+road(160, -76.5, 160, 76.5, 9); road(-160, -76.5, -160, 76.5, 9);
 road(-72, -140, -72, 140, 9); road(72, -140, 72, 140, 9);
 
 // ---------------------------------------------------------------------------
@@ -283,18 +284,6 @@ function building({ name, x, z, w, d, h = 6, wall = '#ddd', trim = '#fff', roof 
   buildings.push(b);
   mapRects.push({ x, z, w, d, color: mapColor || wall });
   return b;
-}
-
-// Pyramid roof for houses
-function houseRoof(b, w, d, color) {
-  const g = new THREE.ConeGeometry(Math.max(w, d) * 0.78, 3, 4, 1);
-  const m = new THREE.Mesh(g, mat(color));
-  m.rotation.y = Math.PI / 4;
-  m.scale.set(w / Math.max(w, d), 1, d / Math.max(w, d));
-  m.position.set((b.inner.minX + b.inner.maxX) / 2, b.h + 1.5, (b.inner.minZ + b.inner.maxZ) / 2);
-  m.castShadow = true;
-  scene.add(m);
-  b.extraRoof = m;
 }
 
 // ---- Praça central -------------------------------------------------------
@@ -496,76 +485,218 @@ for (let i = -WORLD; i <= WORLD; i += 11) {
   }
 }
 
-// ---- Casas ---------------------------------------------------------------
-const houses = [];
-const houseColors = [
-  ['#ffe08a', '#c0503a'], ['#a8e6cf', '#3a7a5a'], ['#ffb3ba', '#8a3a5a'], ['#bae1ff', '#2a4a8a'],
-  ['#e0c3ff', '#5a3a8a'], ['#ffd8a8', '#8a5a2a'], ['#d4f0a0', '#5a7a2a'], ['#f5f5f5', '#555'],
-  ['#ffc8a0', '#a04a2a'], ['#c8f0ff', '#2a6a8a'], ['#ffeeaa', '#8a7a2a'], ['#f0c0d0', '#7a2a4a'],
-  ['#d0e8c0', '#4a6a3a'], ['#e8d8c0', '#6a4a2a'], ['#c0d8f0', '#3a4a6a'], ['#f8e0f0', '#8a4a7a'],
-];
-function house(x, z, facing, idx) {
-  const [wall, roof] = houseColors[idx % houseColors.length];
-  const b = building({ name: `Casa ${idx + 1}`, x, z, w: 11, d: 10, h: 4.6, wall, trim: '#fff', roof, facing, kind: 'house', mapColor: wall });
-  b.roof.parent.remove(b.roof); b.roof = null;
-  houseRoof(b, 11, 10, roof);
-  // furniture
-  box(2.2, 0.6, 3.4, '#7aa0d8', x - 3, 0.4, z - 2.5);
-  box(2.0, 0.2, 2.2, '#ff8fb0', x - 3, 0.8, z - 2.0);
-  box(1.7, 0.3, 0.8, '#ffffff', x - 3, 0.82, z - 3.7);
-  box(2.4, 0.9, 1, '#9a6a3a', x + 3, 0.5, z - 3.5);
-  box(1.6, 1, 1.6, '#c98a4a', x + 2.5, 0.5, z + 1);
-  houseYard(b, x, z, facing, roof);
-  // name tag
-  const tag = textSprite(`Casa ${idx + 1}`, '#fff', 0.9); tag.material.depthTest = true;
-  tag.position.set(b.door.x, 7.6, b.door.z); scene.add(tag);
-  const h = { idx, b, tag, color: wall, x, z, bed: { x: x - 3, z: z - 2.5 } };
-  houses.push(h);
-  return h;
-}
-function houseYard(b, x, z, facing, roofColor) {
-  const f = { s: [0, 1], n: [0, -1], e: [1, 0], w: [-1, 0] }[facing];
-  const r = [f[1], -f[0]];
-  // box placed in house-local coordinates: a = along r (sideways), c = along f (out of the door)
-  const fr = (a, h, c, color, offR, y, offF, collide = false) => {
-    const alongX = f[0] !== 0;
-    const w = alongX ? c : a, d = alongX ? a : c;
-    const px = x + r[0] * offR + f[0] * offF, pz = z + r[1] * offR + f[1] * offF;
-    box(w, h, d, color, px, y, pz);
-    if (collide) addCollider(px - w / 2, px + w / 2, pz - d / 2, pz + d / 2);
-  };
-  const front = 5, fence = 7.3;
-  // path from the door to the fence
-  fr(2.2, 0.06, fence - front, '#cbb89a', 0, 0.06, (front + fence) / 2);
-  // fence (white picket) with a gap for the path
-  for (const side of [-1, 1]) {
-    fr(4.1, 0.25, 0.15, '#ffffff', side * 3.45, 0.55, fence, true);
-    fr(4.1, 0.25, 0.15, '#ffffff', side * 3.45, 1.05, fence);
-    for (let k = 0; k < 5; k++) fr(0.2, 1.4, 0.2, '#ffffff', side * (1.5 + k * 1.0), 0.7, fence);
-    fr(0.15, 0.25, fence - front, '#ffffff', side * 5.5, 0.55, (front + fence) / 2, true);
-    fr(0.15, 0.25, fence - front, '#ffffff', side * 5.5, 1.05, (front + fence) / 2);
-    // flower bed in the yard
-    for (let k = 0; k < 4; k++) fr(0.45, 0.45, 0.45, ['#ff5a8a', '#ffd34a', '#b05aff', '#ff7a3a'][(k + (side > 0 ? 2 : 0)) % 4], side * (2.2 + k * 0.8), 0.3, front + 0.9);
-    fr(3.6, 0.2, 0.9, '#6a4a2a', side * 3.4, 0.1, front + 0.9);
+// ---- Casas modernas ------------------------------------------------------
+// Junta várias caixas em uma malha só (cores por vértice): poucas chamadas de desenho no tablet.
+const vcMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+const _bp = boxGeo.attributes.position.array, _bn = boxGeo.attributes.normal.array, _bi = boxGeo.index.array;
+class Merger {
+  constructor() { this.p = []; this.n = []; this.c = []; this.i = []; this.v = 0; }
+  add(w, h, d, color, x, y, z) {
+    const col = new THREE.Color(color);
+    for (let k = 0; k < 24; k++) {
+      this.p.push(_bp[k * 3] * w + x, _bp[k * 3 + 1] * h + y, _bp[k * 3 + 2] * d + z);
+      this.n.push(_bn[k * 3], _bn[k * 3 + 1], _bn[k * 3 + 2]);
+      this.c.push(col.r, col.g, col.b);
+    }
+    for (const q of _bi) this.i.push(q + this.v);
+    this.v += 24;
+    return this;
   }
-  // mailbox
-  fr(0.15, 1.2, 0.15, '#555', 1.8, 0.6, fence + 0.4);
-  fr(0.5, 0.45, 0.8, '#2a6adf', 1.8, 1.3, fence + 0.4);
-  // door frame
-  fr(0.35, 3.8, 0.7, '#ffffff', -1.85, 1.9, front);
-  fr(0.35, 3.8, 0.7, '#ffffff', 1.85, 1.9, front);
-  // chimney
-  box(0.9, 2.6, 0.9, '#8a4a3a', x + r[0] * 2.6 - f[0] * 1.5, b.h + 1.9, z + r[1] * 2.6 - f[1] * 1.5).userData.noBatch = true;
-  // bushes on the corners
-  fr(1.4, 1.1, 1.4, '#2f9a3a', -4.7, 0.55, front + 0.8);
-  fr(1.4, 1.1, 1.4, '#2f9a3a', 4.7, 0.55, front + 0.8);
+  mesh(material = vcMat, shadow = true) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3));
+    g.setIndex(this.i);
+    const m = new THREE.Mesh(g, material); m.castShadow = shadow; m.receiveShadow = true;
+    return m;
+  }
+}
+const houses = [];
+const garageSpots = [];
+const HOUSE_STYLES = [
+  { wall: '#f4f4f2', accent: '#2b2b30', wood: '#c89a64', roof: '#2b2b30', name: 'Branca' },
+  { wall: '#bfe3ff', accent: '#2a4a6a', wood: '#d8b07a', roof: '#2a3a4a', name: 'Azul' },
+  { wall: '#3a3d44', accent: '#f4f4f2', wood: '#c89a64', roof: '#222226', name: 'Preta' },
+  { wall: '#ffd6e4', accent: '#7a3a5a', wood: '#e0b58a', roof: '#5a2a44', name: 'Rosa' },
+  { wall: '#e9e2d6', accent: '#4a4a4f', wood: '#b07a48', roof: '#3a3a3f', name: 'Bege' },
+  { wall: '#c8f0d8', accent: '#2a5a44', wood: '#c89a64', roof: '#244a3a', name: 'Verde' },
+  { wall: '#fff0b8', accent: '#6a5a2a', wood: '#b88a54', roof: '#4a3f24', name: 'Amarela' },
+  { wall: '#e4d4ff', accent: '#4a3a7a', wood: '#d0a070', roof: '#33285a', name: 'Lilás' },
+];
+const BLANKETS = ['#ff8fb0', '#3aa0ff', '#2fbf5b', '#ffd34a', '#b05aff', '#ff7a3a'];
+const SOFAS = ['#5a6a8a', '#8a5a4a', '#4a7a6a', '#c0c0c8', '#3a3a44', '#aa6a8a'];
+function house(x, z, facing, idx) {
+  const st = HOUSE_STYLES[idx % HOUSE_STYLES.length];
+  const rot = { s: 0, n: Math.PI, e: Math.PI / 2, w: -Math.PI / 2 }[facing];
+  const c = Math.round(Math.cos(rot)), s = Math.round(Math.sin(rot));
+  const W = (lx, lz) => [x + lx * c + lz * s, z - lx * s + lz * c];
+  const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = rot; scene.add(g);
+  const aabb = (x1, x2, z1, z2) => {
+    const [ax, az] = W(x1, z1), [bx, bz] = W(x2, z2);
+    return { minX: Math.min(ax, bx), maxX: Math.max(ax, bx), minZ: Math.min(az, bz), maxZ: Math.max(az, bz) };
+  };
+  const col = (x1, x2, z1, z2) => { const r = aabb(x1, x2, z1, z2); addCollider(r.minX, r.maxX, r.minZ, r.maxZ); };
+  const B = (w, h, d, color, lx, ly, lz, collide = false, shadow = true) => {
+    const m = box(w, h, d, color, lx, ly, lz, g, shadow);
+    if (collide) col(lx - w / 2 - 0.05, lx + w / 2 + 0.05, lz - d / 2 - 0.05, lz + d / 2 + 0.05);
+    return m;
+  };
+  const H = 4.2, T = 0.35, inW = '#f3efe8';
+  const wall = st.wall, acc = st.accent, wood = st.wood;
+  // pisos
+  B(12, 0.1, 6, '#c8a27a', -1, 0.06, 3, false, false);      // sala + cozinha
+  B(7.5, 0.1, 6, '#b98b5e', -3.25, 0.06, -3, false, false);  // quarto
+  B(4.5, 0.1, 6, '#dfe9ee', 2.75, 0.06, -3, false, false);   // banheiro
+  B(6, 0.1, 12, '#9a9a9a', 8, 0.06, 0, false, false);       // garagem
+  // paredes externas
+  B(18.35, H, T, wall, 2, H / 2, -6, true);
+  B(T, H, 12, wall, -7, H / 2, 0, true);
+  B(T, H, 12, wall, 11, H / 2, 0, true);
+  B(2.8, H, T, wall, -5.6, H / 2, 6, true);
+  B(6.8, H, T, wall, 1.6, H / 2, 6, true);
+  B(2.4, H - 3.4, T, wall, -3, 3.4 + (H - 3.4) / 2, 6);       // acima da porta
+  B(6.35, 0.9, T, wood, 8, H - 0.45, 6);                     // acima do portão (madeira)
+  B(5.6, 0.5, 0.25, '#ffffff', 8, H - 1.15, 5.7);             // portão enrolado
+  // parede da garagem (com porta para a cozinha)
+  B(T, H, 7, wall, 5, H / 2, -2.5, true);
+  B(T, H, 3, wall, 5, H / 2, 4.5, true);
+  B(T, H - 3.4, 2, inW, 5, 3.4 + (H - 3.4) / 2, 2);
+  // paredes internas
+  B(2, H, T, inW, -6, H / 2, 0, true);
+  B(5, H, T, inW, -0.5, H / 2, 0, true);
+  B(1, H, T, inW, 4.5, H / 2, 0, true);
+  B(T, H, 6, inW, 0.5, H / 2, -3, true);
+  // janelas (moldura escura + vidro)
+  const win = (w, h, lx, ly, lz, side = false) => {
+    if (side) { B(0.12, h + 0.2, w + 0.2, acc, lx, ly, lz, false, false); B(0.16, h, w, glassMat, lx, ly, lz, false, false); }
+    else { B(w + 0.2, h + 0.2, 0.12, acc, lx, ly, lz, false, false); B(w, h, 0.16, glassMat, lx, ly, lz, false, false); }
+  };
+  win(2.2, 2.4, -5.6, 2.0, 6.2);
+  win(5.6, 1.4, 1.8, 2.6, 6.2);
+  win(3.4, 2.2, -7.2, 2.0, 3, true);
+  win(3.4, 2.0, -7.2, 2.1, -3, true);
+  win(2.6, 1.8, -3.5, 2.2, -6.2);
+  win(1.6, 0.9, 2.8, 2.9, -6.2);
+  win(2.4, 1.0, 11.2, 2.8, 0, true);
+  // revestimento de madeira e porta
+  B(0.9, H, 0.1, wood, -6.6, H / 2, 6.22, false, false);
+  B(2.2, 3.3, 0.1, wood, -3, 1.65, 6.05, false, false); B(0.3, 0.3, 0.1, '#ffd34a', -2.3, 1.6, 6.12, false, false);
+  // porta aberta (a folha fica encostada na parede de dentro)
+  B(0.1, 3.2, 2.2, wood, -1.9, 1.6, 4.9, false, false);
+  B(3.2, 0.18, 1.2, '#cfcfcf', -3, 0.09, 6.7, false, false); // degrau
+  // luminárias na fachada
+  B(0.25, 0.4, 0.2, '#fff7c2', -4.5, 3.0, 6.25, false, false); B(0.25, 0.4, 0.2, '#fff7c2', -1.5, 3.0, 6.25, false, false);
+
+  // --- sala ---
+  const sofa = SOFAS[idx % SOFAS.length];
+  B(1.1, 0.5, 3.6, sofa, -6.2, 0.35, 3, true); B(0.35, 0.95, 3.6, sofa, -6.65, 0.7, 3);
+  B(1.1, 0.75, 0.3, sofa, -6.2, 0.5, 1.1); B(1.1, 0.75, 0.3, sofa, -6.2, 0.5, 4.9);
+  B(0.8, 0.25, 0.8, '#ffffff', -6.1, 0.75, 2.2, false, false); B(0.8, 0.25, 0.8, '#ffd34a', -6.1, 0.75, 3.8, false, false);
+  B(3.4, 0.04, 3.6, '#e8dcc8', -4.6, 0.12, 3, false, false); // tapete
+  B(1.2, 0.45, 1.8, '#6a4a2a', -4.8, 0.35, 3, true);
+  B(0.3, 0.3, 0.3, '#2fbf5b', -4.8, 0.72, 3.3, false, false);
+  B(0.5, 0.6, 2.4, '#3a3a40', -1.5, 0.3, 3, true);            // rack
+  B(0.12, 1.3, 2.3, '#111111', -1.55, 1.35, 3, false, false); // TV
+  B(0.05, 1.1, 2.1, '#2a6adf', -1.62, 1.35, 3, false, false);
+  B(0.6, 1.0, 0.6, '#c06a3a', -6.5, 0.5, 5.5, false, false); B(0.9, 1.3, 0.9, '#2f9a3a', -6.5, 1.6, 5.5, false, false); // planta
+  // --- cozinha ---
+  B(4, 1.0, 0.8, '#f4f4f4', 2.6, 0.5, 5.4, true); B(4.1, 0.1, 0.9, '#333333', 2.6, 1.05, 5.4, false, false);
+  B(0.9, 0.04, 0.6, '#111111', 3.6, 1.12, 5.4, false, false); B(0.8, 0.06, 0.5, '#9aa4ae', 1.4, 1.11, 5.4, false, false);
+  B(0.9, 2.2, 1.0, '#d8dde3', 4.4, 1.1, 4.1, true); B(0.05, 0.8, 0.1, '#888', 3.93, 1.4, 4.4, false, false);
+  B(2.2, 0.12, 1.4, wood, 1.6, 0.95, 2.6, true);
+  for (const [lx, lz] of [[0.6, 2.0], [0.6, 3.2], [2.6, 2.0], [2.6, 3.2]]) B(0.1, 0.9, 0.1, '#333', lx, 0.45, lz, false, false);
+  for (const [lx, lz] of [[1.0, 1.5], [2.2, 1.5], [1.0, 3.7], [2.2, 3.7]]) { B(0.6, 0.1, 0.6, '#ffffff', lx, 0.55, lz, false, false); B(0.6, 0.6, 0.1, '#ffffff', lx, 0.85, lz + (lz < 2.6 ? -0.25 : 0.25), false, false); }
+  B(0.5, 0.3, 0.5, '#ff4a4a', 1.6, 1.15, 2.6, false, false); // fruteira
+  // --- quarto ---
+  const bc = { x: -4.6, z: -3.9 };
+  B(2.4, 0.5, 3.8, wood, bc.x, 0.25, bc.z, true);
+  B(2.2, 0.35, 3.5, '#ffffff', bc.x, 0.65, bc.z + 0.05, false, false);
+  B(2.24, 0.12, 2.3, BLANKETS[idx % BLANKETS.length], bc.x, 0.86, bc.z + 0.7, false, false);
+  B(1.7, 0.25, 0.7, '#ffffff', bc.x, 0.9, bc.z - 1.25, false, false);
+  B(2.4, 1.4, 0.15, wood, bc.x, 0.9, -5.75, false, false);
+  B(0.7, 0.6, 0.6, wood, -6.4, 0.3, -5.4, false, false); B(0.3, 0.45, 0.3, '#fff7c2', -6.4, 0.85, -5.4, false, false);
+  B(0.8, 2.6, 2.2, '#efe6d8', -0.2, 1.3, -4.6, true); B(0.05, 2.4, 0.05, '#555', -0.62, 1.3, -4.6, false, false);
+  B(2.6, 0.04, 2.0, '#9ad0ff', -2.2, 0.12, -2.2, false, false);
+  B(1.0, 0.7, 0.7, '#ff7a3a', -1.4, 0.35, -1.0, false, false); B(0.4, 0.4, 0.4, '#3aa0ff', -1.4, 0.9, -1.0, false, false); // caixa de brinquedos
+  // --- banheiro ---
+  B(3.0, 0.7, 1.4, '#ffffff', 3.2, 0.35, -5.2, true); B(2.6, 0.05, 1.0, '#7fd0ff', 3.2, 0.66, -5.2, false, false);
+  B(0.6, 0.5, 0.7, '#ffffff', 4.35, 0.25, -2.6, true); B(0.25, 0.8, 0.6, '#ffffff', 4.75, 0.6, -2.6, false, false);
+  B(0.6, 0.9, 1.0, '#ffffff', 0.95, 0.45, -2.5, true); B(0.4, 0.08, 0.6, '#9aa4ae', 0.95, 0.92, -2.5, false, false);
+  B(0.05, 1.0, 0.9, '#bfe6ff', 0.72, 1.9, -2.5, false, false);
+  B(1.2, 0.04, 0.7, '#ffd0e0', 3.0, 0.12, -3.6, false, false);
+  // --- garagem ---
+  B(0.6, 2.2, 3.0, '#8a8f98', 10.5, 1.1, -3.5, true);
+  for (const [ly, cc] of [[0.8, '#ff4a4a'], [1.5, '#3aa0ff'], [2.2, '#ffd34a']]) B(0.4, 0.4, 0.6, cc, 10.4, ly, -3.0, false, false);
+  B(0.1, 1.2, 2.4, '#5a3a2a', 10.75, 2.8, 0.5, false, false);
+  // --- jardim / entrada ---
+  B(6, 0.05, 5.5, '#b8b4ac', 8, 0.05, 8.75, false, false);  // garagem até a rua
+  for (let k = 0; k < 4; k++) B(1.6, 0.06, 1.0, '#d8d2c4', -3, 0.06, 7.6 + k * 1.3, false, false);
+  for (const [a, b] of [[-8.5, -4.2], [-1.8, 4.6]]) {
+    const L = b - a, m = (a + b) / 2;
+    B(L, 0.12, 0.12, acc, m, 1.1, 11.2, false, false); B(L, 0.35, 0.3, '#cfcfcf', m, 0.17, 11.2, true);
+    for (let p = a; p <= b + 0.01; p += 0.6) B(0.06, 0.9, 0.06, acc, p, 0.75, 11.2, false, false);
+  }
+  B(1.0, 0.9, 0.9, '#2f9a3a', -7.8, 0.45, 9.5, false, true); B(1.0, 0.9, 0.9, '#2f9a3a', -7.8, 0.45, 8.0, false, true);
+  for (let k = 0; k < 5; k++) B(0.4, 0.4, 0.4, ['#ff5a8a', '#ffd34a', '#b05aff', '#ff7a3a', '#ffffff'][(k + idx) % 5], -6.6 + k * 0.5, 0.25, 7.4, false, false);
+  for (let k = 0; k < 5; k++) B(0.4, 0.4, 0.4, ['#ff5a8a', '#ffd34a', '#b05aff', '#ff7a3a', '#ffffff'][(k + idx + 2) % 5], 0.0 + k * 0.6, 0.25, 7.0, false, false);
+  B(0.6, 0.7, 0.6, '#3a3a40', -0.8, 0.35, 6.9, false, false); B(0.7, 1.0, 0.7, '#3fae45', -0.8, 1.2, 6.9, false, false);
+  B(0.15, 1.1, 0.15, '#444', 4.0, 0.55, 11.5, false, false); B(0.5, 0.5, 0.7, acc, 4.0, 1.3, 11.5, false, false); // caixa de correio
+  {
+    const [tx, tz] = W(-8.2, -8.5); solidTree(tx, tz, 1.1);
+  }
+
+  // --- andar de cima + telhados (some quando entra) ---
+  const roof = new THREE.Group(); roof.userData.noBatch = true; g.add(roof);
+  const mg = new Merger(), gl = new Merger();
+  mg.add(12.7, 0.3, 13.0, acc, -1, H + 0.15, 0.35);            // laje + varanda
+  mg.add(10.4, 3.0, 9.2, wall, -2, H + 1.8, -1.4);              // andar de cima
+  mg.add(2.6, 3.0, 0.12, wood, 1.9, H + 1.8, 3.25);             // madeira na fachada
+  mg.add(11.2, 0.35, 10.2, st.roof, -2, H + 3.45, -1.2);        // telhado plano
+  mg.add(6.7, 0.3, 12.7, acc, 8, H + 0.15, 0.2);                // telhado da garagem
+  mg.add(6.7, 0.25, 0.1, wood, 8, H + 0.05, 6.56);
+  mg.add(10.4, 0.1, 0.1, acc, -2, H + 1.4, 6.3);                // corrimão
+  for (let p = -7; p <= 3; p += 2.5) mg.add(0.1, 1.1, 0.1, acc, p, H + 0.85, 6.3);
+  mg.add(0.6, 0.6, 0.6, '#c06a3a', 2.4, H + 0.6, 5.5); mg.add(0.9, 1.0, 0.9, '#2f9a3a', 2.4, H + 1.4, 5.5);
+  mg.add(6.4, 2.4, 0.12, acc, -2.4, H + 1.8, 3.24);             // moldura do vidro grande
+  for (let p = -5.4; p <= 0.7; p += 2) mg.add(0.1, 2.3, 0.2, acc, p, H + 1.8, 3.3);
+  mg.add(2.4, 1.6, 0.12, acc, -4.2, H + 1.9, -6.04); mg.add(0.12, 1.6, 2.6, acc, -7.24, H + 1.9, -2);
+  gl.add(6.2, 2.2, 0.14, 0, -2.4, H + 1.8, 3.3);
+  gl.add(10.2, 0.9, 0.06, 0, -2, H + 0.85, 6.3);                // vidro da varanda
+  gl.add(2.2, 1.4, 0.14, 0, -4.2, H + 1.9, -6.1); gl.add(0.14, 1.4, 2.4, 0, -7.3, H + 1.9, -2);
+  roof.add(mg.mesh()); roof.add(gl.mesh(glassMat, false));
+
+  // --- registro do mundo ---
+  const mainR = aabb(-6.8, 4.8, -5.8, 5.8), garR = aabb(5.2, 10.8, -5.8, 5.8);
+  const [dx, dz] = W(-3, 7.5), [gx, gz] = W(8, 7.5);
+  const b = { name: `Casa ${idx + 1}`, kind: 'house', inner: mainR, roof, door: { x: dx, z: dz }, group: g, h: H };
+  const gb = { name: `Garagem ${idx + 1}`, kind: 'garage', inner: garR, roof, door: { x: gx, z: gz }, group: g, h: H };
+  buildings.push(b, gb);
+  const all = aabb(-7.2, 11.2, -6.2, 6.2);
+  mapRects.push({ x: (all.minX + all.maxX) / 2, z: (all.minZ + all.maxZ) / 2, w: all.maxX - all.minX, d: all.maxZ - all.minZ, color: wall });
+  const dw = aabb(5, 11, 6, 11.5);
+  mapRects.push({ x: (dw.minX + dw.maxX) / 2, z: (dw.minZ + dw.maxZ) / 2, w: dw.maxX - dw.minX, d: dw.maxZ - dw.minZ, color: '#b8b4ac' });
+  const lot = aabb(-9, 11.5, -6.5, 11.6);
+  b.lot = lot;
+  const tag = textSprite(`Casa ${idx + 1}`, '#fff', 0.9); tag.material.depthTest = true;
+  tag.position.set(dx, 9.2, dz); scene.add(tag);
+  const [bx, bz] = W(bc.x, bc.z), [wx, wz] = W(bc.x + 2.1, bc.z + 0.8);
+  const bed = { x: bx, z: bz, dir: [-s, -c], wake: { x: wx, z: wz } };
+  const h = { idx, b, garage: gb, tag, color: wall, style: st.name, x, z, bed };
+  houses.push(h);
+  if (idx % 2 === 0) { const [cx, cz] = W(8, 1.2); garageSpots.push({ x: cx, z: cz, heading: rot, type: idx % 4 === 0 ? 'carro' : (idx % 8 === 2 ? 'esportivo' : 'caminhonete'), color: ['#ff4a4a', '#3aa0ff', '#ffffff', '#2b2b30', '#ffd34a', '#2fbf5b', '#b05aff'][idx % 7] }); }
+  return h;
 }
 {
   let i = 0;
-  for (const x of [88, 104, 120]) { house(x, -14, 's', i++); house(x, 14, 'n', i++); }
-  for (const x of [-88, -104, -120]) { house(x, -14, 's', i++); house(x, 14, 'n', i++); }
-  for (const z of [-40, 40]) { house(88, z, 'w', i++); house(-88, z, 'e', i++); }
-  places.casas = { x: 96, z: 0, label: 'Casas', icon: '🏘️' };
+  for (const side of [1, -1]) {
+    for (const ax of [88, 112, 136]) {
+      const x = side * ax;
+      house(x, -18, 's', i++); house(x, 18, 'n', i++);
+      house(x, -54, 'n', i++); house(x, 54, 's', i++);
+    }
+  }
+  places.casas = { x: 112, z: -8, label: 'Casas', icon: '🏘️' };
 }
 
 // ---- Faixas de pedestre, semáforos, flores e arbustos ----------------------
@@ -992,55 +1123,128 @@ const inPlaza = (x, z) => Math.abs(x) < 23 && Math.abs(z) < 23;
 // ---------------------------------------------------------------------------
 const VEHICLES = {
   carro: { label: 'Carro', icon: '🚗', color: '#ff4a4a', len: 4.4, wid: 2.1, hgt: 1.3, speed: 22 },
+  esportivo: { label: 'Esportivo', icon: '🏎️', color: '#2fdf5b', len: 4.7, wid: 2.2, hgt: 1.1, speed: 32, rim: '#ffcc33' },
   caminhonete: { label: 'Caminhonete', icon: '🛻', color: '#3a7a5a', len: 5.2, wid: 2.3, hgt: 1.6, speed: 20 },
   policia: { label: 'Viatura', icon: '🚓', color: '#ffffff', len: 4.6, wid: 2.1, hgt: 1.3, speed: 25, siren: ['#ff2a2a', '#2a5aff'], stripe: '#1f3f8f' },
   ambulancia: { label: 'Ambulância', icon: '🚑', color: '#ffffff', len: 5.6, wid: 2.4, hgt: 2.2, speed: 21, siren: ['#ff2a2a', '#ff2a2a'], stripe: '#e33' },
   bombeiro: { label: 'Caminhão de Bombeiro', icon: '🚒', color: '#d63a2f', len: 7.4, wid: 2.6, hgt: 2.4, speed: 18, siren: ['#ff2a2a', '#ffffff'], stripe: '#fff' },
   onibus: { label: 'Ônibus', icon: '🚌', color: '#ffc21a', len: 9, wid: 2.7, hgt: 2.8, speed: 16 },
-  kart: { label: 'Kart', icon: '🏎️', color: '#2a9aff', len: 2.6, wid: 1.6, hgt: 0.7, speed: 28 },
+  kart: { label: 'Kart', icon: '🛞', color: '#2a9aff', len: 2.6, wid: 1.6, hgt: 0.7, speed: 28 },
 };
 const vehicles = [];
+// Perfil lateral (comprimento u, altura v) extrudado na largura com bordas arredondadas
+const carGeoCache = new Map();
+function profileGeo(key, pts, width, bevel = 0.18) {
+  const k = key + width;
+  if (carGeoCache.has(k)) return carGeoCache.get(k);
+  const sh = new THREE.Shape(); sh.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) sh.lineTo(pts[i][0], pts[i][1]);
+  sh.closePath();
+  const depth = Math.max(0.05, width - bevel * 2);
+  const geo = new THREE.ExtrudeGeometry(sh, { depth, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel * 0.8, bevelSegments: 3, curveSegments: 4 });
+  geo.translate(0, 0, -depth / 2);
+  geo.rotateY(-Math.PI / 2);
+  geo.computeVertexNormals();
+  carGeoCache.set(k, geo);
+  return geo;
+}
+const tireGeo = new THREE.CylinderGeometry(1, 1, 1, 18); tireGeo.rotateZ(Math.PI / 2);
+const rimGeo = new THREE.CylinderGeometry(1, 1, 1, 10); rimGeo.rotateZ(Math.PI / 2);
+const glassCarMat = new THREE.MeshLambertMaterial({ color: '#28384a', emissive: '#0a1420' });
 function makeVehicle(type, x, z, heading, color) {
   const def = VEHICLES[type];
   const g = new THREE.Group(); scene.add(g);
-  const body = color || def.color;
-  const L = def.len, W = def.wid, H = def.hgt;
-  box(W, H * 0.55, L, body, 0, 0.55 + H * 0.275, 0, g);
-  // cabin
-  const cabLen = type === 'onibus' || type === 'ambulancia' ? L * 0.9 : L * 0.5;
-  const cabZ = type === 'bombeiro' ? L * 0.3 : (type === 'onibus' || type === 'ambulancia') ? 0 : -L * 0.05;
-  if (type !== 'kart') {
-    box(W * 0.94, H * 0.5, cabLen, body, 0, 0.55 + H * 0.55 + H * 0.25, cabZ, g);
-    box(W * 0.96, H * 0.36, 0.1, '#7fc8f8', 0, 0.55 + H * 0.82, cabZ + cabLen / 2 + 0.01, g, false);
-    box(0.1, H * 0.32, cabLen * 0.8, '#7fc8f8', W * 0.48, 0.55 + H * 0.82, cabZ, g, false);
-    box(0.1, H * 0.32, cabLen * 0.8, '#7fc8f8', -W * 0.48, 0.55 + H * 0.82, cabZ, g, false);
+  const bodyM = mat(color || def.color);
+  const L = def.len, W = def.wid, H = def.hgt, hl = L / 2;
+  const part = (geo, m, y = 0, zz = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(0, y, zz); o.castShadow = true; g.add(o); return o; };
+  const darkM = mat('#1e1f24');
+  let lightY = 0.75, cabZ = 0, topY = 1.75;
+  const wheelR = type === 'onibus' || type === 'bombeiro' ? 0.6 : type === 'kart' ? 0.32 : type === 'caminhonete' ? 0.52 : 0.46;
+  if (type === 'carro' || type === 'policia') {
+    part(profileGeo('sedanLow', [[-hl, 0.32], [hl, 0.32], [hl, 0.78], [hl * 0.9, 0.95], [hl * 0.42, 1.06], [-hl * 0.7, 1.08], [-hl, 0.96]], W), bodyM);
+    part(profileGeo('sedanCab', [[hl * 0.42, 1.0], [hl * 0.05, 1.55], [-hl * 0.42, 1.55], [-hl * 0.72, 1.0]], W - 0.18, 0.1), glassCarMat);
+    part(profileGeo('sedanRoof', [[hl * 0.04, 1.52], [-hl * 0.43, 1.52], [-hl * 0.45, 1.62], [hl * 0.0, 1.62]], W - 0.22, 0.08), bodyM);
+    box(0.12, 0.5, 0.14, bodyM, W / 2 - 0.08, 1.28, -hl * 0.18, g, false); box(0.12, 0.5, 0.14, bodyM, -W / 2 + 0.08, 1.28, -hl * 0.18, g, false);
+    topY = 1.72; cabZ = -hl * 0.18;
+  } else if (type === 'esportivo') {
+    part(profileGeo('sportLow', [[-hl, 0.28], [hl, 0.28], [hl, 0.55], [hl * 0.86, 0.72], [hl * 0.35, 0.86], [-hl * 0.6, 0.92], [-hl, 0.88]], W, 0.22), bodyM);
+    part(profileGeo('sportCab', [[hl * 0.4, 0.8], [-hl * 0.05, 1.22], [-hl * 0.35, 1.22], [-hl * 0.78, 0.86]], W - 0.4, 0.14), glassCarMat);
+    // asa traseira
+    box(W * 0.95, 0.08, 0.5, darkM, 0, 1.18, -hl + 0.3, g); box(0.1, 0.3, 0.1, darkM, W * 0.32, 1.02, -hl + 0.3, g, false); box(0.1, 0.3, 0.1, darkM, -W * 0.32, 1.02, -hl + 0.3, g, false);
+    box(W * 0.6, 0.05, 0.9, darkM, 0, 0.9, hl * 0.62, g, false); // capô com entrada de ar
+    for (const sx of [-1, 1]) box(0.06, 0.25, 0.9, darkM, sx * (W / 2 + 0.01), 0.55, -hl * 0.3, g, false);
+    lightY = 0.58; topY = 1.4;
+  } else if (type === 'caminhonete') {
+    part(profileGeo('pickLow', [[-hl, 0.4], [hl, 0.4], [hl, 0.95], [hl * 0.85, 1.15], [hl * 0.35, 1.2], [-hl, 1.2]], W, 0.16), bodyM);
+    part(profileGeo('pickCab', [[hl * 0.35, 1.15], [hl * 0.12, 1.85], [-hl * 0.2, 1.85], [-hl * 0.22, 1.15]], W - 0.18, 0.1), glassCarMat);
+    part(profileGeo('pickRoof', [[hl * 0.12, 1.82], [-hl * 0.21, 1.82], [-hl * 0.21, 1.92], [hl * 0.1, 1.92]], W - 0.22, 0.06), bodyM);
+    box(W - 0.3, 0.05, hl * 0.72, darkM, 0, 1.22, -hl * 0.6, g, false);
+    box(0.12, 0.35, hl * 0.75, bodyM, W / 2 - 0.08, 1.38, -hl * 0.6, g); box(0.12, 0.35, hl * 0.75, bodyM, -W / 2 + 0.08, 1.38, -hl * 0.6, g);
+    box(W - 0.1, 0.35, 0.12, bodyM, 0, 1.38, -hl + 0.06, g);
+    lightY = 0.95; topY = 2.05; cabZ = 0;
+  } else if (type === 'ambulancia') {
+    part(profileGeo('vanBody', [[-hl, 0.35], [hl, 0.35], [hl, 1.05], [hl * 0.72, 1.55], [hl * 0.58, 2.55], [-hl, 2.55]], W, 0.2), bodyM);
+    part(profileGeo('vanWind', [[hl * 0.86, 1.3], [hl * 0.66, 1.62], [hl * 0.58, 2.25], [hl * 0.5, 2.25], [hl * 0.5, 1.3]], W - 0.1, 0.08), glassCarMat);
+    box(0.06, 0.9, 1.4, glassCarMat, W / 2 + 0.1, 1.95, hl * 0.25, g, false); box(0.06, 0.9, 1.4, glassCarMat, -W / 2 - 0.1, 1.95, hl * 0.25, g, false);
+    box(0.06, 0.8, 0.25, '#e33', W / 2 + 0.11, 1.8, -hl * 0.4, g, false); box(0.06, 0.25, 0.8, '#e33', W / 2 + 0.11, 1.8, -hl * 0.4, g, false);
+    box(0.06, 0.8, 0.25, '#e33', -W / 2 - 0.11, 1.8, -hl * 0.4, g, false); box(0.06, 0.25, 0.8, '#e33', -W / 2 - 0.11, 1.8, -hl * 0.4, g, false);
+    lightY = 0.85; topY = 2.85; cabZ = hl * 0.3;
+  } else if (type === 'bombeiro') {
+    part(profileGeo('fireCab', [[hl * 0.45, 0.45], [hl, 0.45], [hl, 1.4], [hl * 0.92, 2.6], [hl * 0.45, 2.6]], W, 0.2), bodyM);
+    part(profileGeo('fireWind', [[hl * 0.97, 1.55], [hl * 0.9, 2.4], [hl * 0.55, 2.4], [hl * 0.55, 1.55]], W + 0.06, 0.04), glassCarMat);
+    part(profileGeo('fireBody', [[-hl, 0.45], [hl * 0.42, 0.45], [hl * 0.42, 2.2], [-hl, 2.2]], W, 0.14), bodyM);
+    for (let i = 0; i < 3; i++) { box(0.06, 0.8, 1.2, '#b8bec8', W / 2 + 0.05, 1.3, -hl + 0.9 + i * 1.5, g, false); box(0.06, 0.8, 1.2, '#b8bec8', -W / 2 - 0.05, 1.3, -hl + 0.9 + i * 1.5, g, false); }
+    box(0.7, 0.15, L * 0.62, '#d8dde3', 0, 2.4, -hl * 0.25, g);
+    for (let i = 0; i < 9; i++) box(0.75, 0.06, 0.08, '#d8dde3', 0, 2.48, -hl * 0.8 + i * 0.5, g, false);
+    lightY = 0.9; topY = 2.8; cabZ = hl * 0.7;
+  } else if (type === 'onibus') {
+    part(profileGeo('busBody', [[-hl, 0.45], [hl, 0.45], [hl, 2.7], [hl * 0.96, 2.95], [-hl * 0.97, 2.95], [-hl, 2.7]], W, 0.25), bodyM);
+    box(W + 0.08, 0.9, L * 0.8, glassCarMat, 0, 2.05, -hl * 0.05, g, false);
+    box(W * 0.9, 1.3, 0.08, glassCarMat, 0, 2.0, hl + 0.2, g, false);
+    box(W + 0.1, 0.18, L * 0.95, '#ffffff', 0, 1.3, 0, g, false);
+    lightY = 0.95; topY = 3.2;
   } else {
-    box(0.9, 0.9, 0.2, '#222', 0, 1.2, -0.7, g);
+    part(profileGeo('kartBody', [[-hl, 0.18], [hl, 0.18], [hl * 0.95, 0.42], [hl * 0.2, 0.55], [-hl, 0.55]], W * 0.75, 0.12), bodyM);
+    box(0.9, 0.7, 0.18, '#222', 0, 0.9, -0.6, g); box(0.8, 0.12, 0.6, '#333', 0, 0.62, -0.35, g, false);
+    box(0.45, 0.05, 0.05, '#222', 0, 0.95, 0.35, g, false);
+    lightY = 0.35; topY = 1.5;
   }
-  if (def.stripe) box(W + 0.02, 0.25, L * 0.9, def.stripe, 0, 0.55 + H * 0.35, 0, g, false);
-  if (type === 'bombeiro') box(0.5, 0.4, L * 0.55, '#ccc', 0, 0.55 + H * 0.7, -L * 0.15, g); // escada
-  // lights
-  box(0.5, 0.3, 0.1, headMat, W * 0.32, 0.55 + H * 0.3, L / 2 + 0.01, g, false);
-  box(0.5, 0.3, 0.1, headMat, -W * 0.32, 0.55 + H * 0.3, L / 2 + 0.01, g, false);
-  box(0.5, 0.3, 0.1, tailMat, W * 0.32, 0.55 + H * 0.3, -L / 2 - 0.01, g, false);
-  box(0.5, 0.3, 0.1, tailMat, -W * 0.32, 0.55 + H * 0.3, -L / 2 - 0.01, g, false);
-  const sirens = [];
-  if (def.siren) {
-    const topY = type === 'kart' ? 1.5 : 0.55 + H * 1.05 + 0.15;
-    for (let i = 0; i < 2; i++) {
-      const s = new THREE.Mesh(boxGeo, new THREE.MeshLambertMaterial({ color: def.siren[i], emissive: '#000' }));
-      s.scale.set(W * 0.3, 0.25, 0.5); s.position.set((i ? 1 : -1) * W * 0.2, topY, cabZ); g.add(s); sirens.push(s);
+  if (def.stripe && type !== 'ambulancia') box(W + 0.06, 0.2, L * 0.9, def.stripe, 0, type === 'bombeiro' ? 1.0 : 0.72, 0, g, false);
+  if (def.stripe && type === 'ambulancia') box(W + 0.06, 0.2, L * 0.92, def.stripe, 0, 1.15, 0, g, false);
+  // para-choques, grade e luzes
+  if (type !== 'kart') {
+    box(W * 0.98, 0.25, 0.2, darkM, 0, 0.42, hl + 0.05, g, false);
+    box(W * 0.98, 0.25, 0.2, darkM, 0, 0.42, -hl - 0.05, g, false);
+    box(W * 0.4, 0.22, 0.06, darkM, 0, lightY, hl + 0.06, g, false);
+    for (const sx of [-1, 1]) {
+      box(W * 0.24, 0.16, 0.08, headMat, sx * W * 0.34, lightY, hl + 0.05, g, false);
+      box(W * 0.26, 0.16, 0.08, tailMat, sx * W * 0.33, lightY + 0.05, -hl - 0.05, g, false);
+      if (type === 'carro' || type === 'policia' || type === 'esportivo' || type === 'caminhonete') box(0.22, 0.14, 0.3, bodyM, sx * (W / 2 + 0.1), (type === 'esportivo' ? 0.95 : type === 'caminhonete' ? 1.3 : 1.1), hl * 0.3, g, false);
     }
   }
-  // wheels
+  const sirens = [];
+  if (def.siren) {
+    box(W * 0.7, 0.1, 0.4, darkM, 0, topY - 0.05, cabZ, g, false);
+    for (let i = 0; i < 2; i++) {
+      const s = new THREE.Mesh(boxGeo, new THREE.MeshLambertMaterial({ color: def.siren[i], emissive: '#000' }));
+      s.scale.set(W * 0.3, 0.22, 0.4); s.position.set((i ? 1 : -1) * W * 0.18, topY + 0.1, cabZ); g.add(s); sirens.push(s);
+    }
+  }
+  // rodas com pneu, aro e raios
   const wheels = [];
-  const wGeo = new THREE.CylinderGeometry(0.45, 0.45, 0.35, 12); wGeo.rotateZ(Math.PI / 2);
-  const wz = L / 2 - 0.9;
-  for (const [sx, sz] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
-    const w = new THREE.Mesh(wGeo, mat('#1a1a1a')); w.position.set(sx * (W / 2), 0.45, sz * wz); w.castShadow = true; g.add(w); wheels.push(w);
+  const wz = type === 'kart' ? hl - 0.45 : hl - Math.max(0.85, L * 0.18);
+  const axles = type === 'onibus' || type === 'bombeiro' ? [wz, -wz + 0.2, -wz + 1.5] : [wz, -wz];
+  const rimM = mat(def.rim || '#c8ccd4');
+  for (const az of axles) for (const sx of [1, -1]) {
+    const wg = new THREE.Group(); wg.position.set(sx * (W / 2 - 0.12), wheelR, az); g.add(wg);
+    const t = new THREE.Mesh(tireGeo, mat('#1a1a1a')); t.scale.set(0.38, wheelR, wheelR); t.castShadow = true; wg.add(t);
+    const r = new THREE.Mesh(rimGeo, rimM); r.scale.set(0.4, wheelR * 0.62, wheelR * 0.62); wg.add(r);
+    box(0.42, wheelR * 1.1, 0.1, rimM, 0, 0, 0, wg, false); box(0.42, 0.1, wheelR * 1.1, rimM, 0, 0, 0, wg, false);
+    wheels.push(wg);
   }
   const v = { type, def, group: g, pos: new THREE.Vector3(x, 0, z), heading, speed: 0, sirens, wheels, owned: false, radius: Math.max(W, L) * 0.42, sirenOn: !!def.siren };
   g.position.copy(v.pos); g.rotation.y = heading;
+  g.userData.noBatch = true;
   vehicles.push(v);
   return v;
 }
@@ -1050,9 +1254,10 @@ makeVehicle('policia', 40, -60, Math.PI / 2);
 makeVehicle('ambulancia', -40, -36, -Math.PI / 2);
 makeVehicle('bombeiro', 30, -84, 0);
 makeVehicle('carro', 96, -6, Math.PI / 2, '#ffb43a');
-makeVehicle('caminhonete', -100, 6, -Math.PI / 2);
+makeVehicle('esportivo', -100, 6, -Math.PI / 2, '#b05aff');
 makeVehicle('onibus', 8, -60, Math.PI);
 makeVehicle('kart', -8, 40, 0);
+for (const sp of garageSpots) makeVehicle(sp.type, sp.x, sp.z, sp.heading, sp.color);
 for (const v of vehicles) v.sirenOn = false;
 
 function spawnVehicle(type) {
@@ -1382,7 +1587,7 @@ function sleepIn(h) {
   if (player.sleeping > 0) return;
   player.sleeping = 4.2; player.sleepBed = h.bed; player.sleepDone = false;
   player.rig.attack = 0;
-  zzz = textSprite('💤 Zzz...', '#bfe6ff', 1.2); zzz.position.set(h.bed.x, 2.6, h.bed.z - 1.2); scene.add(zzz);
+  zzz = textSprite('💤 Zzz...', '#bfe6ff', 1.2); zzz.position.set(h.bed.x + h.bed.dir[0] * 1.2, 2.6, h.bed.z + h.bed.dir[1] * 1.2); scene.add(zzz);
   toast('💤 Boa noite!');
 }
 function updateSleep(dt) {
@@ -1392,8 +1597,13 @@ function updateSleep(dt) {
   const bed = player.sleepBed;
   player.pos.set(bed.x, 0, bed.z); player.vy = 0; player.onGround = true;
   // lying on the bed, head on the pillow
-  player.rig.group.position.set(bed.x, 0.95, bed.z + 1.1);
-  player.rig.group.rotation.set(Math.PI / 2, 0, 0);
+  // deitado com a cabeça no travesseiro: eixo y do boneco aponta para o travesseiro, rosto para cima
+  {
+    const [dx, dz] = bed.dir;
+    const yA = new THREE.Vector3(dx, 0, dz), zA = new THREE.Vector3(0, 1, 0), xA = new THREE.Vector3(-dz, 0, dx);
+    player.rig.group.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(xA, yA, zA));
+    player.rig.group.position.set(bed.x - dx * 1.55, 1.08, bed.z - dz * 1.55);
+  }
   player.rig.legL.rotation.x = 0; player.rig.legR.rotation.x = 0; player.rig.armL.rotation.x = 0; player.rig.armR.rotation.x = 0;
   if (zzz) { zzz.position.y = 2.6 + Math.sin(clock.elapsedTime * 3) * 0.2; zzz.visible = Math.floor(clock.elapsedTime * 2) % 2 === 0 || t > 3; }
   fadeEl.style.opacity = t > 3.2 ? ((4.2 - t) / 1.0).toFixed(2) : (t < 1.2 ? (t / 1.2).toFixed(2) : 1);
@@ -1407,7 +1617,7 @@ function updateSleep(dt) {
     player.sleeping = 0; fadeEl.style.opacity = 0;
     player.rig.group.rotation.set(0, player.heading, 0);
     if (zzz) { scene.remove(zzz); zzz = null; }
-    player.pos.set(bed.x + 2.2, 0, bed.z);
+    player.pos.set(bed.wake.x, 0, bed.wake.z);
   }
   return true;
 }
@@ -1701,7 +1911,7 @@ function updatePlayer(dt) {
     v.pos.x += Math.sin(v.heading) * v.speed * dt;
     v.pos.z += Math.cos(v.heading) * v.speed * dt;
     if (resolveCircle(v.pos, v.radius * 0.7)) v.speed *= 0.5;
-    if (buildingAt(v.pos.x, v.pos.z)) { v.pos.copy(prev); v.speed = -v.speed * 0.3; }
+    { const bb = buildingAt(v.pos.x, v.pos.z); if (bb && bb.kind !== 'garage') { v.pos.copy(prev); v.speed = -v.speed * 0.3; } }
     player.pos.copy(v.pos);
     // run over zombies
     if (Math.abs(v.speed) > 5) for (const z of [...zombies]) if (z.pos.distanceTo(v.pos) < v.radius + 0.5) killZombie(z);
@@ -1869,7 +2079,7 @@ function updateVehicles(dt, t) {
   spray.update(dt);
   for (const v of vehicles) {
     v.group.position.copy(v.pos); v.group.rotation.y = v.heading;
-    for (const w of v.wheels) w.rotation.x += v.speed * dt / 0.45;
+    for (const w of v.wheels) w.rotation.x += v.speed * dt / w.position.y;
     if (v.sirens.length) {
       const on = v.sirenOn && player.vehicle === v;
       const blink = Math.floor(t * 6) % 2;
@@ -1976,4 +2186,4 @@ document.getElementById('playBtn').addEventListener('click', () => {
 drawMinimapStatic();
 updateHUD();
 loop();
-window.vg = { player, houses, teleport, get action() { return currentAction; } };
+window.vg = { player, houses, vehicles, teleport, enterVehicle, get action() { return currentAction; }, setCam(y, p, d) { camYaw = y; camPitch = p; camDist = d; camFreeLook = -999; } };
