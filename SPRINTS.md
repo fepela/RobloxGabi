@@ -186,3 +186,4 @@ sem perder o desempenho no tablet.
 - [x] Janelas novas em todas as casas e prédios: vidro mais claro com reflexo, moldura, divisórias e peitoril
 - [x] Casas: floreira com flores debaixo da janela grande, moldura na porta, colunas segurando a varanda e base de pedra
 - [x] Lojas e prédios públicos: janelas não ficam mais por cima da placa (como na Escola), janelões no térreo dos dois lados da porta, moldura e toldo na entrada, vasos de planta e base de pedra
+- [x] Tela inicial mostra a versão (ex.: "Versão 42 · 11/12/2026") no canto de baixo, para conferir se o tablet já atualizou. O script bump.sh sobe a versão a cada entrega.

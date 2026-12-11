@@ -105,3 +105,4 @@ button { font-family: inherit; cursor: pointer; }
 .stk .sp { font-size: 11px; color: #789; }
 #seedMenu { grid-template-columns: repeat(2, 76px); }
 #paintMenu { grid-template-columns: repeat(4, 76px); }
+#version { position: fixed; right: 14px; bottom: 10px; color: #ffffffcc; font: bold 15px sans-serif; text-shadow: 0 1px 3px #0006; }
