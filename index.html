@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#3aa0ff">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Vila Gabi</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<!-- HUD -->
+<div id="hud">
+  <div id="topLeft">
+    <div id="hearts"></div>
+    <div id="coins">🪙 <span id="coinCount">0</span></div>
+  </div>
+  <div id="clock"><span id="clockIcon">☀️</span> <span id="clockText">Dia</span></div>
+  <canvas id="minimap" width="150" height="150"></canvas>
+  <div id="toast"></div>
+</div>
+
+<!-- Side menu -->
+<div id="sideMenu">
+  <button class="sideBtn" data-panel="avatar" title="Avatar">👕</button>
+  <button class="sideBtn" data-panel="houses" title="Casas">🏠</button>
+  <button class="sideBtn" data-panel="vehicles" title="Veículos">🚗</button>
+  <button class="sideBtn" data-panel="jobs" title="Profissões">💼</button>
+  <button class="sideBtn" data-panel="map" title="Mapa">🗺️</button>
+  <button class="sideBtn" data-panel="settings" title="Configurações">⚙️</button>
+</div>
+
+<!-- Panel -->
+<div id="panel" class="hidden">
+  <div id="panelHeader"><span id="panelTitle"></span><button id="panelClose">✖</button></div>
+  <div id="panelBody"></div>
+</div>
+
+<!-- Touch controls -->
+<div id="joyBase" class="hidden"><div id="joyKnob"></div></div>
+<div id="actionBtns">
+  <button id="btnAction" class="hidden">🚗<span>Entrar</span></button>
+  <button id="btnAttack">👊</button>
+  <button id="btnJump">⬆️</button>
+</div>
+
+<!-- Start screen -->
+<div id="start">
+  <div id="startCard">
+    <h1>🏙️ Vila Gabi</h1>
+    <p>Qual é o seu nome?</p>
+    <input id="nameInput" maxlength="14" placeholder="Seu nome" autocomplete="off">
+    <button id="playBtn">▶ JOGAR</button>
+  </div>
+</div>
+
+<script type="module" src="game.js"></script>
+<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+}
+</script>
+</body>
+</html>

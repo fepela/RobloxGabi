@@ -1,0 +1,1454 @@
+// Vila Gabi — jogo de cidade offline, original, feito para tablet.
+import * as THREE from './lib/three.module.min.js';
+
+// ---------------------------------------------------------------------------
+// Save
+// ---------------------------------------------------------------------------
+const SAVE_KEY = 'vilagabi-save-v1';
+const defaultSave = {
+  name: '',
+  skin: '#f1c27d', hair: 'curto', hairColor: '#3b2414',
+  shirt: '#3aa0ff', pants: '#2b3a55', job: 'cidadao',
+  home: -1, coins: 0,
+  zombies: true, zombieLevel: 'facil', shadows: true,
+};
+let save = { ...defaultSave };
+try { Object.assign(save, JSON.parse(localStorage.getItem(SAVE_KEY) || '{}')); } catch (e) { /* ignore */ }
+const persist = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) { /* ignore */ } };
+
+// ---------------------------------------------------------------------------
+// Renderer / scene
+// ---------------------------------------------------------------------------
+const canvas = document.getElementById('game');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = save.shadows;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+const scene = new THREE.Scene();
+const DAY_SKY = new THREE.Color('#8fd3ff');
+const DUSK_SKY = new THREE.Color('#ff9a62');
+const NIGHT_SKY = new THREE.Color('#0d1633');
+scene.background = DAY_SKY.clone();
+scene.fog = new THREE.Fog(DAY_SKY.clone(), 90, 260);
+
+const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 600);
+
+const hemi = new THREE.HemisphereLight(0xffffff, 0x5a7a4a, 1.3);
+scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xffffff, 2.4);
+sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024);
+const sc = sun.shadow.camera;
+sc.left = -45; sc.right = 45; sc.top = 45; sc.bottom = -45; sc.near = 1; sc.far = 200;
+sun.shadow.bias = -0.0008;
+scene.add(sun, sun.target);
+
+window.addEventListener('resize', () => {
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+});
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+const matCache = new Map();
+function mat(color, opts = {}) {
+  const key = color + JSON.stringify(opts);
+  if (!matCache.has(key)) matCache.set(key, new THREE.MeshLambertMaterial({ color, ...opts }));
+  return matCache.get(key);
+}
+const boxGeo = new THREE.BoxGeometry(1, 1, 1);
+function box(w, h, d, material, x, y, z, parent = scene, shadow = true) {
+  const m = new THREE.Mesh(boxGeo, typeof material === 'string' ? mat(material) : material);
+  m.scale.set(w, h, d);
+  m.position.set(x, y, z);
+  m.castShadow = shadow; m.receiveShadow = true;
+  parent.add(m);
+  return m;
+}
+function canvasTex(w, h, draw) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+const rand = (a, b) => a + Math.random() * (b - a);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+function angLerp(a, b, t) {
+  let d = ((b - a + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
+  return a + d * t;
+}
+
+// ---------------------------------------------------------------------------
+// World data: colliders, buildings, places
+// ---------------------------------------------------------------------------
+const colliders = [];      // {minX,maxX,minZ,maxZ}
+const circleColliders = []; // {x,z,r}
+const buildings = [];      // {name, inner:{minX..}, roof, kind, door:{x,z}}
+const places = {};         // name -> {x,z, label, icon}
+const lamps = [];
+const mapRects = [];       // for minimap: {x,z,w,d,color}
+const WORLD = 175;
+
+function addCollider(minX, maxX, minZ, maxZ) { colliders.push({ minX, maxX, minZ, maxZ }); }
+
+// Ground
+{
+  const grassTex = canvasTex(64, 64, (g, w, h) => {
+    g.fillStyle = '#5cbf4a'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 90; i++) { g.fillStyle = Math.random() < .5 ? '#55b444' : '#66c955'; g.fillRect(Math.random() * w, Math.random() * h, 3, 3); }
+  });
+  grassTex.wrapS = grassTex.wrapT = THREE.RepeatWrapping;
+  grassTex.repeat.set(90, 90);
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(WORLD * 2 + 200, WORLD * 2 + 200), new THREE.MeshLambertMaterial({ map: grassTex }));
+  ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true;
+  scene.add(ground);
+}
+
+// Roads
+const roadTex = canvasTex(64, 64, (g, w, h) => {
+  g.fillStyle = '#4a4f57'; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#ffd34a'; g.fillRect(w / 2 - 2, 4, 4, h / 2 - 4);
+});
+roadTex.wrapS = roadTex.wrapT = THREE.RepeatWrapping;
+const roadPlain = mat('#4a4f57');
+function road(x1, z1, x2, z2, width = 9, dashed = true) {
+  const horizontal = z1 === z2;
+  const len = horizontal ? Math.abs(x2 - x1) : Math.abs(z2 - z1);
+  let material = roadPlain;
+  if (dashed) {
+    const t = roadTex.clone(); t.needsUpdate = true; t.repeat.set(1, len / 8);
+    material = new THREE.MeshLambertMaterial({ map: t });
+  }
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(width, len), material);
+  m.rotation.x = -Math.PI / 2;
+  if (horizontal) m.rotation.z = Math.PI / 2;
+  m.position.set((x1 + x2) / 2, 0.03, (z1 + z2) / 2);
+  m.receiveShadow = true;
+  scene.add(m);
+  mapRects.push({ x: (x1 + x2) / 2, z: (z1 + z2) / 2, w: horizontal ? len : width, d: horizontal ? width : len, color: '#555b63' });
+  // sidewalk
+  const sw = new THREE.Mesh(new THREE.PlaneGeometry(width + 3, len), mat('#c9c4b8'));
+  sw.rotation.copy(m.rotation); sw.position.set(m.position.x, 0.015, m.position.z); sw.receiveShadow = true;
+  scene.add(sw);
+}
+
+// Layout (all original):
+//  - Praça central em (0,0)
+//  - Anel de ruas em volta da praça
+//  - Avenidas Norte-Sul e Leste-Oeste
+//  - Ruas paralelas em x=±72 e z=±72
+road(-30, -26, 30, -26, 9); road(-30, 26, 30, 26, 9);
+road(-26, -30, -26, 30, 9); road(26, -30, 26, 30, 9);
+road(0, -30, 0, -128, 10); road(0, 30, 0, 140, 10);
+road(30, 0, 140, 0, 10); road(-30, 0, -140, 0, 10);
+road(-140, -72, 140, -72, 9); road(-140, 72, 140, 72, 9);
+road(-72, -140, -72, 140, 9); road(72, -140, 72, 140, 9);
+
+// ---------------------------------------------------------------------------
+// Signs / labels
+// ---------------------------------------------------------------------------
+function signTexture(text, bg = '#ffffff', fg = '#1d2b3a', icon = '') {
+  return canvasTex(512, 128, (g, w, h) => {
+    g.fillStyle = bg; g.fillRect(0, 0, w, h);
+    g.strokeStyle = '#0003'; g.lineWidth = 10; g.strokeRect(5, 5, w - 10, h - 10);
+    g.fillStyle = fg; g.font = 'bold 66px Trebuchet MS, sans-serif';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText((icon ? icon + ' ' : '') + text, w / 2, h / 2 + 4);
+  });
+}
+function addSign(text, x, y, z, rotY, width = 8, bg, fg, icon) {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(width, width / 4), new THREE.MeshBasicMaterial({ map: signTexture(text, bg, fg, icon) }));
+  m.position.set(x, y, z); m.rotation.y = rotY;
+  scene.add(m);
+  return m;
+}
+function textSprite(text, color = '#fff', size = 1) {
+  const tex = canvasTex(256, 64, (g, w, h) => {
+    g.font = 'bold 40px Trebuchet MS, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.lineWidth = 8; g.strokeStyle = '#000a'; g.strokeText(text, w / 2, h / 2);
+    g.fillStyle = color; g.fillText(text, w / 2, h / 2);
+  });
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
+  s.scale.set(3.2 * size, 0.8 * size, 1);
+  s.renderOrder = 10;
+  return s;
+}
+
+// ---------------------------------------------------------------------------
+// Buildings
+// ---------------------------------------------------------------------------
+const WALL_T = 0.5;
+const DOOR_W = 3.4;
+const DOOR_H = 3.6;
+// facing: direction door faces: 'n' (-z), 's' (+z), 'e' (+x), 'w' (-x)
+function building({ name, x, z, w, d, h = 6, wall = '#ddd', trim = '#fff', roof = '#777', facing = 's', sign, signBg, signFg, icon, doorW = DOOR_W, kind = 'public', windows = true, mapColor }) {
+  const group = new THREE.Group();
+  scene.add(group);
+  const minX = x - w / 2, maxX = x + w / 2, minZ = z - d / 2, maxZ = z + d / 2;
+  const wm = mat(wall);
+  // floor
+  box(w, 0.1, d, mat('#d8cfc0'), x, 0.05, z, group, false);
+  // walls: build 4 walls; the facing wall has a door gap
+  const sides = {
+    n: { ax: 'x', c: minZ, len: w, mid: x },
+    s: { ax: 'x', c: maxZ, len: w, mid: x },
+    w: { ax: 'z', c: minX, len: d, mid: z },
+    e: { ax: 'z', c: maxX, len: d, mid: z },
+  };
+  for (const [key, s] of Object.entries(sides)) {
+    const segs = key === facing
+      ? [[s.mid - s.len / 2, s.mid - doorW / 2], [s.mid + doorW / 2, s.mid + s.len / 2]]
+      : [[s.mid - s.len / 2, s.mid + s.len / 2]];
+    for (const [a, b] of segs) {
+      const L = b - a, m = (a + b) / 2;
+      if (s.ax === 'x') {
+        box(L, h, WALL_T, wm, m, h / 2, s.c, group);
+        addCollider(a, b, s.c - WALL_T / 2 - 0.05, s.c + WALL_T / 2 + 0.05);
+      } else {
+        box(WALL_T, h, L, wm, s.c, h / 2, m, group);
+        addCollider(s.c - WALL_T / 2 - 0.05, s.c + WALL_T / 2 + 0.05, a, b);
+      }
+    }
+    if (key === facing) {
+      // lintel above the door
+      const lh = h - DOOR_H;
+      if (s.ax === 'x') box(doorW, lh, WALL_T, wm, s.mid, DOOR_H + lh / 2, s.c, group);
+      else box(WALL_T, lh, doorW, wm, s.c, DOOR_H + lh / 2, s.mid, group);
+    }
+    // windows (decor, outside)
+    if (windows) {
+      const n = Math.floor(s.len / 6);
+      for (let i = 0; i < n; i++) {
+        const p = s.mid - s.len / 2 + (i + 0.5) * (s.len / n);
+        if (key === facing && Math.abs(p - s.mid) < doorW) continue;
+        const out = (key === 'n' || key === 'w') ? -1 : 1;
+        if (s.ax === 'x') box(2, 1.6, 0.12, mat('#7fc8f8'), p, h * 0.6, s.c + out * (WALL_T / 2 + 0.05), group, false);
+        else box(0.12, 1.6, 2, mat('#7fc8f8'), s.c + out * (WALL_T / 2 + 0.05), h * 0.6, p, group, false);
+      }
+    }
+  }
+  // trim stripe
+  box(w + 0.2, 0.4, d + 0.2, mat(trim), x, h - 0.2, z, group, false).material = mat(trim);
+  // roof (hidden when player is inside)
+  const roofMesh = box(w + 0.8, 0.5, d + 0.8, mat(roof), x, h + 0.25, z, group);
+  // door position
+  const door = { x, z };
+  let signRot = 0, sx = x, sz = z;
+  if (facing === 's') { door.z = maxZ + 1.5; sz = maxZ + 0.32; signRot = 0; }
+  if (facing === 'n') { door.z = minZ - 1.5; sz = minZ - 0.32; signRot = Math.PI; }
+  if (facing === 'e') { door.x = maxX + 1.5; sx = maxX + 0.32; signRot = Math.PI / 2; }
+  if (facing === 'w') { door.x = minX - 1.5; sx = minX - 0.32; signRot = -Math.PI / 2; }
+  if (sign) addSign(sign, sx, Math.min(h - 1.1, DOOR_H + 1.2), sz, signRot, Math.min(10, Math.max(w, d) * 0.6), signBg, signFg, icon);
+  const b = { name, kind, inner: { minX: minX + 0.3, maxX: maxX - 0.3, minZ: minZ + 0.3, maxZ: maxZ - 0.3 }, roof: roofMesh, door, group, h };
+  buildings.push(b);
+  mapRects.push({ x, z, w, d, color: mapColor || wall });
+  return b;
+}
+
+// Pyramid roof for houses
+function houseRoof(b, w, d, color) {
+  const g = new THREE.ConeGeometry(Math.max(w, d) * 0.78, 3, 4, 1);
+  const m = new THREE.Mesh(g, mat(color));
+  m.rotation.y = Math.PI / 4;
+  m.scale.set(w / Math.max(w, d), 1, d / Math.max(w, d));
+  m.position.set((b.inner.minX + b.inner.maxX) / 2, b.h + 1.5, (b.inner.minZ + b.inner.maxZ) / 2);
+  m.castShadow = true;
+  scene.add(m);
+  b.extraRoof = m;
+}
+
+// ---- Praça central -------------------------------------------------------
+{
+  const tiles = canvasTex(64, 64, (g, w, h) => {
+    g.fillStyle = '#e8dcc4'; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#d9c9aa'; g.fillRect(0, 0, w / 2, h / 2); g.fillRect(w / 2, h / 2, w / 2, h / 2);
+  });
+  tiles.wrapS = tiles.wrapT = THREE.RepeatWrapping; tiles.repeat.set(22, 22);
+  const plaza = new THREE.Mesh(new THREE.PlaneGeometry(43, 43), new THREE.MeshLambertMaterial({ map: tiles }));
+  plaza.rotation.x = -Math.PI / 2; plaza.position.y = 0.04; plaza.receiveShadow = true;
+  scene.add(plaza);
+  mapRects.push({ x: 0, z: 0, w: 43, d: 43, color: '#e8dcc4' });
+  // fountain
+  const basin = new THREE.Mesh(new THREE.CylinderGeometry(5, 5.4, 1, 24), mat('#b9b2a6'));
+  basin.position.y = 0.5; basin.castShadow = basin.receiveShadow = true; scene.add(basin);
+  const water = new THREE.Mesh(new THREE.CylinderGeometry(4.4, 4.4, 0.2, 24), new THREE.MeshLambertMaterial({ color: '#4fb4ff', emissive: '#0a3a66' }));
+  water.position.y = 0.95; scene.add(water);
+  const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.8, 3, 12), mat('#b9b2a6'));
+  pillar.position.y = 1.5; pillar.castShadow = true; scene.add(pillar);
+  const top = new THREE.Mesh(new THREE.CylinderGeometry(1.8, 1.2, 0.5, 16), mat('#b9b2a6'));
+  top.position.y = 3; scene.add(top);
+  circleColliders.push({ x: 0, z: 0, r: 5.4 });
+  places.praca = { x: 0, z: 9, label: 'Praça', icon: '⛲' };
+  // benches + planters
+  const benchPos = [[-12, -8], [12, -8], [-12, 8], [12, 8], [-8, -14], [8, 14], [-8, 14], [8, -14]];
+  for (const [bx, bz] of benchPos) {
+    const horiz = Math.abs(bz) > Math.abs(bx);
+    box(horiz ? 3 : 1, 0.25, horiz ? 1 : 3, '#a0642c', bx, 0.6, bz);
+    box(horiz ? 3 : 0.2, 0.8, horiz ? 0.2 : 3, '#a0642c', bx + (horiz ? 0 : Math.sign(bx) * 0.45), 1.0, bz + (horiz ? Math.sign(bz) * 0.45 : 0));
+  }
+  for (const [px, pz] of [[-16, -16], [16, -16], [-16, 16], [16, 16]]) {
+    box(3, 0.8, 3, '#8a8378', px, 0.4, pz);
+    tree(px, pz, 0.9, 0.8);
+    addCollider(px - 1.5, px + 1.5, pz - 1.5, pz + 1.5);
+  }
+  for (const [lx, lz] of [[-20, -20], [20, -20], [-20, 20], [20, 20], [0, -20], [0, 20], [-20, 0], [20, 0]]) lamp(lx, lz);
+}
+
+// ---- Trees / lamps -------------------------------------------------------
+function tree(x, z, s = 1, yOff = 0) {
+  box(0.7 * s, 2.4 * s, 0.7 * s, '#7a4b25', x, yOff + 1.2 * s, z);
+  box(3 * s, 2.2 * s, 3 * s, '#2f9a3a', x, yOff + 3.3 * s, z);
+  box(2 * s, 1.4 * s, 2 * s, '#3fb34a', x, yOff + 4.9 * s, z);
+}
+function solidTree(x, z, s = 1) { tree(x, z, s); circleColliders.push({ x, z, r: 0.6 * s }); }
+function lamp(x, z) {
+  box(0.25, 5, 0.25, '#333a44', x, 2.5, z);
+  const bulb = new THREE.Mesh(boxGeo, new THREE.MeshLambertMaterial({ color: '#fff7c2', emissive: '#000000' }));
+  bulb.scale.set(0.8, 0.5, 0.8); bulb.position.set(x, 5.2, z); scene.add(bulb);
+  lamps.push(bulb);
+  circleColliders.push({ x, z, r: 0.3 });
+}
+const plazaLights = [];
+for (const [x, z] of [[-14, -14], [14, -14], [-14, 14], [14, 14]]) {
+  const l = new THREE.PointLight('#ffd98a', 0, 30, 1.2);
+  l.position.set(x, 5, z); scene.add(l); plazaLights.push(l);
+}
+
+// ---- Prédios principais em volta da praça -------------------------------
+const pol = building({ name: 'Delegacia', x: 50, z: -48, w: 24, d: 16, h: 6.5, wall: '#2f4f8f', trim: '#ffffff', roof: '#1f2f55', facing: 'w', sign: 'DELEGACIA', signBg: '#1f3f8f', signFg: '#fff', icon: '🚓' });
+places.delegacia = { x: pol.door.x - 2, z: pol.door.z, label: 'Delegacia', icon: '🚓' };
+box(8, 1.2, 1.2, '#6b4a2b', 50, 0.6, -44); // desk
+for (let i = 0; i < 6; i++) box(0.15, 4, 0.15, '#777', 56 + i * 0.9, 2, -53); // cell bars
+box(5.5, 4, 0.2, '#777', 58.5, 4.1, -53);
+
+const hosp = building({ name: 'Hospital', x: -50, z: -48, w: 24, d: 18, h: 7, wall: '#f4f4f4', trim: '#e33', roof: '#bbb', facing: 'e', sign: 'HOSPITAL', signBg: '#fff', signFg: '#e33', icon: '➕' });
+places.hospital = { x: hosp.door.x + 2, z: hosp.door.z, label: 'Hospital', icon: '🏥' };
+for (let i = 0; i < 3; i++) { box(2, 0.8, 4, '#fff', -58, 0.6, -54 + i * 6); box(2, 0.4, 1, '#9cd', -58, 1.1, -55.6 + i * 6); }
+
+const bank = building({ name: 'Banco', x: -50, z: 48, w: 22, d: 16, h: 6.5, wall: '#e8d29a', trim: '#b8902f', roof: '#8a6a2a', facing: 'e', sign: 'BANCO', signBg: '#b8902f', signFg: '#fff', icon: '💰' });
+places.banco = { x: bank.door.x + 2, z: bank.door.z, label: 'Banco', icon: '🏦' };
+for (const zz of [44, 52]) { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 6, 12), mat('#fff3d0')); c.position.set(-37.6, 3, zz); c.castShadow = true; scene.add(c); }
+box(6, 4, 4, '#8a8f99', -56, 2, 52); // cofre
+const vaultDoor = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.4, 0.3, 20), mat('#c0c4cc'));
+vaultDoor.rotation.z = Math.PI / 2; vaultDoor.position.set(-52.9, 2, 52); scene.add(vaultDoor);
+addCollider(-59, -53, 50, 54);
+box(10, 1.2, 1, '#6b4a2b', -50, 0.6, 44);
+
+const mkt = building({ name: 'Mercado', x: 50, z: 48, w: 24, d: 18, h: 6, wall: '#f7f1e3', trim: '#2fbf5b', roof: '#2f8f4f', facing: 'w', sign: 'MERCADO', signBg: '#2fbf5b', signFg: '#fff', icon: '🛒' });
+places.mercado = { x: mkt.door.x - 2, z: mkt.door.z, label: 'Mercado', icon: '🛒' };
+for (let i = 0; i < 3; i++) {
+  const sx = 46 + i * 5;
+  box(1.4, 2.6, 10, '#c98a4a', sx, 1.3, 50);
+  for (let j = 0; j < 6; j++) box(1.5, 0.5, 1.2, ['#ff5a5a', '#ffd34a', '#2fbf5b', '#3aa0ff', '#ff9a3a', '#b05aff'][j], sx, 2.8, 46 + j * 1.6, scene, false);
+  addCollider(sx - 0.7, sx + 0.7, 45, 55);
+}
+box(3, 1.2, 1.2, '#444', 41, 0.6, 42); // caixa
+
+// ---- Norte: escola e bombeiros ------------------------------------------
+const school = building({ name: 'Escola', x: -36, z: -96, w: 28, d: 18, h: 7, wall: '#ffb43a', trim: '#fff', roof: '#c0602a', facing: 's', sign: 'ESCOLA', signBg: '#fff', signFg: '#e0702a', icon: '🎒' });
+places.escola = { x: school.door.x, z: school.door.z + 2, label: 'Escola', icon: '🏫' };
+for (let r = 0; r < 2; r++) for (let c = 0; c < 4; c++) { box(1.6, 1, 1.2, '#8a5a2b', -44 + c * 4, 0.5, -100 + r * 4); }
+box(8, 3, 0.2, '#1f5f3a', -36, 3, -104.6); // lousa
+// parquinho
+for (const [x, z] of [[-14, -86], [-18, -86]]) box(0.3, 3, 0.3, '#e33', x, 1.5, z);
+box(4.4, 0.3, 0.3, '#e33', -16, 3, -86);
+box(3, 0.2, 6, '#ffd34a', -24, 1, -86).rotation.x = 0.4;
+
+const fire = building({ name: 'Bombeiros', x: 36, z: -96, w: 24, d: 18, h: 7, wall: '#d63a2f', trim: '#fff', roof: '#8a2a22', facing: 's', sign: 'BOMBEIROS', signBg: '#fff', signFg: '#d63a2f', icon: '🚒', doorW: 8 });
+places.bombeiros = { x: fire.door.x, z: fire.door.z + 2, label: 'Bombeiros', icon: '🚒' };
+box(0.3, 7, 0.3, '#ccc', 44, 3.5, -98); // poste de descida
+
+// ---- Sul: cinema e lanchonete -------------------------------------------
+const cine = building({ name: 'Cinema', x: -36, z: 96, w: 26, d: 20, h: 8, wall: '#5a2a8a', trim: '#ffd34a', roof: '#2f1550', facing: 'n', sign: 'CINEMA', signBg: '#1a0a2a', signFg: '#ffd34a', icon: '🎬', windows: false });
+places.cinema = { x: cine.door.x, z: cine.door.z - 2, label: 'Cinema', icon: '🎬' };
+{
+  const screenTex = canvasTex(256, 128, (g, w, h) => {
+    const gr = g.createLinearGradient(0, 0, w, h); gr.addColorStop(0, '#3aa0ff'); gr.addColorStop(1, '#ff7ad9');
+    g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#fff'; g.font = 'bold 34px sans-serif'; g.textAlign = 'center'; g.fillText('🎬 Em breve!', w / 2, h / 2 + 12);
+  });
+  const scr = new THREE.Mesh(new THREE.PlaneGeometry(16, 5.5), new THREE.MeshBasicMaterial({ map: screenTex }));
+  scr.position.set(-36, 4.4, 105.6); scr.rotation.y = Math.PI; scene.add(scr);
+  for (let r = 0; r < 4; r++) for (let c = 0; c < 6; c++) box(1.4, 1, 1.2, '#c0303a', -42.5 + c * 2.6, 0.5, 92 + r * 3);
+}
+
+const snack = building({ name: 'Lanchonete', x: 36, z: 96, w: 20, d: 16, h: 6, wall: '#ffd0e0', trim: '#ff5a8a', roof: '#ff5a8a', facing: 'n', sign: 'LANCHONETE', signBg: '#ff5a8a', signFg: '#fff', icon: '🍔' });
+places.lanchonete = { x: snack.door.x, z: snack.door.z - 2, label: 'Lanchonete', icon: '🍔' };
+box(10, 1.2, 1.2, '#fff', 36, 0.6, 99);
+for (const x of [30, 34, 38, 42]) { box(1.6, 1, 1.6, '#ff9a3a', x, 0.9, 92); }
+
+// ---- Aeroporto (bem ao norte) -------------------------------------------
+{
+  const rw = new THREE.Mesh(new THREE.PlaneGeometry(150, 16), mat('#3c4047'));
+  rw.rotation.x = -Math.PI / 2; rw.position.set(0, 0.035, -150); rw.receiveShadow = true; scene.add(rw);
+  mapRects.push({ x: 0, z: -150, w: 150, d: 16, color: '#3c4047' });
+  for (let i = -70; i < 70; i += 8) box(4, 0.02, 0.6, '#fff', i, 0.05, -150, scene, false);
+  const term = building({ name: 'Aeroporto', x: 0, z: -128, w: 30, d: 12, h: 7, wall: '#cfe6f5', trim: '#3aa0ff', roof: '#7a99b0', facing: 's', sign: 'AEROPORTO', signBg: '#3aa0ff', signFg: '#fff', icon: '✈️' });
+  places.aeroporto = { x: term.door.x, z: term.door.z + 2, label: 'Aeroporto', icon: '✈️' };
+  // torre
+  box(3, 14, 3, '#cfe6f5', 22, 7, -122); box(5, 2.5, 5, '#7fc8f8', 22, 15, -122);
+  addCollider(20.5, 23.5, -123.5, -120.5);
+  // avião (decorativo)
+  airplane(-30, -150);
+}
+function airplane(x, z) {
+  const g = new THREE.Group(); g.position.set(x, 0, z); scene.add(g);
+  box(16, 2.6, 2.6, '#ffffff', 0, 2.6, 0, g);
+  box(2, 2, 2.2, '#7fc8f8', 8.6, 2.9, 0, g);
+  box(4, 0.3, 18, '#e8eef5', -1, 2.4, 0, g);
+  box(2.4, 3.4, 0.3, '#3aa0ff', -7.4, 4.8, 0, g);
+  box(2, 0.3, 6, '#e8eef5', -7.4, 3.2, 0, g);
+  for (let i = -5; i <= 5; i += 1.6) box(0.8, 0.6, 0.05, '#3a5a7a', i, 3, 1.32, g, false);
+  for (const [wx, wz] of [[5, 0], [-2, 1.8], [-2, -1.8]]) box(0.8, 1.3, 0.5, '#222', wx, 0.65, wz, g);
+  addCollider(x - 8, x + 9, z - 1.5, z + 1.5);
+  mapRects.push({ x, z, w: 17, d: 3, color: '#ffffff' });
+}
+
+// ---- Parques -------------------------------------------------------------
+{
+  const pond = new THREE.Mesh(new THREE.CylinderGeometry(9, 9, 0.2, 24), new THREE.MeshLambertMaterial({ color: '#3a9be0' }));
+  pond.position.set(108, 0.06, -108); scene.add(pond);
+  circleColliders.push({ x: 108, z: -108, r: 9 });
+  mapRects.push({ x: 108, z: -108, w: 18, d: 18, color: '#3a9be0' });
+  places.parque = { x: 95, z: -95, label: 'Parque', icon: '🌳' };
+  for (let i = 0; i < 20; i++) {
+    const a = (i / 20) * Math.PI * 2;
+    solidTree(108 + Math.cos(a) * rand(14, 22), -108 + Math.sin(a) * rand(14, 22), rand(0.8, 1.2));
+  }
+  for (let i = 0; i < 14; i++) solidTree(rand(-130, -85), rand(85, 130), rand(0.8, 1.3));
+}
+// trees along the edge of the world
+for (let i = -WORLD; i <= WORLD; i += 12) {
+  for (const [x, z] of [[i, -WORLD], [i, WORLD], [-WORLD, i], [WORLD, i]]) solidTree(x + rand(-2, 2), z + rand(-2, 2), rand(1, 1.4));
+}
+
+// ---- Casas ---------------------------------------------------------------
+const houses = [];
+const houseColors = [
+  ['#ffe08a', '#c0503a'], ['#a8e6cf', '#3a7a5a'], ['#ffb3ba', '#8a3a5a'], ['#bae1ff', '#2a4a8a'],
+  ['#e0c3ff', '#5a3a8a'], ['#ffd8a8', '#8a5a2a'], ['#d4f0a0', '#5a7a2a'], ['#f5f5f5', '#555'],
+  ['#ffc8a0', '#a04a2a'], ['#c8f0ff', '#2a6a8a'], ['#ffeeaa', '#8a7a2a'], ['#f0c0d0', '#7a2a4a'],
+  ['#d0e8c0', '#4a6a3a'], ['#e8d8c0', '#6a4a2a'], ['#c0d8f0', '#3a4a6a'], ['#f8e0f0', '#8a4a7a'],
+];
+function house(x, z, facing, idx) {
+  const [wall, roof] = houseColors[idx % houseColors.length];
+  const b = building({ name: `Casa ${idx + 1}`, x, z, w: 11, d: 10, h: 4.6, wall, trim: '#fff', roof, facing, kind: 'house', mapColor: wall });
+  b.roof.visible = false; b.roof = null;
+  houseRoof(b, 11, 10, roof);
+  // furniture
+  box(2.2, 0.6, 3.4, '#7aa0d8', x - 3, 0.4, z - 2.5);
+  box(2.4, 0.9, 1, '#9a6a3a', x + 3, 0.5, z - 3.5);
+  box(1.6, 1, 1.6, '#c98a4a', x + 2.5, 0.5, z + 1);
+  // mailbox + name tag
+  const tag = textSprite(`Casa ${idx + 1}`, '#fff', 0.9); tag.material.depthTest = true;
+  tag.position.set(b.door.x, 7.6, b.door.z); scene.add(tag);
+  const h = { idx, b, tag, color: wall, x, z };
+  houses.push(h);
+  return h;
+}
+{
+  let i = 0;
+  for (const x of [88, 104, 120]) { house(x, -14, 's', i++); house(x, 14, 'n', i++); }
+  for (const x of [-88, -104, -120]) { house(x, -14, 's', i++); house(x, 14, 'n', i++); }
+  for (const z of [-40, 40]) { house(88, z, 'w', i++); house(-88, z, 'e', i++); }
+  places.casas = { x: 96, z: 0, label: 'Casas', icon: '🏘️' };
+}
+
+// ---------------------------------------------------------------------------
+// Characters (blocky)
+// ---------------------------------------------------------------------------
+function faceTexture(skin, zombie = false) {
+  return canvasTex(64, 64, (g) => {
+    g.fillStyle = skin; g.fillRect(0, 0, 64, 64);
+    g.fillStyle = zombie ? '#1a1a1a' : '#222';
+    if (zombie) { g.fillRect(14, 22, 12, 8); g.fillRect(38, 22, 12, 8); g.fillStyle = '#c33'; g.fillRect(18, 24, 4, 4); g.fillRect(42, 24, 4, 4); g.fillStyle = '#222'; g.fillRect(20, 44, 24, 4); }
+    else {
+      g.fillRect(18, 22, 7, 10); g.fillRect(39, 22, 7, 10);
+      g.lineWidth = 4; g.strokeStyle = '#222'; g.beginPath(); g.arc(32, 36, 12, 0.2 * Math.PI, 0.8 * Math.PI); g.stroke();
+    }
+  });
+}
+function makeRig(look, zombie = false) {
+  const g = new THREE.Group();
+  const skinM = mat(look.skin);
+  const shirtM = mat(look.shirt);
+  const pantsM = mat(look.pants);
+  const legGeo = new THREE.BoxGeometry(0.48, 1.0, 0.48); legGeo.translate(0, -0.5, 0);
+  const armGeo = new THREE.BoxGeometry(0.4, 1.0, 0.4); armGeo.translate(0, -0.45, 0);
+  const torso = new THREE.Mesh(new THREE.BoxGeometry(1.0, 1.0, 0.5), shirtM); torso.position.y = 1.5;
+  const legL = new THREE.Mesh(legGeo, pantsM); legL.position.set(-0.25, 1.0, 0);
+  const legR = new THREE.Mesh(legGeo, pantsM); legR.position.set(0.25, 1.0, 0);
+  const armL = new THREE.Mesh(armGeo, zombie ? skinM : shirtM); armL.position.set(-0.71, 1.95, 0);
+  const armR = new THREE.Mesh(armGeo, zombie ? skinM : shirtM); armR.position.set(0.71, 1.95, 0);
+  // hands
+  if (!zombie) {
+    for (const a of [armL, armR]) { const hnd = new THREE.Mesh(new THREE.BoxGeometry(0.41, 0.3, 0.41), skinM); hnd.position.y = -0.82; a.add(hnd); }
+  }
+  const faceM = new THREE.MeshLambertMaterial({ map: faceTexture(look.skin, zombie) });
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.72, 0.72), [skinM, skinM, skinM, skinM, faceM, skinM]);
+  head.position.y = 2.38;
+  for (const p of [torso, legL, legR, armL, armR, head]) { p.castShadow = true; g.add(p); }
+  const rig = { group: g, torso, legL, legR, armL, armR, head, accessories: [], phase: 0, attack: 0 };
+  if (!zombie) dressRig(rig, look);
+  return rig;
+}
+const JOBS = {
+  cidadao: { label: 'Cidadão', icon: '🙂', shirt: null, pants: null, hat: null },
+  policial: { label: 'Policial', icon: '👮', shirt: '#1f3f8f', pants: '#14254f', hat: 'policial' },
+  medico: { label: 'Médico(a)', icon: '🧑‍⚕️', shirt: '#f4f4f4', pants: '#7fb8d8', hat: 'medico' },
+  bombeiro: { label: 'Bombeiro(a)', icon: '🧑‍🚒', shirt: '#d63a2f', pants: '#3a3a3a', hat: 'bombeiro' },
+  cozinheiro: { label: 'Cozinheiro(a)', icon: '🧑‍🍳', shirt: '#ffffff', pants: '#333', hat: 'chef' },
+  construtor: { label: 'Construtor(a)', icon: '👷', shirt: '#ff9a3a', pants: '#3a5a8a', hat: 'capacete' },
+  piloto: { label: 'Piloto', icon: '🧑‍✈️', shirt: '#ffffff', pants: '#1d2b3a', hat: 'piloto' },
+  professor: { label: 'Professor(a)', icon: '🧑‍🏫', shirt: '#8a5ad8', pants: '#3a3a5a', hat: null },
+};
+function dressRig(rig, look) {
+  for (const a of rig.accessories) a.parent && a.parent.remove(a);
+  rig.accessories = [];
+  const job = JOBS[look.job] || JOBS.cidadao;
+  const shirt = job.shirt || look.shirt, pants = job.pants || look.pants;
+  rig.torso.material = mat(shirt);
+  rig.armL.material = mat(shirt); rig.armR.material = mat(shirt);
+  rig.legL.material = mat(pants); rig.legR.material = mat(pants);
+  const add = (w, h, d, color, x, y, z) => { const m = box(w, h, d, color, x, y, z, rig.head); rig.accessories.push(m); return m; };
+  const hair = look.hairColor;
+  if (!job.hat || job.hat === 'medico') {
+    if (look.hair === 'curto') add(0.78, 0.22, 0.78, hair, 0, 0.42, -0.02);
+    if (look.hair === 'comprido') { add(0.78, 0.22, 0.78, hair, 0, 0.42, -0.02); add(0.78, 0.8, 0.2, hair, 0, -0.05, -0.38); }
+    if (look.hair === 'moicano') add(0.18, 0.4, 0.78, hair, 0, 0.5, 0);
+    if (look.hair === 'tranca') { add(0.78, 0.22, 0.78, hair, 0, 0.42, -0.02); add(0.24, 0.9, 0.24, hair, 0, -0.2, -0.48); }
+  }
+  if (job.hat === 'policial') { add(0.8, 0.25, 0.8, '#14254f', 0, 0.45, 0); add(0.8, 0.06, 0.35, '#111', 0, 0.34, 0.5); add(0.18, 0.18, 0.05, '#ffd34a', 0, 0.48, 0.41); }
+  if (job.hat === 'bombeiro') { add(0.86, 0.32, 0.86, '#ffd34a', 0, 0.46, 0); add(0.9, 0.06, 1.0, '#ffd34a', 0, 0.32, 0.05); }
+  if (job.hat === 'chef') { add(0.7, 0.6, 0.7, '#fff', 0, 0.64, 0); }
+  if (job.hat === 'capacete') { add(0.84, 0.3, 0.84, '#ffd34a', 0, 0.45, 0); add(0.84, 0.05, 0.3, '#ffd34a', 0, 0.33, 0.5); }
+  if (job.hat === 'piloto') { add(0.8, 0.22, 0.8, '#1d2b3a', 0, 0.45, 0); add(0.3, 0.12, 0.05, '#ffd34a', 0, 0.48, 0.41); }
+  if (job.hat === 'medico') { const st = box(0.9, 0.08, 0.08, '#555', 0, -0.35, 0.3, rig.torso); rig.accessories.push(st); }
+  if (look.skin !== undefined) {
+    const skinM = mat(look.skin);
+    rig.head.material = [skinM, skinM, skinM, skinM, new THREE.MeshLambertMaterial({ map: faceTexture(look.skin) }), skinM];
+    rig.armL.children.forEach(c => c.material = skinM); rig.armR.children.forEach(c => c.material = skinM);
+  }
+}
+function animateRig(rig, speed, dt, zombie = false) {
+  rig.phase += dt * speed * 1.6;
+  const s = Math.sin(rig.phase) * Math.min(1, speed / 4) * 0.8;
+  rig.legL.rotation.x = s; rig.legR.rotation.x = -s;
+  if (zombie) { rig.armL.rotation.x = -1.5 + s * 0.2; rig.armR.rotation.x = -1.5 - s * 0.2; return; }
+  rig.armL.rotation.x = -s;
+  if (rig.attack > 0) { rig.attack -= dt; rig.armR.rotation.x = -2.2 * Math.sin((rig.attack / 0.3) * Math.PI); }
+  else rig.armR.rotation.x = s;
+}
+
+// ---------------------------------------------------------------------------
+// Player
+// ---------------------------------------------------------------------------
+const player = {
+  rig: makeRig(save),
+  pos: new THREE.Vector3(0, 0, 12), vy: 0, heading: Math.PI, onGround: true,
+  hearts: 5, maxHearts: 5, invuln: 0, vehicle: null, inside: null,
+};
+scene.add(player.rig.group);
+let nameTag = textSprite(save.name || 'Jogador');
+nameTag.position.y = 3.4; player.rig.group.add(nameTag);
+function refreshPlayerLook() { dressRig(player.rig, save); }
+refreshPlayerLook();
+
+// ---------------------------------------------------------------------------
+// Collision
+// ---------------------------------------------------------------------------
+function resolveCircle(p, r) {
+  let hit = false;
+  for (const c of colliders) {
+    const cx = clamp(p.x, c.minX, c.maxX), cz = clamp(p.z, c.minZ, c.maxZ);
+    const dx = p.x - cx, dz = p.z - cz; const d2 = dx * dx + dz * dz;
+    if (d2 < r * r) {
+      hit = true;
+      if (d2 > 1e-6) { const d = Math.sqrt(d2), push = (r - d) / d; p.x += dx * push; p.z += dz * push; }
+      else {
+        // center inside box: push out on the shortest axis
+        const opts = [[c.minX - r - p.x, 0], [c.maxX + r - p.x, 0], [0, c.minZ - r - p.z], [0, c.maxZ + r - p.z]];
+        opts.sort((a, b) => Math.abs(a[0] + a[1]) - Math.abs(b[0] + b[1]));
+        p.x += opts[0][0]; p.z += opts[0][1];
+      }
+    }
+  }
+  for (const c of circleColliders) {
+    const dx = p.x - c.x, dz = p.z - c.z, d = Math.hypot(dx, dz), m = c.r + r;
+    if (d < m && d > 1e-6) { p.x += (dx / d) * (m - d); p.z += (dz / d) * (m - d); hit = true; }
+  }
+  const lim = WORLD - 2;
+  if (Math.abs(p.x) > lim || Math.abs(p.z) > lim) { p.x = clamp(p.x, -lim, lim); p.z = clamp(p.z, -lim, lim); hit = true; }
+  return hit;
+}
+function buildingAt(x, z) {
+  for (const b of buildings) { const i = b.inner; if (x > i.minX && x < i.maxX && z > i.minZ && z < i.maxZ) return b; }
+  return null;
+}
+const inPlaza = (x, z) => Math.abs(x) < 23 && Math.abs(z) < 23;
+
+// ---------------------------------------------------------------------------
+// Vehicles
+// ---------------------------------------------------------------------------
+const VEHICLES = {
+  carro: { label: 'Carro', icon: '🚗', color: '#ff4a4a', len: 4.4, wid: 2.1, hgt: 1.3, speed: 22 },
+  caminhonete: { label: 'Caminhonete', icon: '🛻', color: '#3a7a5a', len: 5.2, wid: 2.3, hgt: 1.6, speed: 20 },
+  policia: { label: 'Viatura', icon: '🚓', color: '#ffffff', len: 4.6, wid: 2.1, hgt: 1.3, speed: 25, siren: ['#ff2a2a', '#2a5aff'], stripe: '#1f3f8f' },
+  ambulancia: { label: 'Ambulância', icon: '🚑', color: '#ffffff', len: 5.6, wid: 2.4, hgt: 2.2, speed: 21, siren: ['#ff2a2a', '#ff2a2a'], stripe: '#e33' },
+  bombeiro: { label: 'Caminhão de Bombeiro', icon: '🚒', color: '#d63a2f', len: 7.4, wid: 2.6, hgt: 2.4, speed: 18, siren: ['#ff2a2a', '#ffffff'], stripe: '#fff' },
+  onibus: { label: 'Ônibus', icon: '🚌', color: '#ffc21a', len: 9, wid: 2.7, hgt: 2.8, speed: 16 },
+  kart: { label: 'Kart', icon: '🏎️', color: '#2a9aff', len: 2.6, wid: 1.6, hgt: 0.7, speed: 28 },
+};
+const vehicles = [];
+function makeVehicle(type, x, z, heading, color) {
+  const def = VEHICLES[type];
+  const g = new THREE.Group(); scene.add(g);
+  const body = color || def.color;
+  const L = def.len, W = def.wid, H = def.hgt;
+  box(W, H * 0.55, L, body, 0, 0.55 + H * 0.275, 0, g);
+  // cabin
+  const cabLen = type === 'onibus' || type === 'ambulancia' ? L * 0.9 : L * 0.5;
+  const cabZ = type === 'bombeiro' ? L * 0.3 : (type === 'onibus' || type === 'ambulancia') ? 0 : -L * 0.05;
+  if (type !== 'kart') {
+    box(W * 0.94, H * 0.5, cabLen, body, 0, 0.55 + H * 0.55 + H * 0.25, cabZ, g);
+    box(W * 0.96, H * 0.36, 0.1, '#7fc8f8', 0, 0.55 + H * 0.82, cabZ + cabLen / 2 + 0.01, g, false);
+    box(0.1, H * 0.32, cabLen * 0.8, '#7fc8f8', W * 0.48, 0.55 + H * 0.82, cabZ, g, false);
+    box(0.1, H * 0.32, cabLen * 0.8, '#7fc8f8', -W * 0.48, 0.55 + H * 0.82, cabZ, g, false);
+  } else {
+    box(0.9, 0.9, 0.2, '#222', 0, 1.2, -0.7, g);
+  }
+  if (def.stripe) box(W + 0.02, 0.25, L * 0.9, def.stripe, 0, 0.55 + H * 0.35, 0, g, false);
+  if (type === 'bombeiro') box(0.5, 0.4, L * 0.55, '#ccc', 0, 0.55 + H * 0.7, -L * 0.15, g); // escada
+  // lights
+  box(0.5, 0.3, 0.1, '#fff7c2', W * 0.32, 0.55 + H * 0.3, L / 2 + 0.01, g, false);
+  box(0.5, 0.3, 0.1, '#fff7c2', -W * 0.32, 0.55 + H * 0.3, L / 2 + 0.01, g, false);
+  box(0.5, 0.3, 0.1, '#ff3030', W * 0.32, 0.55 + H * 0.3, -L / 2 - 0.01, g, false);
+  box(0.5, 0.3, 0.1, '#ff3030', -W * 0.32, 0.55 + H * 0.3, -L / 2 - 0.01, g, false);
+  const sirens = [];
+  if (def.siren) {
+    const topY = type === 'kart' ? 1.5 : 0.55 + H * 1.05 + 0.15;
+    for (let i = 0; i < 2; i++) {
+      const s = new THREE.Mesh(boxGeo, new THREE.MeshLambertMaterial({ color: def.siren[i], emissive: '#000' }));
+      s.scale.set(W * 0.3, 0.25, 0.5); s.position.set((i ? 1 : -1) * W * 0.2, topY, cabZ); g.add(s); sirens.push(s);
+    }
+  }
+  // wheels
+  const wheels = [];
+  const wGeo = new THREE.CylinderGeometry(0.45, 0.45, 0.35, 12); wGeo.rotateZ(Math.PI / 2);
+  const wz = L / 2 - 0.9;
+  for (const [sx, sz] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
+    const w = new THREE.Mesh(wGeo, mat('#1a1a1a')); w.position.set(sx * (W / 2), 0.45, sz * wz); w.castShadow = true; g.add(w); wheels.push(w);
+  }
+  const v = { type, def, group: g, pos: new THREE.Vector3(x, 0, z), heading, speed: 0, sirens, wheels, owned: false, radius: Math.max(W, L) * 0.42, sirenOn: !!def.siren };
+  g.position.copy(v.pos); g.rotation.y = heading;
+  vehicles.push(v);
+  return v;
+}
+// parked vehicles around town
+makeVehicle('policia', 40, -36, Math.PI / 2);
+makeVehicle('policia', 40, -60, Math.PI / 2);
+makeVehicle('ambulancia', -40, -36, -Math.PI / 2);
+makeVehicle('bombeiro', 30, -84, 0);
+makeVehicle('carro', 96, -6, Math.PI / 2, '#ffb43a');
+makeVehicle('caminhonete', -100, 6, -Math.PI / 2);
+makeVehicle('onibus', 8, -60, Math.PI);
+makeVehicle('kart', -8, 40, 0);
+for (const v of vehicles) v.sirenOn = false;
+
+function spawnVehicle(type) {
+  const old = vehicles.find(v => v.owned);
+  if (player.vehicle) exitVehicle();
+  if (old) { scene.remove(old.group); vehicles.splice(vehicles.indexOf(old), 1); }
+  const f = new THREE.Vector3(Math.sin(player.heading), 0, Math.cos(player.heading));
+  const p = player.pos.clone().addScaledVector(f, 5);
+  if (buildingAt(p.x, p.z) || inPlaza(p.x, p.z)) {
+    // find a road spot near the plaza
+    p.set(player.pos.x, 0, player.pos.z);
+    if (inPlaza(p.x, p.z)) p.set(0, 0, 26);
+  }
+  const v = makeVehicle(type, p.x, p.z, player.heading);
+  v.owned = true;
+  enterVehicle(v);
+}
+function enterVehicle(v) {
+  player.vehicle = v; player.rig.group.visible = false;
+  v.sirenOn = !!v.def.siren;
+  toast(`${v.def.icon} Dirigindo!`);
+}
+function exitVehicle() {
+  const v = player.vehicle; if (!v) return;
+  player.vehicle = null; player.rig.group.visible = true;
+  const side = new THREE.Vector3(Math.cos(v.heading), 0, -Math.sin(v.heading));
+  player.pos.copy(v.pos).addScaledVector(side, v.def.wid / 2 + 1.2);
+  resolveCircle(player.pos, 0.6);
+  v.speed = 0;
+}
+
+// ---------------------------------------------------------------------------
+// NPCs (daytime townsfolk in the plaza)
+// ---------------------------------------------------------------------------
+const npcs = [];
+const npcLooks = [
+  { skin: '#8d5524', shirt: '#ff7a3a', pants: '#333', hair: 'curto', hairColor: '#111', job: 'cidadao' },
+  { skin: '#f1c27d', shirt: '#b05aff', pants: '#2b3a55', hair: 'comprido', hairColor: '#e0b030', job: 'cidadao' },
+  { skin: '#e0ac69', shirt: '#2fbf5b', pants: '#5a3a2a', hair: 'tranca', hairColor: '#3b2414', job: 'cidadao' },
+  { skin: '#c68642', shirt: '#fff', pants: '#333', hair: 'curto', hairColor: '#111', job: 'cozinheiro' },
+  { skin: '#ffdbac', shirt: '#1f3f8f', pants: '#14254f', hair: 'curto', hairColor: '#7a4a2a', job: 'policial' },
+  { skin: '#8d5524', shirt: '#ff5a8a', pants: '#3a5a8a', hair: 'moicano', hairColor: '#222', job: 'cidadao' },
+];
+for (const look of npcLooks) {
+  const rig = makeRig(look); scene.add(rig.group);
+  const n = { rig, pos: new THREE.Vector3(rand(-18, 18), 0, rand(-18, 18)), target: new THREE.Vector3(), wait: rand(0, 3), heading: 0 };
+  n.target.copy(n.pos);
+  npcs.push(n);
+}
+
+// ---------------------------------------------------------------------------
+// Kid NPCs — "amigos" que andam pela cidade, brincam e seguem o jogador
+// (são personagens do jogo; não há pessoas reais nem chat)
+// ---------------------------------------------------------------------------
+const kids = [];
+const SKIN_LIST = ['#ffdbac', '#f1c27d', '#e0ac69', '#c68642', '#8d5524', '#5a3a1e'];
+const SHIRT_LIST = ['#ff4a4a', '#ff9a3a', '#ffd34a', '#2fbf5b', '#3aa0ff', '#b05aff', '#ff7ad9', '#ffffff', '#1f3f8f', '#8a5a2b'];
+const KID_NAMES = ['Lulu', 'Theo', 'Bia', 'Davi', 'Nina', 'Caio', 'Mel', 'Juca', 'Lara', 'Tomás'];
+const KID_LINES = ['Oi! 👋', 'Vamos brincar? 😄', 'Me segue! 🏃', 'Que legal! ⭐', 'Corrida até a praça! 🏁', 'Olha eu pulando! 🦘', 'Você é meu amigo! 💛', 'Bora pro cinema? 🎬', 'Cuidado com os zumbis! 🧟', 'Hehe! 😆'];
+const NIGHT_LINES = ['Aqui na praça é seguro! 🏮', 'Tô com medo dos zumbis! 😱', 'Fica aqui com a gente! 💛'];
+function bubble(text) {
+  const tex = canvasTex(320, 80, (g, w, h) => {
+    g.fillStyle = '#ffffff'; g.strokeStyle = '#1d2b3a'; g.lineWidth = 5;
+    g.beginPath(); g.roundRect(4, 4, w - 8, h - 8, 26); g.fill(); g.stroke();
+    g.fillStyle = '#1d2b3a'; g.font = 'bold 34px Trebuchet MS, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(text, w / 2, h / 2 + 2);
+  });
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
+  s.scale.set(3.6, 0.9, 1); s.renderOrder = 11;
+  return s;
+}
+function kidSay(k, text) {
+  if (k.bubble) { k.rig.group.remove(k.bubble); k.bubble.material.map.dispose(); }
+  k.bubble = bubble(text); k.bubble.position.y = 4.4 / 0.82; k.rig.group.add(k.bubble);
+  k.bubbleT = 3;
+}
+for (let i = 0; i < KID_NAMES.length; i++) {
+  const look = {
+    skin: SKIN_LIST[i % SKIN_LIST.length], shirt: SHIRT_LIST[i % SHIRT_LIST.length], pants: SHIRT_LIST[(i + 5) % SHIRT_LIST.length],
+    hair: ['curto', 'comprido', 'tranca', 'moicano', 'curto'][i % 5], hairColor: ['#111', '#3b2414', '#e0b030', '#d0502a', '#7a4a2a'][i % 5], job: 'cidadao',
+  };
+  const rig = makeRig(look); rig.group.scale.setScalar(0.82); scene.add(rig.group);
+  const tag = textSprite(KID_NAMES[i], '#bfe6ff'); tag.position.y = 3.4 / 0.82; rig.group.add(tag);
+  const placeList = Object.values(places);
+  const start = placeList[i % placeList.length];
+  const k = { name: KID_NAMES[i], rig, pos: new THREE.Vector3(start.x + rand(-3, 3), 0, start.z + rand(-3, 3)), vy: 0, heading: 0,
+    target: new THREE.Vector3(), wait: rand(0, 2), follow: 0, bubble: null, bubbleT: 0, chatCd: rand(2, 8), jumpCd: rand(3, 10), stuck: 0 };
+  k.target.copy(k.pos);
+  kids.push(k);
+}
+function pickKidTarget(k) {
+  if (isNight() && save.zombies) { k.target.set(rand(-19, 19), 0, rand(-19, 19)); return; }
+  const list = Object.values(places);
+  if (Math.random() < 0.35) k.target.set(rand(-19, 19), 0, rand(-19, 19));
+  else { const p = list[Math.floor(Math.random() * list.length)]; k.target.set(p.x + rand(-4, 4), 0, p.z + rand(-4, 4)); }
+}
+function updateKids(dt) {
+  for (const k of kids) {
+    const pdx = player.pos.x - k.pos.x, pdz = player.pos.z - k.pos.z, pd = Math.hypot(pdx, pdz);
+    // start following the player sometimes when close
+    k.chatCd -= dt;
+    if (pd < 9 && k.chatCd <= 0) {
+      k.chatCd = rand(8, 16);
+      if (isNight() && save.zombies) kidSay(k, NIGHT_LINES[Math.floor(Math.random() * NIGHT_LINES.length)]);
+      else {
+        kidSay(k, KID_LINES[Math.floor(Math.random() * KID_LINES.length)]);
+        if (Math.random() < 0.5 && !player.vehicle) k.follow = rand(15, 30);
+      }
+    }
+    let speed = 0;
+    let tx = k.target.x, tz = k.target.z, stopAt = 0.6, run = 3.2;
+    if (k.follow > 0 && !player.vehicle && !(isNight() && save.zombies)) {
+      k.follow -= dt; tx = player.pos.x; tz = player.pos.z; stopAt = 2.5; run = 7.5;
+      if (pd > 40) k.follow = 0;
+    }
+    const dx = tx - k.pos.x, dz = tz - k.pos.z, d = Math.hypot(dx, dz);
+    if (k.wait > 0 && k.follow <= 0) k.wait -= dt;
+    else if (d > stopAt) {
+      const prev = k.pos.clone();
+      k.pos.x += dx / d * run * dt; k.pos.z += dz / d * run * dt;
+      resolveCircle(k.pos, 0.5);
+      if (k.pos.distanceTo(prev) < run * dt * 0.3) { k.stuck += dt; if (k.stuck > 1.5) { k.stuck = 0; k.follow = 0; pickKidTarget(k); } }
+      else k.stuck = 0;
+      k.heading = angLerp(k.heading, Math.atan2(dx, dz), Math.min(1, dt * 8));
+      speed = run;
+    } else if (k.follow <= 0) { k.wait = rand(2, 7); pickKidTarget(k); }
+    else k.heading = angLerp(k.heading, Math.atan2(pdx, pdz), Math.min(1, dt * 6));
+    // jumping for fun
+    k.jumpCd -= dt;
+    if (k.jumpCd <= 0 && k.pos.y <= 0) { k.vy = 9; k.jumpCd = rand(k.follow > 0 ? 1.5 : 4, 12); }
+    k.vy -= 32 * dt; k.pos.y = Math.max(0, k.pos.y + k.vy * dt); if (k.pos.y === 0) k.vy = Math.max(0, k.vy);
+    // at night, kids go to the plaza (safe zone)
+    if (isNight() && save.zombies && !inPlaza(k.target.x, k.target.z)) pickKidTarget(k);
+    if (k.bubbleT > 0) { k.bubbleT -= dt; if (k.bubbleT <= 0 && k.bubble) { k.rig.group.remove(k.bubble); k.bubble.material.map.dispose(); k.bubble = null; } }
+    k.rig.group.position.copy(k.pos); k.rig.group.rotation.y = k.heading;
+    animateRig(k.rig, k.pos.y > 0 ? 0 : speed, dt);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Zombies
+// ---------------------------------------------------------------------------
+const zombies = [];
+const zombieLook = { skin: '#7fbf5a', shirt: '#3a6aa0', pants: '#4a3a6a' };
+const particles = [];
+function poof(pos, color = '#cccccc', n = 14) {
+  for (let i = 0; i < n; i++) {
+    const m = new THREE.Mesh(boxGeo, new THREE.MeshBasicMaterial({ color, transparent: true }));
+    const s = rand(0.2, 0.45); m.scale.set(s, s, s);
+    m.position.set(pos.x + rand(-0.5, 0.5), rand(0.5, 2.5), pos.z + rand(-0.5, 0.5));
+    scene.add(m);
+    particles.push({ m, v: new THREE.Vector3(rand(-3, 3), rand(2, 6), rand(-3, 3)), life: rand(0.6, 1.0) });
+  }
+}
+function spawnZombie() {
+  for (let tries = 0; tries < 10; tries++) {
+    const a = Math.random() * Math.PI * 2, d = rand(30, 48);
+    const x = player.pos.x + Math.cos(a) * d, z = player.pos.z + Math.sin(a) * d;
+    if (Math.abs(x) > WORLD - 6 || Math.abs(z) > WORLD - 6 || inPlaza(x, z) || buildingAt(x, z)) continue;
+    const rig = makeRig(zombieLook, true); scene.add(rig.group);
+    const zz = { rig, pos: new THREE.Vector3(x, 0, z), hp: 3, heading: 0, knock: new THREE.Vector3(), flash: 0, burn: -1, groan: rand(2, 6) };
+    rig.group.position.copy(zz.pos);
+    zombies.push(zz);
+    return;
+  }
+}
+function killZombie(z, reward = true) {
+  poof(z.pos, '#7fbf5a');
+  scene.remove(z.rig.group);
+  zombies.splice(zombies.indexOf(z), 1);
+  if (reward) { save.coins += 1; persist(); updateHUD(); }
+}
+
+// ---------------------------------------------------------------------------
+// Day / night
+// ---------------------------------------------------------------------------
+const DAY_LENGTH = 360; // seconds per full cycle (dia ~4 min, noite ~2 min)
+let timeOfDay = 0.3; // 0..1 ; 0.25 = morning, 0.5 = noon, 0.75 = dusk
+let lastPhase = '';
+function dayFactor() {
+  // 1 = full day, 0 = night
+  const t = timeOfDay;
+  if (t >= 0.2 && t < 0.72) return 1;
+  if (t >= 0.72 && t < 0.8) return 1 - (t - 0.72) / 0.08;
+  if (t >= 0.12 && t < 0.2) return (t - 0.12) / 0.08;
+  return 0;
+}
+const isNight = () => timeOfDay >= 0.8 || timeOfDay < 0.12;
+function updateDayNight(dt) {
+  timeOfDay = (timeOfDay + dt / DAY_LENGTH) % 1;
+  const f = dayFactor();
+  const a = (timeOfDay - 0.25) * Math.PI * 2; // sun angle
+  sun.position.set(player.pos.x + Math.cos(a) * 60, Math.max(8, Math.sin(a) * 80 + 20), player.pos.z + 30);
+  sun.target.position.copy(player.pos);
+  sun.intensity = 0.25 + 2.2 * f;
+  sun.color.set(f > 0.5 ? '#ffffff' : '#9fb4ff');
+  hemi.intensity = 0.55 + 0.85 * f;
+  const sky = scene.background;
+  const duskAmt = (timeOfDay > 0.68 && timeOfDay < 0.82) || (timeOfDay > 0.1 && timeOfDay < 0.22) ? 1 - Math.abs(f - 0.5) * 2 : 0;
+  sky.copy(NIGHT_SKY).lerp(DAY_SKY, f).lerp(DUSK_SKY, duskAmt * 0.6);
+  scene.fog.color.copy(sky);
+  const night = 1 - f;
+  for (const l of lamps) l.material.emissive.setRGB(night, night * 0.85, night * 0.4);
+  for (const l of plazaLights) l.intensity = night * 40;
+
+  const phase = isNight() ? 'noite' : (timeOfDay >= 0.72 ? 'tarde' : 'dia');
+  document.getElementById('clockIcon').textContent = phase === 'noite' ? '🌙' : (phase === 'tarde' ? '🌇' : '☀️');
+  document.getElementById('clockText').textContent = phase === 'noite' ? 'Noite' : (phase === 'tarde' ? 'Entardecer' : 'Dia');
+  if (phase !== lastPhase) {
+    if (phase === 'tarde' && save.zombies) toast('🌇 A noite está chegando! Fique perto da praça 🏮');
+    if (phase === 'noite' && save.zombies) toast('🧟 Zumbis à solta! A praça e os prédios são seguros');
+    if (phase === 'dia' && lastPhase === 'noite') {
+      toast('☀️ Bom dia! Os zumbis viraram fumaça');
+      for (const z of zombies) z.burn = rand(0, 1.5);
+    }
+    lastPhase = phase;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Input
+// ---------------------------------------------------------------------------
+const input = { mx: 0, my: 0, jump: false, attack: false };
+const keys = {};
+window.addEventListener('keydown', e => {
+  keys[e.code] = true;
+  if (e.code === 'Space') input.jump = true;
+  if (e.code === 'KeyF') input.attack = true;
+  if (e.code === 'KeyE') doAction();
+});
+window.addEventListener('keyup', e => { keys[e.code] = false; });
+
+let camYaw = 0, camPitch = 0.38, camDist = 11;
+const joyBase = document.getElementById('joyBase'), joyKnob = document.getElementById('joyKnob');
+let joyId = null, joyOrigin = { x: 0, y: 0 }, joyVec = { x: 0, y: 0 };
+const camTouches = new Map();
+let pinchDist = 0;
+
+canvas.addEventListener('pointerdown', e => {
+  canvas.setPointerCapture(e.pointerId);
+  if (e.pointerType !== 'mouse' && e.clientX < window.innerWidth * 0.42 && joyId === null) {
+    joyId = e.pointerId; joyOrigin = { x: e.clientX, y: e.clientY }; joyVec = { x: 0, y: 0 };
+    joyBase.style.left = e.clientX + 'px'; joyBase.style.top = e.clientY + 'px';
+    joyBase.classList.remove('hidden'); joyKnob.style.transform = 'translate(-50%,-50%)';
+  } else {
+    camTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (camTouches.size === 2) { const [a, b] = [...camTouches.values()]; pinchDist = Math.hypot(a.x - b.x, a.y - b.y); }
+  }
+});
+canvas.addEventListener('pointermove', e => {
+  if (e.pointerId === joyId) {
+    let dx = e.clientX - joyOrigin.x, dy = e.clientY - joyOrigin.y;
+    const d = Math.hypot(dx, dy), max = 55;
+    if (d > max) { dx *= max / d; dy *= max / d; }
+    joyVec = { x: dx / max, y: dy / max };
+    joyKnob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+  } else if (camTouches.has(e.pointerId)) {
+    const prev = camTouches.get(e.pointerId);
+    if (camTouches.size === 2) {
+      camTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const [a, b] = [...camTouches.values()]; const nd = Math.hypot(a.x - b.x, a.y - b.y);
+      camDist = clamp(camDist - (nd - pinchDist) * 0.03, 5, 22); pinchDist = nd;
+      return;
+    }
+    camYaw -= (e.clientX - prev.x) * 0.008;
+    camPitch = clamp(camPitch + (e.clientY - prev.y) * 0.005, 0.05, 1.3);
+    camTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  }
+});
+function endPointer(e) {
+  if (e.pointerId === joyId) { joyId = null; joyVec = { x: 0, y: 0 }; joyBase.classList.add('hidden'); }
+  camTouches.delete(e.pointerId);
+}
+canvas.addEventListener('pointerup', endPointer);
+canvas.addEventListener('pointercancel', endPointer);
+canvas.addEventListener('wheel', e => { camDist = clamp(camDist + e.deltaY * 0.01, 5, 22); }, { passive: true });
+
+function holdButton(el, onDown) {
+  el.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); onDown(); });
+}
+holdButton(document.getElementById('btnJump'), () => { input.jump = true; });
+holdButton(document.getElementById('btnAttack'), () => { input.attack = true; });
+holdButton(document.getElementById('btnAction'), () => doAction());
+
+// ---------------------------------------------------------------------------
+// Context action (enter car, move into house...)
+// ---------------------------------------------------------------------------
+let currentAction = null;
+const btnAction = document.getElementById('btnAction');
+function findAction() {
+  if (player.vehicle) return { icon: '🚪', label: 'Sair', run: exitVehicle };
+  let best = null, bd = 4.5;
+  for (const v of vehicles) {
+    const d = v.pos.distanceTo(player.pos) - v.radius * 0.6;
+    if (d < bd) { bd = d; best = v; }
+  }
+  if (best) { const v = best; return { icon: v.def.icon, label: 'Entrar', run: () => enterVehicle(v) }; }
+  for (const h of houses) {
+    if (h.idx === save.home) continue;
+    const dx = player.pos.x - h.b.door.x, dz = player.pos.z - h.b.door.z;
+    if (dx * dx + dz * dz < 9) return { icon: '🏠', label: 'Morar', run: () => claimHouse(h.idx) };
+  }
+  return null;
+}
+function doAction() { if (currentAction) currentAction.run(); }
+function updateActionButton() {
+  const a = findAction();
+  const key = a ? a.icon + a.label : '';
+  if (key !== (currentAction ? currentAction.icon + currentAction.label : '')) {
+    if (a) { btnAction.innerHTML = `${a.icon}<span>${a.label}</span>`; btnAction.classList.remove('hidden'); }
+    else btnAction.classList.add('hidden');
+  }
+  currentAction = a;
+}
+
+function claimHouse(idx) {
+  save.home = idx; persist();
+  for (const h of houses) {
+    const label = h.idx === idx ? `🏠 Casa de ${save.name || 'Jogador'}` : `Casa ${h.idx + 1}`;
+    const ns = textSprite(label, h.idx === idx ? '#ffd34a' : '#fff', 0.9); ns.material.depthTest = true;
+    ns.position.copy(h.tag.position); scene.remove(h.tag); scene.add(ns); h.tag = ns;
+  }
+  toast(`🏠 Agora a Casa ${idx + 1} é sua!`);
+  drawMinimapStatic();
+}
+function teleport(x, z) {
+  if (player.vehicle) exitVehicle();
+  player.pos.set(x, 0, z); player.vy = 0;
+  resolveCircle(player.pos, 0.6);
+  // face the nearest building, with the camera behind the player
+  let best = null, bd = 30;
+  for (const b of buildings) {
+    const cx = (b.inner.minX + b.inner.maxX) / 2, cz = (b.inner.minZ + b.inner.maxZ) / 2;
+    const d = Math.hypot(x - cx, z - cz);
+    if (d < bd) { bd = d; best = { cx, cz }; }
+  }
+  if (best) { camYaw = Math.atan2(x - best.cx, z - best.cz); player.heading = camYaw + Math.PI; }
+  camera.position.set(x + Math.sin(camYaw) * camDist, 6, z + Math.cos(camYaw) * camDist);
+}
+function goHome() {
+  if (save.home < 0) { toast('Escolha uma casa primeiro! 🏠'); return; }
+  const h = houses[save.home]; teleport(h.b.door.x, h.b.door.z);
+}
+
+// ---------------------------------------------------------------------------
+// HUD
+// ---------------------------------------------------------------------------
+const heartsEl = document.getElementById('hearts');
+function updateHUD() {
+  heartsEl.textContent = '❤️'.repeat(player.hearts) + '🤍'.repeat(player.maxHearts - player.hearts);
+  document.getElementById('coinCount').textContent = save.coins;
+}
+let toastTimer = 0;
+const toastEl = document.getElementById('toast');
+function toast(msg) { toastEl.textContent = msg; toastEl.classList.add('show'); toastTimer = 3.2; }
+
+// Minimap
+const mm = document.getElementById('minimap'), mctx = mm.getContext('2d');
+const mmStatic = document.createElement('canvas'); mmStatic.width = mmStatic.height = 512;
+const MM_SCALE = 512 / (WORLD * 2);
+function drawMinimapStatic() {
+  const g = mmStatic.getContext('2d');
+  g.fillStyle = '#5cbf4a'; g.fillRect(0, 0, 512, 512);
+  for (const r of mapRects) {
+    g.fillStyle = r.color;
+    g.fillRect((r.x - r.w / 2 + WORLD) * MM_SCALE, (r.z - r.d / 2 + WORLD) * MM_SCALE, r.w * MM_SCALE, r.d * MM_SCALE);
+  }
+  g.font = 'bold 22px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  for (const p of Object.values(places)) g.fillText(p.icon, (p.x + WORLD) * MM_SCALE, (p.z + WORLD) * MM_SCALE);
+  if (save.home >= 0) { const h = houses[save.home]; g.fillText('⭐', (h.x + WORLD) * MM_SCALE, (h.z + WORLD) * MM_SCALE); }
+}
+function drawMinimap() {
+  const S = mm.width, zoom = 2.2; // show ~ (512/zoom) px of static map
+  const px = (player.pos.x + WORLD) * MM_SCALE, pz = (player.pos.z + WORLD) * MM_SCALE;
+  const view = 512 / zoom / 1.6;
+  mctx.clearRect(0, 0, S, S);
+  mctx.drawImage(mmStatic, px - view / 2, pz - view / 2, view, view, 0, 0, S, S);
+  const k = S / view;
+  mctx.fillStyle = '#ff3a3a';
+  for (const z of zombies) {
+    const zx = ((z.pos.x + WORLD) * MM_SCALE - px) * k + S / 2, zy = ((z.pos.z + WORLD) * MM_SCALE - pz) * k + S / 2;
+    if (zx > 0 && zx < S && zy > 0 && zy < S) { mctx.beginPath(); mctx.arc(zx, zy, 4, 0, 7); mctx.fill(); }
+  }
+  // player arrow
+  const h = player.vehicle ? player.vehicle.heading : player.heading;
+  mctx.save(); mctx.translate(S / 2, S / 2); mctx.rotate(-h + Math.PI);
+  mctx.fillStyle = '#fff'; mctx.strokeStyle = '#1d2b3a'; mctx.lineWidth = 2;
+  mctx.beginPath(); mctx.moveTo(0, -10); mctx.lineTo(7, 8); mctx.lineTo(0, 4); mctx.lineTo(-7, 8); mctx.closePath(); mctx.fill(); mctx.stroke();
+  mctx.restore();
+}
+
+// ---------------------------------------------------------------------------
+// Panels / menus
+// ---------------------------------------------------------------------------
+const panel = document.getElementById('panel'), panelTitle = document.getElementById('panelTitle'), panelBody = document.getElementById('panelBody');
+let openPanel = null;
+document.getElementById('panelClose').addEventListener('click', closePanel);
+function closePanel() { panel.classList.add('hidden'); openPanel = null; document.querySelectorAll('.sideBtn').forEach(b => b.classList.remove('active')); }
+document.querySelectorAll('.sideBtn').forEach(btn => btn.addEventListener('click', () => {
+  const name = btn.dataset.panel;
+  if (openPanel === name) { closePanel(); return; }
+  document.querySelectorAll('.sideBtn').forEach(b => b.classList.toggle('active', b === btn));
+  openPanel = name; renderPanel(name); panel.classList.remove('hidden');
+}));
+// keep panel touches from moving the camera
+panel.addEventListener('pointerdown', e => e.stopPropagation());
+
+const SKINS = ['#ffdbac', '#f1c27d', '#e0ac69', '#c68642', '#8d5524', '#5a3a1e'];
+const COLORS = ['#ff4a4a', '#ff9a3a', '#ffd34a', '#2fbf5b', '#3aa0ff', '#1f3f8f', '#b05aff', '#ff7ad9', '#ffffff', '#333333', '#8a5a2b', '#2b3a55'];
+const HAIRS = [['nenhum', 'Careca', '🥚'], ['curto', 'Curto', '💇'], ['comprido', 'Comprido', '👩'], ['tranca', 'Trança', '🎀'], ['moicano', 'Moicano', '🦔']];
+const HAIR_COLORS = ['#111111', '#3b2414', '#7a4a2a', '#e0b030', '#d0502a', '#ff7ad9', '#3aa0ff', '#eeeeee'];
+
+function el(html) { const d = document.createElement('div'); d.innerHTML = html.trim(); return d.firstChild; }
+function swatches(list, current, onPick) {
+  const wrap = el('<div class="swatches"></div>');
+  for (const c of list) {
+    const s = el(`<button class="swatch${c === current ? ' sel' : ''}" style="background:${c}"></button>`);
+    s.addEventListener('click', () => { onPick(c); });
+    wrap.appendChild(s);
+  }
+  return wrap;
+}
+function bigButton(icon, label, selected, onClick) {
+  const b = el(`<button class="big${selected ? ' sel' : ''}"><span class="ico">${icon}</span>${label}</button>`);
+  b.addEventListener('click', onClick);
+  return b;
+}
+function section(t) { return el(`<div class="section">${t}</div>`); }
+
+function renderPanel(name) {
+  panelBody.innerHTML = '';
+  const rerender = () => renderPanel(name);
+  if (name === 'avatar') {
+    panelTitle.textContent = '👕 Avatar';
+    panelBody.appendChild(section('Nome'));
+    const inp = el(`<input maxlength="14" value="${(save.name || '').replace(/"/g, '')}">`);
+    inp.addEventListener('change', () => { save.name = inp.value.trim() || 'Jogador'; persist(); setNameTag(); });
+    panelBody.appendChild(inp);
+    panelBody.appendChild(section('Pele'));
+    panelBody.appendChild(swatches(SKINS, save.skin, c => { save.skin = c; persist(); refreshPlayerLook(); rerender(); }));
+    panelBody.appendChild(section('Cabelo'));
+    const g = el('<div class="grid"></div>');
+    for (const [id, label, icon] of HAIRS) g.appendChild(bigButton(icon, label, save.hair === id, () => { save.hair = id; persist(); refreshPlayerLook(); rerender(); }));
+    panelBody.appendChild(g);
+    panelBody.appendChild(section('Cor do cabelo'));
+    panelBody.appendChild(swatches(HAIR_COLORS, save.hairColor, c => { save.hairColor = c; persist(); refreshPlayerLook(); rerender(); }));
+    panelBody.appendChild(section('Camiseta'));
+    panelBody.appendChild(swatches(COLORS, save.shirt, c => { save.shirt = c; save.job = 'cidadao'; persist(); refreshPlayerLook(); rerender(); }));
+    panelBody.appendChild(section('Calça'));
+    panelBody.appendChild(swatches(COLORS, save.pants, c => { save.pants = c; save.job = 'cidadao'; persist(); refreshPlayerLook(); rerender(); }));
+  }
+  if (name === 'houses') {
+    panelTitle.textContent = '🏠 Casas';
+    if (save.home >= 0) {
+      const r = el(`<div class="row"><span>⭐ Sua casa: Casa ${save.home + 1}</span></div>`);
+      const b = el('<button class="pill green">Ir pra casa</button>'); b.addEventListener('click', () => { goHome(); closePanel(); });
+      r.appendChild(b); panelBody.appendChild(r);
+    }
+    panelBody.appendChild(section('Escolha uma casa para morar'));
+    for (const h of houses) {
+      const mine = h.idx === save.home;
+      const r = el(`<div class="row"><span><span class="houseDot" style="background:${h.color}"></span>Casa ${h.idx + 1}${mine ? ' ⭐' : ''}</span></div>`);
+      const btns = el('<span style="display:flex;gap:6px"></span>');
+      const visit = el('<button class="pill gray">Visitar</button>');
+      visit.addEventListener('click', () => { teleport(h.b.door.x, h.b.door.z); closePanel(); });
+      btns.appendChild(visit);
+      if (!mine) {
+        const live = el('<button class="pill green">Morar</button>');
+        live.addEventListener('click', () => { claimHouse(h.idx); teleport(h.b.door.x, h.b.door.z); closePanel(); });
+        btns.appendChild(live);
+      }
+      r.appendChild(btns); panelBody.appendChild(r);
+    }
+  }
+  if (name === 'vehicles') {
+    panelTitle.textContent = '🚗 Veículos';
+    panelBody.appendChild(section('Escolha um veículo'));
+    const g = el('<div class="grid"></div>');
+    for (const [id, def] of Object.entries(VEHICLES)) g.appendChild(bigButton(def.icon, def.label, false, () => { spawnVehicle(id); closePanel(); }));
+    panelBody.appendChild(g);
+    if (player.vehicle) {
+      panelBody.appendChild(section('Cor do seu veículo'));
+      panelBody.appendChild(swatches(COLORS, null, c => {
+        const v = player.vehicle; const type = v.type;
+        const keep = { pos: v.pos.clone(), heading: v.heading };
+        exitVehicle(); scene.remove(v.group); vehicles.splice(vehicles.indexOf(v), 1);
+        const nv = makeVehicle(type, keep.pos.x, keep.pos.z, keep.heading, c); nv.owned = true; enterVehicle(nv);
+      }));
+    }
+  }
+  if (name === 'jobs') {
+    panelTitle.textContent = '💼 Profissões';
+    const g = el('<div class="grid"></div>');
+    for (const [id, job] of Object.entries(JOBS)) g.appendChild(bigButton(job.icon, job.label, save.job === id, () => { save.job = id; persist(); refreshPlayerLook(); rerender(); toast(`${job.icon} Agora você é ${job.label}!`); }));
+    panelBody.appendChild(g);
+  }
+  if (name === 'map') {
+    panelTitle.textContent = '🗺️ Ir para...';
+    const g = el('<div class="grid"></div>');
+    if (save.home >= 0) g.appendChild(bigButton('⭐', 'Minha casa', false, () => { goHome(); closePanel(); }));
+    for (const p of Object.values(places)) g.appendChild(bigButton(p.icon, p.label, false, () => { teleport(p.x, p.z); closePanel(); }));
+    panelBody.appendChild(g);
+  }
+  if (name === 'settings') {
+    panelTitle.textContent = '⚙️ Configurações';
+    const toggle = (label, val, on) => {
+      const r = el(`<div class="row"><span>${label}</span></div>`);
+      const b = el(`<button class="pill ${val ? 'green' : 'gray'}">${val ? 'Ligado' : 'Desligado'}</button>`);
+      b.addEventListener('click', on); r.appendChild(b); panelBody.appendChild(r);
+    };
+    toggle('🧟 Zumbis à noite', save.zombies, () => { save.zombies = !save.zombies; persist(); if (!save.zombies) [...zombies].forEach(z => killZombie(z, false)); rerender(); });
+    {
+      const r = el('<div class="row"><span>😬 Dificuldade</span></div>');
+      const bs = el('<span style="display:flex;gap:6px"></span>');
+      for (const [id, l] of [['facil', 'Fácil'], ['normal', 'Normal']]) {
+        const b = el(`<button class="pill ${save.zombieLevel === id ? '' : 'gray'}">${l}</button>`);
+        b.addEventListener('click', () => { save.zombieLevel = id; persist(); rerender(); });
+        bs.appendChild(b);
+      }
+      r.appendChild(bs); panelBody.appendChild(r);
+    }
+    {
+      const r = el('<div class="row"><span>🕐 Horário</span></div>');
+      const bs = el('<span style="display:flex;gap:6px"></span>');
+      const d = el('<button class="pill">☀️ Dia</button>'); d.addEventListener('click', () => { timeOfDay = 0.3; });
+      const n = el('<button class="pill">🌙 Noite</button>'); n.addEventListener('click', () => { timeOfDay = 0.83; });
+      bs.append(d, n); r.appendChild(bs); panelBody.appendChild(r);
+    }
+    toggle('🌤️ Sombras (desligue se travar)', save.shadows, () => {
+      save.shadows = !save.shadows; persist();
+      renderer.shadowMap.enabled = save.shadows; sun.castShadow = save.shadows;
+      scene.traverse(o => { if (o.material) { (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => m.needsUpdate = true); } });
+      rerender();
+    });
+    const r = el('<div class="row"><span>🔄 Recomeçar do zero</span></div>');
+    const b = el('<button class="pill red">Apagar</button>');
+    b.addEventListener('click', () => { if (confirm('Apagar tudo e recomeçar?')) { localStorage.removeItem(SAVE_KEY); location.reload(); } });
+    r.appendChild(b); panelBody.appendChild(r);
+  }
+}
+function setNameTag() {
+  player.rig.group.remove(nameTag);
+  nameTag = textSprite(save.name || 'Jogador'); nameTag.position.y = 3.4; player.rig.group.add(nameTag);
+  if (save.home >= 0) claimHouse(save.home);
+}
+
+// ---------------------------------------------------------------------------
+// Game loop
+// ---------------------------------------------------------------------------
+const clock = new THREE.Clock();
+let zombieTimer = 0;
+let started = false;
+const tmpV = new THREE.Vector3();
+
+function updatePlayer(dt) {
+  // input vector
+  let mx = joyVec.x, my = joyVec.y;
+  if (keys.KeyW || keys.ArrowUp) my -= 1;
+  if (keys.KeyS || keys.ArrowDown) my += 1;
+  if (keys.KeyA || keys.ArrowLeft) mx -= 1;
+  if (keys.KeyD || keys.ArrowRight) mx += 1;
+  const mag = Math.min(1, Math.hypot(mx, my));
+
+  if (player.vehicle) {
+    const v = player.vehicle;
+    const throttle = -clamp(my, -1, 1);
+    const target = throttle * v.def.speed * (throttle < 0 ? 0.45 : 1);
+    v.speed += (target - v.speed) * Math.min(1, dt * (Math.abs(target) > Math.abs(v.speed) ? 1.4 : 2.5));
+    const steer = clamp(mx, -1, 1);
+    v.heading -= steer * dt * 2.0 * clamp(v.speed / 6, -1, 1);
+    const prev = v.pos.clone();
+    v.pos.x += Math.sin(v.heading) * v.speed * dt;
+    v.pos.z += Math.cos(v.heading) * v.speed * dt;
+    if (resolveCircle(v.pos, v.radius * 0.7)) v.speed *= 0.5;
+    if (buildingAt(v.pos.x, v.pos.z)) { v.pos.copy(prev); v.speed = -v.speed * 0.3; }
+    player.pos.copy(v.pos);
+    // run over zombies
+    if (Math.abs(v.speed) > 5) for (const z of [...zombies]) if (z.pos.distanceTo(v.pos) < v.radius + 0.5) killZombie(z);
+    camYaw = angLerp(camYaw, v.heading + Math.PI, Math.min(1, dt * (joyId !== null || mag > 0 ? 2.5 : 0.8)));
+    return;
+  }
+
+  const speed = 8;
+  if (mag > 0.05) {
+    const fx = -Math.sin(camYaw), fz = -Math.cos(camYaw);
+    const rx = Math.cos(camYaw), rz = -Math.sin(camYaw);
+    const dx = (fx * -my + rx * mx), dz = (fz * -my + rz * mx);
+    const len = Math.hypot(dx, dz) || 1;
+    player.pos.x += (dx / len) * speed * mag * dt;
+    player.pos.z += (dz / len) * speed * mag * dt;
+    player.heading = angLerp(player.heading, Math.atan2(dx, dz), Math.min(1, dt * 12));
+  }
+  // jump & gravity
+  if (input.jump && player.onGround) { player.vy = 11; player.onGround = false; }
+  player.vy -= 32 * dt;
+  player.pos.y += player.vy * dt;
+  if (player.pos.y <= 0) { player.pos.y = 0; player.vy = 0; player.onGround = true; }
+  resolveCircle(player.pos, 0.6);
+  // collide with vehicles
+  for (const v of vehicles) {
+    const d = Math.hypot(player.pos.x - v.pos.x, player.pos.z - v.pos.z), m = v.radius * 0.75;
+    if (d < m && d > 0.01 && player.pos.y < v.def.hgt) { player.pos.x = v.pos.x + (player.pos.x - v.pos.x) / d * m; player.pos.z = v.pos.z + (player.pos.z - v.pos.z) / d * m; }
+  }
+  // attack
+  if (input.attack && player.rig.attack <= 0) {
+    player.rig.attack = 0.3;
+    const f = tmpV.set(Math.sin(player.heading), 0, Math.cos(player.heading));
+    for (const z of [...zombies]) {
+      const dx = z.pos.x - player.pos.x, dz = z.pos.z - player.pos.z, d = Math.hypot(dx, dz);
+      if (d < 3 && (dx * f.x + dz * f.z) / (d || 1) > 0.3) {
+        z.hp -= 1; z.flash = 0.2; z.knock.set(dx / d * 14, 0, dz / d * 14);
+        if (z.hp <= 0) killZombie(z);
+      }
+    }
+  }
+  player.rig.group.position.copy(player.pos);
+  player.rig.group.rotation.y = player.heading;
+  animateRig(player.rig, player.onGround ? speed * mag : 0, dt);
+  // blinking when hurt
+  if (player.invuln > 0) { player.invuln -= dt; player.rig.group.visible = Math.floor(player.invuln * 10) % 2 === 0; }
+  else player.rig.group.visible = true;
+}
+
+function hurtPlayer() {
+  if (player.invuln > 0 || player.vehicle) return;
+  player.hearts -= 1; player.invuln = 1.5; updateHUD();
+  if (player.hearts <= 0) {
+    poof(player.pos, '#ffffff');
+    player.hearts = player.maxHearts; updateHUD();
+    if (save.home >= 0) goHome(); else teleport(places.praca.x, places.praca.z);
+    toast('💫 Ops! Você voltou para um lugar seguro');
+  }
+}
+
+function updateZombies(dt) {
+  const want = save.zombies && isNight();
+  const max = save.zombieLevel === 'normal' ? 10 : 5;
+  if (want) {
+    zombieTimer -= dt;
+    if (zombieTimer <= 0 && zombies.length < max) { spawnZombie(); zombieTimer = save.zombieLevel === 'normal' ? 2.5 : 5; }
+  }
+  const zSpeed = save.zombieLevel === 'normal' ? 4.2 : 3.0;
+  const target = player.pos;
+  const playerSafe = inPlaza(target.x, target.z) || buildingAt(target.x, target.z);
+  for (const z of [...zombies]) {
+    if (z.burn >= 0) {
+      z.burn -= dt;
+      z.rig.torso.material = mat(Math.floor(z.burn * 10) % 2 ? '#ff7a3a' : zombieLook.shirt);
+      if (z.burn < 0) { killZombie(z, false); continue; }
+    }
+    const dx = target.x - z.pos.x, dz = target.z - z.pos.z, d = Math.hypot(dx, dz);
+    let moving = 0;
+    const prev = z.pos.clone();
+    if (d > 60) { scene.remove(z.rig.group); zombies.splice(zombies.indexOf(z), 1); continue; }
+    if (!playerSafe || d > 6) {
+      if (d > 0.9) { z.pos.x += dx / d * zSpeed * dt; z.pos.z += dz / d * zSpeed * dt; moving = zSpeed; }
+    }
+    z.pos.addScaledVector(z.knock, dt); z.knock.multiplyScalar(Math.max(0, 1 - dt * 6));
+    resolveCircle(z.pos, 0.6);
+    // safe zones: plaza and buildings
+    if (inPlaza(z.pos.x, z.pos.z) || buildingAt(z.pos.x, z.pos.z)) z.pos.copy(prev);
+    z.heading = Math.atan2(dx, dz);
+    z.rig.group.position.copy(z.pos); z.rig.group.rotation.y = z.heading;
+    animateRig(z.rig, moving, dt, true);
+    if (z.flash > 0) { z.flash -= dt; z.rig.head.visible = Math.floor(z.flash * 30) % 2 === 0; } else z.rig.head.visible = true;
+    if (d < 1.3 && !player.vehicle && player.pos.y < 1.5) hurtPlayer();
+  }
+}
+
+function updateNPCs(dt) {
+  const visible = !isNight();
+  for (const n of npcs) {
+    n.rig.group.visible = visible;
+    if (!visible) continue;
+    let moving = 0;
+    if (n.wait > 0) n.wait -= dt;
+    else {
+      const dx = n.target.x - n.pos.x, dz = n.target.z - n.pos.z, d = Math.hypot(dx, dz);
+      if (d < 0.5) { n.wait = rand(1, 5); n.target.set(rand(-19, 19), 0, rand(-19, 19)); }
+      else { n.pos.x += dx / d * 2.5 * dt; n.pos.z += dz / d * 2.5 * dt; n.heading = angLerp(n.heading, Math.atan2(dx, dz), dt * 6); moving = 2.5; }
+      if (resolveCircle(n.pos, 0.6) && moving) n.target.set(rand(-19, 19), 0, rand(-19, 19));
+    }
+    n.rig.group.position.copy(n.pos); n.rig.group.rotation.y = n.heading;
+    animateRig(n.rig, moving, dt);
+  }
+}
+
+function updateVehicles(dt, t) {
+  for (const v of vehicles) {
+    v.group.position.copy(v.pos); v.group.rotation.y = v.heading;
+    for (const w of v.wheels) w.rotation.x += v.speed * dt / 0.45;
+    if (v.sirens.length) {
+      const on = v.sirenOn && player.vehicle === v;
+      const blink = Math.floor(t * 6) % 2;
+      v.sirens.forEach((s, i) => s.material.emissive.set(on && (i === blink) ? s.material.color : '#000000'));
+    }
+  }
+}
+
+function updateCamera(dt) {
+  const target = tmpV.copy(player.pos); target.y += player.vehicle ? 2 : 2.2;
+  // when inside a building: hide roof and look from higher up
+  const inside = player.vehicle ? null : buildingAt(player.pos.x, player.pos.z);
+  if (inside !== player.inside) {
+    if (player.inside && player.inside.roof) player.inside.roof.visible = true;
+    if (player.inside && player.inside.extraRoof) player.inside.extraRoof.visible = true;
+    if (inside && inside.roof) inside.roof.visible = false;
+    if (inside && inside.extraRoof) inside.extraRoof.visible = false;
+    player.inside = inside;
+  }
+  const pitch = inside ? Math.max(camPitch, 0.95) : camPitch;
+  const dist = inside ? Math.min(camDist, 9) : camDist * (player.vehicle ? 1.25 : 1);
+  const want = new THREE.Vector3(
+    target.x + Math.sin(camYaw) * Math.cos(pitch) * dist,
+    target.y + Math.sin(pitch) * dist,
+    target.z + Math.cos(camYaw) * Math.cos(pitch) * dist);
+  if (want.y < 0.5) want.y = 0.5;
+  // camera collision: pull the camera closer when a wall is in the way
+  if (!inside) {
+    const steps = 24;
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps;
+      const px = target.x + (want.x - target.x) * t, py = target.y + (want.y - target.y) * t, pz = target.z + (want.z - target.z) * t;
+      if (py > 7.5) break;
+      let blocked = false;
+      for (const c of colliders) {
+        if (px > c.minX - 0.3 && px < c.maxX + 0.3 && pz > c.minZ - 0.3 && pz < c.maxZ + 0.3) { blocked = true; break; }
+      }
+      if (blocked) {
+        const k = Math.max(0.3, (i - 1.5) / steps);
+        want.set(target.x + (want.x - target.x) * k, target.y + (want.y - target.y) * k, target.z + (want.z - target.z) * k);
+        camera.position.copy(want);
+        break;
+      }
+    }
+  }
+  camera.position.lerp(want, Math.min(1, dt * 10));
+  camera.lookAt(target);
+  nameTag.visible = camera.position.distanceTo(target) > 5.5;
+}
+
+function updateParticles(dt) {
+  for (const p of [...particles]) {
+    p.life -= dt;
+    p.v.y -= 9 * dt; p.m.position.addScaledVector(p.v, dt);
+    p.m.material.opacity = Math.max(0, p.life);
+    if (p.life <= 0) { scene.remove(p.m); p.m.material.dispose(); particles.splice(particles.indexOf(p), 1); }
+  }
+}
+
+let mmTimer = 0;
+function loop() {
+  requestAnimationFrame(loop);
+  const dt = Math.min(0.05, clock.getDelta());
+  const t = clock.elapsedTime;
+  if (started) {
+    updatePlayer(dt);
+    updateZombies(dt);
+    updateNPCs(dt);
+    updateKids(dt);
+    updateDayNight(dt);
+    updateActionButton();
+    mmTimer -= dt; if (mmTimer <= 0) { drawMinimap(); mmTimer = 0.1; }
+    if (toastTimer > 0) { toastTimer -= dt; if (toastTimer <= 0) toastEl.classList.remove('show'); }
+  } else {
+    camYaw += dt * 0.15;
+  }
+  updateVehicles(dt, t);
+  updateParticles(dt);
+  updateCamera(dt);
+  input.jump = false; input.attack = false;
+  renderer.render(scene, camera);
+}
+
+// ---------------------------------------------------------------------------
+// Start
+// ---------------------------------------------------------------------------
+const nameInput = document.getElementById('nameInput');
+nameInput.value = save.name || '';
+document.getElementById('playBtn').addEventListener('click', () => {
+  save.name = nameInput.value.trim() || save.name || 'Jogador';
+  persist();
+  setNameTag();
+  document.getElementById('start').classList.add('hidden');
+  started = true;
+  if (save.home >= 0) goHome();
+  updateHUD();
+  toast(`Bem-vindo(a) à Vila Gabi, ${save.name}! 🏙️`);
+  try { if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {}); } catch (e) { /* ignore */ }
+});
+drawMinimapStatic();
+updateHUD();
+loop();

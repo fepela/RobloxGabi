@@ -1,0 +1,68 @@
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font-family: "Trebuchet MS", "Segoe UI", Roboto, sans-serif; touch-action: none; }
+#game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+.hidden { display: none !important; }
+button { font-family: inherit; cursor: pointer; }
+
+/* HUD */
+#hud { position: fixed; inset: 0; pointer-events: none; }
+#topLeft { position: absolute; top: 12px; left: 90px; display: flex; flex-direction: column; gap: 6px; }
+#hearts { font-size: 26px; letter-spacing: 2px; text-shadow: 0 2px 3px #0008; }
+#coins { color: #fff; font-size: 22px; font-weight: bold; text-shadow: 0 2px 3px #000a; background: #0005; border-radius: 14px; padding: 2px 12px; width: fit-content; }
+#clock { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); color: #fff; font-size: 20px; font-weight: bold; background: #0006; padding: 6px 16px; border-radius: 20px; text-shadow: 0 1px 2px #000; }
+#minimap { position: absolute; top: 12px; right: 12px; width: 150px; height: 150px; border-radius: 16px; border: 4px solid #ffffffcc; box-shadow: 0 3px 8px #0007; background: #2a6; }
+#toast { position: absolute; top: 70px; left: 50%; transform: translateX(-50%); background: #000b; color: #fff; padding: 12px 22px; border-radius: 16px; font-size: 22px; font-weight: bold; opacity: 0; transition: opacity .3s; text-align: center; white-space: nowrap; }
+#toast.show { opacity: 1; }
+
+/* Side menu */
+#sideMenu { position: fixed; left: 10px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 10px; z-index: 5; }
+.sideBtn { width: 64px; height: 64px; border-radius: 18px; border: 3px solid #fff; background: #1d2b3acc; font-size: 32px; box-shadow: 0 3px 6px #0006; padding: 0; }
+.sideBtn:active, .sideBtn.active { background: #3aa0ff; transform: scale(.95); }
+
+/* Panel */
+#panel { position: fixed; left: 86px; top: 50%; transform: translateY(-50%); width: min(460px, calc(100vw - 110px)); max-height: 82vh; background: #f4f7fb; border-radius: 22px; box-shadow: 0 8px 30px #0008; z-index: 6; display: flex; flex-direction: column; overflow: hidden; }
+#panelHeader { background: #3aa0ff; color: #fff; font-size: 26px; font-weight: bold; padding: 12px 18px; display: flex; justify-content: space-between; align-items: center; }
+#panelClose { background: #ff5a5a; color: #fff; border: none; font-size: 22px; width: 44px; height: 44px; border-radius: 12px; }
+#panelBody { padding: 14px; overflow-y: auto; touch-action: pan-y; }
+.section { font-weight: bold; color: #345; margin: 10px 0 6px; font-size: 18px; }
+.swatches { display: flex; flex-wrap: wrap; gap: 8px; }
+.swatch { width: 46px; height: 46px; border-radius: 12px; border: 3px solid #fff; box-shadow: 0 1px 4px #0004; }
+.swatch.sel { border-color: #222; transform: scale(1.08); }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; }
+.big { background: #fff; border: 3px solid #d6e2ee; border-radius: 16px; padding: 10px 6px; font-size: 17px; font-weight: bold; color: #234; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.big .ico { font-size: 38px; }
+.big.sel { border-color: #3aa0ff; background: #e4f2ff; }
+.big:active { transform: scale(.96); }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: #fff; border-radius: 14px; padding: 10px 12px; margin-bottom: 8px; font-size: 18px; font-weight: bold; color: #234; }
+.pill { border: none; border-radius: 12px; padding: 10px 14px; font-size: 16px; font-weight: bold; color: #fff; background: #3aa0ff; }
+.pill.green { background: #2fbf5b; } .pill.red { background: #ff5a5a; } .pill.gray { background: #8a9aaa; }
+.houseDot { width: 28px; height: 28px; border-radius: 8px; display: inline-block; vertical-align: middle; margin-right: 8px; border: 2px solid #0002; }
+#panelBody input { font-size: 20px; padding: 8px 12px; border-radius: 12px; border: 2px solid #ccd; width: 100%; }
+
+/* Touch controls */
+#joyBase { position: fixed; width: 130px; height: 130px; border-radius: 50%; background: #ffffff33; border: 3px solid #ffffff88; transform: translate(-50%, -50%); pointer-events: none; z-index: 4; }
+#joyKnob { position: absolute; left: 50%; top: 50%; width: 60px; height: 60px; border-radius: 50%; background: #ffffffcc; transform: translate(-50%, -50%); }
+#actionBtns { position: fixed; right: 24px; bottom: 24px; width: 230px; height: 230px; z-index: 4; }
+#actionBtns button { position: absolute; border-radius: 50%; border: 4px solid #fff; color: #fff; box-shadow: 0 4px 8px #0006; padding: 0; }
+#btnJump { right: 0; bottom: 0; width: 110px; height: 110px; background: #2fbf5bcc; font-size: 46px; }
+#btnAttack { right: 120px; bottom: 6px; width: 86px; height: 86px; background: #ff7a3acc; font-size: 40px; }
+#btnAction { right: 10px; bottom: 122px; width: 96px; height: 96px; background: #3aa0ffdd; font-size: 34px; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1; }
+#btnAction span { font-size: 14px; font-weight: bold; margin-top: 2px; }
+#actionBtns button:active { transform: scale(.92); }
+
+/* Start */
+#start { position: fixed; inset: 0; background: linear-gradient(160deg, #6fd0ff, #3a7bff); display: flex; align-items: center; justify-content: center; z-index: 10; }
+#startCard { background: #fff; border-radius: 28px; padding: 30px 40px; text-align: center; box-shadow: 0 10px 40px #0005; }
+#startCard h1 { margin: 0 0 10px; font-size: 46px; color: #2a5bd7; }
+#startCard p { font-size: 22px; color: #345; margin: 8px 0; }
+#nameInput { font-size: 26px; padding: 10px 16px; border-radius: 14px; border: 3px solid #cde; text-align: center; width: 260px; }
+#playBtn { display: block; margin: 20px auto 0; font-size: 30px; font-weight: bold; color: #fff; background: #2fbf5b; border: none; border-radius: 18px; padding: 14px 40px; box-shadow: 0 5px 0 #1c8a3d; }
+#playBtn:active { transform: translateY(3px); box-shadow: 0 2px 0 #1c8a3d; }
+
+@media (max-height: 520px) {
+  .sideBtn { width: 52px; height: 52px; font-size: 26px; }
+  #sideMenu { gap: 6px; }
+  #minimap { width: 120px; height: 120px; }
+  #topLeft { left: 76px; }
+  #panel { left: 72px; }
+}

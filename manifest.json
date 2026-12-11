@@ -1,0 +1,15 @@
+{
+  "name": "Vila Gabi",
+  "short_name": "Vila Gabi",
+  "description": "Cidade de faz de conta offline, sem chat e sem estranhos.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#3a7bff",
+  "theme_color": "#3aa0ff",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
