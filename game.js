@@ -1381,6 +1381,9 @@ const JOBS = {
   construtor: { label: 'Construtor(a)', icon: '👷', shirt: '#ff9a3a', pants: '#3a5a8a', hat: 'capacete' },
   piloto: { label: 'Piloto', icon: '🧑‍✈️', shirt: '#ffffff', pants: '#1d2b3a', hat: 'piloto' },
   professor: { label: 'Professor(a)', icon: '🧑‍🏫', shirt: '#8a5ad8', pants: '#3a3a5a', hat: null },
+  motorista: { label: 'Motorista de ônibus', icon: '🚌', shirt: '#2a7a5a', pants: '#2b3a55', hat: 'motorista' },
+  salvavidas: { label: 'Salva-vidas', icon: '🛟', shirt: '#ff3a3a', pants: '#ffd34a', hat: 'salvavidas' },
+  carteiro: { label: 'Carteiro(a)', icon: '📮', shirt: '#ffd34a', pants: '#1f3f8f', hat: 'carteiro' },
 };
 function dressRig(rig, look) {
   for (const a of rig.accessories) a.parent && a.parent.remove(a);
@@ -1465,6 +1468,9 @@ function dressRig(rig, look) {
   if (job.hat === 'bombeiro') { add(0.86, 0.32, 0.86, '#ffd34a', 0, 0.46, 0); add(0.9, 0.06, 1.0, '#ffd34a', 0, 0.32, 0.05); }
   if (job.hat === 'chef') { add(0.7, 0.6, 0.7, '#fff', 0, 0.64, 0); }
   if (job.hat === 'capacete') { add(0.84, 0.3, 0.84, '#ffd34a', 0, 0.45, 0); add(0.84, 0.05, 0.3, '#ffd34a', 0, 0.33, 0.5); }
+  if (job.hat === 'motorista') { add(0.8, 0.22, 0.8, '#2a7a5a', 0, 0.45, 0); add(0.8, 0.06, 0.35, '#1d2b3a', 0, 0.34, 0.5); }
+  if (job.hat === 'salvavidas') { add(0.8, 0.2, 0.8, '#ff3a3a', 0, 0.44, 0); add(0.8, 0.05, 0.4, '#ff3a3a', 0, 0.34, 0.52); }
+  if (job.hat === 'carteiro') { add(0.8, 0.22, 0.8, '#1f3f8f', 0, 0.45, 0); add(0.8, 0.06, 0.35, '#1f3f8f', 0, 0.34, 0.5); add(0.2, 0.14, 0.05, '#ffd34a', 0, 0.48, 0.41); }
   if (job.hat === 'piloto') { add(0.8, 0.22, 0.8, '#1d2b3a', 0, 0.45, 0); add(0.3, 0.12, 0.05, '#ffd34a', 0, 0.48, 0.41); }
   if (job.hat === 'medico') { const st = box(0.9, 0.08, 0.08, '#555', 0, -0.35, 0.3, rig.torso); rig.accessories.push(st); }
   if (look.skin !== undefined) {
@@ -3586,6 +3592,44 @@ function makeWorksite() {
   }
   scene.add(g); return g;
 }
+// pontos de ônibus pela cidade (para o trabalho de motorista)
+const BUS_STOPS = (() => {
+  const out = [], g = new THREE.Group(); g.userData.noBatch = true; scene.add(g);
+  for (const s of roadSegs) {
+    const len = s.h ? Math.abs(s.x2 - s.x1) : Math.abs(s.z2 - s.z1);
+    if (len < 50 || out.length >= 7) continue;
+    for (const t of [0.3, 0.7]) {
+      const side = (out.length % 2) ? -1 : 1, [x, z] = segPoint(s, t, side);
+      if (Math.abs(x) > WORLD - 12 || Math.abs(z) > WORLD - 12 || buildingAt(x, z) || inPlaza(x, z) || inLake(x, z, 4)) continue;
+      if (out.some(o => Math.hypot(o.x - x, o.z - z) < 45)) continue;
+      const q = new THREE.Vector3(x, 0, z); resolveCircle(q, 0.8); if (Math.hypot(q.x - x, q.z - z) > 0.05) continue;
+      const ox = s.h ? 0 : side, oz = s.h ? side : 0, ax = s.h ? 1 : 0, az = s.h ? 0 : 1;
+      const bx = x + ox * 0.9, bz = z + oz * 0.9;
+      const wpx = s.h ? 3.2 : 0.12, wpz = s.h ? 0.12 : 3.2;
+      box(wpx, 1.8, wpz, '#9fd4ff', bx, 1.3, bz, g, false);
+      box(s.h ? 3.6 : 1.6, 0.14, s.h ? 1.6 : 3.6, '#2a7a5a', x + ox * 0.4, 2.3, z + oz * 0.4, g);
+      for (const k of [-1.6, 1.6]) box(0.12, 2.3, 0.12, '#555b63', bx + ax * k, 1.15, bz + az * k, g, false);
+      box(s.h ? 2.6 : 0.5, 0.12, s.h ? 0.5 : 2.6, '#8a5a2b', x + ox * 0.55, 0.55, z + oz * 0.55, g, false);
+      box(0.1, 2.8, 0.1, '#555b63', x - ox * 0.3 + ax * 2.3, 1.4, z - oz * 0.3 + az * 2.3, g, false);
+      const sg = textSprite('🚏', '#fff', 1.1); sg.position.set(x - ox * 0.3 + ax * 2.3, 3.3, z - oz * 0.3 + az * 2.3); scene.add(sg);
+      out.push({ x, z, n: out.length + 1 });
+    }
+  }
+  mergeChildren(g);
+  return out;
+})();
+function spawnPassengers(st, n, line) {
+  const list = [];
+  for (let i = 0; i < n; i++) {
+    const rig = makeRig(randomLook()); rig.group.scale.setScalar(0.85); scene.add(rig.group);
+    const o = { rig, bubble: null, bubbleT: 0 };
+    rig.group.position.set(st.x + (i - (n - 1) / 2) * 1.1, 0, st.z); rig.group.rotation.y = Math.random() * 6;
+    if (line && i === 0) sayOver(o, line, 4);
+    list.push(o);
+  }
+  return list;
+}
+function removePassengers(list) { for (const o of list || []) { poof(o.rig.group.position, '#ffffff', 5); scene.remove(o.rig.group); } }
 function newTask() {
   const job = save.job;
   if (save.jobTasks === false) return null;
@@ -3611,6 +3655,31 @@ function newTask() {
     const p = sidewalkSpot(30, 110), site = makeWorksite(); site.position.copy(p);
     return { kind: 'obra', hp: 3, site, icon: '🚧', reward: 3, text: 'Tem um buraco na calçada! Vá consertar 🔨', target: () => site.position };
   }
+  if (job === 'motorista') {
+    const bus = () => vehicles.find(v => v.type === 'onibus' && v.owned) || vehicles.find(v => v.type === 'onibus');
+    const inBus = () => player.vehicle && player.vehicle.type === 'onibus';
+    const far = BUS_STOPS.filter(s => Math.hypot(s.x - player.pos.x, s.z - player.pos.z) > 30);
+    const a = randOf(far.length ? far : BUS_STOPS), b = randOf(BUS_STOPS.filter(s => s !== a && Math.hypot(s.x - a.x, s.z - a.z) > 60)) || BUS_STOPS.find(s => s !== a);
+    const t = { kind: 'onibus', stage: 0, a, b, icon: '🚌', reward: 5, text: 'Entre no ônibus 🚌 e vá até o ponto 🚏', pax: spawnPassengers(a, 3, 'Ônibus, vem! 🚌') };
+    t.target = () => !inBus() ? bus().pos : (t.stage === 0 ? a : b);
+    t.inBus = inBus;
+    return t;
+  }
+  if (job === 'salvavidas') {
+    let p = null;
+    for (let i = 0; i < 30 && !p; i++) { const an = rand(0, 6.28), r = Math.sqrt(Math.random()) * 0.75, x = LAKE.x + Math.cos(an) * LAKE.rx * r, z = LAKE.z + Math.sin(an) * LAKE.rz * r; if (Math.hypot(x - DOCK.x, z - DOCK.z2) > 8) p = new THREE.Vector3(x, 0, z); }
+    const rig = makeRig(randomLook()); rig.group.scale.setScalar(0.85); scene.add(rig.group);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.75, 0.22, 8, 18), mat('#ff5a1a')); ring.rotation.x = Math.PI / 2; ring.position.y = 0.95; rig.group.add(ring);
+    const who = { rig, bubble: null, bubbleT: 0, pos: p }; sayOver(who, 'Socorro! Me ajuda! 🛟', 4);
+    return { kind: 'resgate', who, icon: '🛟', reward: 4, text: 'Alguém precisa de ajuda no lago! Nade ou vá de barco 🛟', target: () => p };
+  }
+  if (job === 'carteiro') {
+    const hs = houses.filter(h => h.idx !== save.home).sort(() => Math.random() - 0.5).slice(0, 3);
+    holdFood('✉️', ''); heldFood.t = 9999;
+    const t = { kind: 'cartas', n: 0, hs, icon: '✉️', reward: 4, text: `Entregue a carta na Casa ${hs[0].idx + 1} ✉️ (1 de 3)` };
+    t.target = () => t.hs[t.n].b.door;
+    return t;
+  }
   if (job === 'professor') return { kind: 'aula', icon: '📚', reward: 2, text: 'Hora de dar aula na Escola 🏫', target: () => places.escola };
   if (job === 'piloto') {
     const pts = [[60, 16, -150], [135, 22, -95], [110, 24, 0], [20, 22, 40]];
@@ -3630,6 +3699,9 @@ function clearTask() {
   if (task.rings) task.rings.forEach(r => scene.remove(r));
   if (task.cat) { scene.remove(task.cat.rig.group); pets.splice(pets.indexOf(task.cat), 1); }
   if (task.kid) task.kid.hurt = false;
+  if (task.pax) removePassengers(task.pax);
+  if (task.who) scene.remove(task.who.rig.group);
+  if (task.kind === 'cartas' && heldFood) { player.rig.armR.remove(heldFood.s); heldFood = null; }
   task = null; beacon.visible = false; pointer.visible = false; jobHud.style.display = 'none';
 }
 function finishTask(msg) {
@@ -3673,11 +3745,24 @@ function jobAction() {
     task.hp--; player.rig.attack = 0.3; poof(tg, '#c8b89a', 8); sfx('click');
     if (task.hp <= 0) finishTask('🔨 Calçada consertada!');
   } };
+  if (task.kind === 'resgate' && d < 2.8) return { icon: '🛟', label: 'Salvar', run: rescueSwimmer };
+  if (task.kind === 'cartas' && d < 3.5) return { icon: '✉️', label: 'Entregar carta', run: () => {
+    task.n++; sfx('buy'); poof(tg, '#ffffff', 8);
+    if (task.n >= 3) { finishTask('📮 Todas as cartas entregues!'); return; }
+    task.text = `Entregue a carta na Casa ${task.hs[task.n].idx + 1} ✉️ (${task.n + 1} de 3)`; toast('✉️ Carta entregue!');
+  } };
   if (task.kind === 'aula' && d < 4) return { icon: '📚', label: 'Dar aula', run: () => {
     for (const k of kids) if (k.pos.distanceTo(player.pos) < 30) kidSay(k, 'Aprendi! 📚');
     finishTask(randOf(FACTS));
   } };
   return null;
+}
+function rescueSwimmer() {
+  const w = task.who; task.who = null;
+  w.rig.group.remove(w.rig.group.children.find(c => c.geometry && c.geometry.type === 'TorusGeometry'));
+  w.rig.group.position.set(DOCK.x + 6, 0, 134.5); w.rig.group.rotation.y = Math.PI; poof(w.rig.group.position, '#cfeeff', 12);
+  sayOver(w, 'Obrigado, salva-vidas! 💖', 4); setTimeout(() => scene.remove(w.rig.group), 5000);
+  finishTask('🛟 Você salvou alguém no lago!');
 }
 const _pq = new THREE.Vector3();
 function updateTask(dt, t) {
@@ -3689,6 +3774,24 @@ function updateTask(dt, t) {
       if (task) { setBeaconIcon(task.icon); toast(`${JOBS[save.job].icon} Novo trabalho: ${task.text}`); sfx('click'); }
     }
     return;
+  }
+  if (task.kind === 'onibus') {
+    for (const o of task.pax) tickBubble(o, dt);
+    if (task.inBus()) {
+      const v = player.vehicle, st = task.stage === 0 ? task.a : task.b;
+      task.text = task.stage === 0 ? `Vá até o ponto 🚏 ${task.a.n} buscar os passageiros` : `Leve os passageiros até o ponto 🚏 ${task.b.n}`;
+      if (Math.hypot(v.pos.x - st.x, v.pos.z - st.z) < 8 && Math.abs(v.speed) < 7) {
+        if (task.stage === 0) { removePassengers(task.pax); task.pax = []; task.stage = 1; sfx('door'); toast('👧👦 Passageiros embarcaram! Agora leve até o outro ponto 🚏'); }
+        else { const left = spawnPassengers(task.b, 3, 'Obrigado, motorista! 🚌'); setTimeout(() => removePassengers(left), 4500); finishTask('🚌 Passageiros entregues!'); return; }
+      }
+    } else task.text = task.stage === 0 ? 'Entre no ônibus 🚌 e vá até o ponto 🚏' : 'Volte para o ônibus 🚌, os passageiros estão esperando!';
+  }
+  if (task.kind === 'resgate' && task.who) {
+    const w = task.who; tickBubble(w, dt);
+    w.rig.group.position.set(w.pos.x, -0.85 + Math.sin(t * 3) * 0.06, w.pos.z);
+    w.rig.armL.rotation.x = -2.6 + Math.sin(t * 8) * 0.4; w.rig.armR.rotation.x = -2.6 - Math.sin(t * 8) * 0.4;
+    if (w.bubbleT <= 0 && Math.random() < dt * 0.3) sayOver(w, randOf(['Socorro! 🛟', 'Me ajuda! 😟', 'Aqui! Aqui!']), 4);
+    if (player.vehicle && player.vehicle.boat && Math.hypot(player.vehicle.pos.x - w.pos.x, player.vehicle.pos.z - w.pos.z) < 4.5) { rescueSwimmer(); return; }
   }
   // pilotos: passar pelos anéis
   if (task.kind === 'voo' && player.vehicle && player.vehicle.def.fly) {
@@ -4756,4 +4859,4 @@ drawMinimapStatic();
 updateHUD();
 refreshMyPet();
 loop();
-window.vg = { train, boardTrain, leaveTrain, startFireworks, fireworks, trackAt, STATIONS, startEmote, get emote() { return player.emote; }, kids2: kids, get swimming() { return swimming; }, get fishing() { return fishing; }, startFishing, DOCK, LAKE, renderer, colliders, roadSegs, rides, player, houses, vehicles, teleport, enterVehicle, coins, save, workers, kids, weather, get task() { return task; }, buildingAtTest: buildingAt, roofTops, gifts, peds, workersList: workers, newTask: () => { clearTask(); task = newTask(); if (task) setBeaconIcon(task.icon); return !!task; }, get tag() { return tagGame; }, get action() { return currentAction; }, setCam(y, p, d) { camYaw = y; camPitch = p; camDist = d; camFreeLook = -999; } };
+window.vg = { BUS_STOPS, get taskObj() { return task; }, train, boardTrain, leaveTrain, startFireworks, fireworks, trackAt, STATIONS, startEmote, get emote() { return player.emote; }, kids2: kids, get swimming() { return swimming; }, get fishing() { return fishing; }, startFishing, DOCK, LAKE, renderer, colliders, roadSegs, rides, player, houses, vehicles, teleport, enterVehicle, coins, save, workers, kids, weather, get task() { return task; }, buildingAtTest: buildingAt, roofTops, gifts, peds, workersList: workers, newTask: () => { clearTask(); task = newTask(); if (task) setBeaconIcon(task.icon); return !!task; }, get tag() { return tagGame; }, get action() { return currentAction; }, setCam(y, p, d) { camYaw = y; camPitch = p; camDist = d; camFreeLook = -999; } };

@@ -115,3 +115,9 @@ sem perder o desempenho no tablet.
 - [x] O trem empurra quem fica no trilho e derruba zumbis
 - [x] Fogos de artifício na praça no começo de cada noite (e o ano-novo todo), com botão "🎆 Fogos" nas Configurações
 - [x] Novas missões: andar de trem e ver os fogos
+
+## Sprint 12: Novas profissões 💼
+- [x] Motorista de ônibus: pegue o ônibus, busque os passageiros num ponto 🚏 e leve até outro (7 pontos de ônibus pela cidade)
+- [x] Salva-vidas: alguém pede socorro no lago, nade ou vá de barco para salvar
+- [x] Carteiro(a): entregue 3 cartas nas casas da cidade
+- [x] Bonés e uniformes novos para as três profissões
