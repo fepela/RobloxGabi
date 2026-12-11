@@ -155,3 +155,9 @@ sem perder o desempenho no tablet.
 - [x] Anel amarelo mostra o próximo ponto da pista; placar com volta, posição e tempo
 - [x] Prêmios pela colocação (1º lugar ganha 10 🪙), confete e figurinhas Piloto 🏎️ e Campeão 🏆
 - [x] Agora dá pra ver o personagem pilotando o kart
+
+## Sprint 18: Natal com neve ⛄❄️
+- [x] Em dezembro a cidade fica com o chão branquinho de neve, e quando neva cobre ainda mais
+- [x] Boneco de neve: no gramado aperte "⛄ Boneco de neve" três vezes (bola grande, corpo com botões e braços, cabeça com nariz de cenoura, cachecol e cartola). Ficam salvos!
+- [x] Guerra de bolas de neve: o botão 👊 joga bola de neve; os amigos riem e jogam de volta
+- [x] Novas missões de Natal e figurinhas Boneco de neve ⛄ e Guerra de neve ❄️

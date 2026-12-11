@@ -146,11 +146,20 @@ function onDock(x, z) { return Math.abs(x - DOCK.x) < 1.6 && z > DOCK.z1 && z < 
 function addCollider(minX, maxX, minZ, maxZ) { colliders.push({ minX, maxX, minZ, maxZ }); }
 
 // Ground
+let drawGround = () => {};
 {
-  const grassTex = canvasTex(64, 64, (g, w, h) => {
+  const specks = Array.from({ length: 90 }, () => [Math.random() * 64, Math.random() * 64, Math.random() < .5]);
+  const snowSpecks = Array.from({ length: 160 }, () => [Math.random() * 64, Math.random() * 64, Math.random()]);
+  const drawGrass = (g, w, h, cover = 0) => {
     g.fillStyle = '#5cbf4a'; g.fillRect(0, 0, w, h);
-    for (let i = 0; i < 90; i++) { g.fillStyle = Math.random() < .5 ? '#55b444' : '#66c955'; g.fillRect(Math.random() * w, Math.random() * h, 3, 3); }
-  });
+    for (const [x, y, a] of specks) { g.fillStyle = a ? '#55b444' : '#66c955'; g.fillRect(x, y, 3, 3); }
+    if (cover > 0) {
+      g.fillStyle = `rgba(238,244,252,${Math.min(0.93, cover * 1.05)})`; g.fillRect(0, 0, w, h);
+      for (const [x, y, r] of snowSpecks) { g.fillStyle = r < 0.5 ? `rgba(255,255,255,${cover})` : `rgba(200,214,232,${cover * 0.8})`; g.fillRect(x, y, 2, 2); }
+    }
+  };
+  const grassTex = canvasTex(64, 64, drawGrass);
+  drawGround = cover => { drawGrass(grassTex.image.getContext('2d'), 64, 64, cover); grassTex.needsUpdate = true; };
   grassTex.wrapS = grassTex.wrapT = THREE.RepeatWrapping;
   grassTex.repeat.set(90, 90);
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(WORLD * 2 + 200, WORLD * 2 + 200), new THREE.MeshLambertMaterial({ map: grassTex }));
@@ -2595,8 +2604,8 @@ const plots = [];
         if (v.x > x1 - 1 && v.x < x2 + 1 && v.z > z1 - 1 && v.z < z2 + 1 && v.y < 8) { o.setMatrixAt(i, zero); ch = true; } }
       if (ch) { o.instanceMatrix.needsUpdate = true; o.computeBoundingSphere(); } } }
   // grama mais clara e caminho de terra
-  const lawn = new THREE.Mesh(new THREE.PlaneGeometry(x2 - x1, z2 - z1), mat('#8fd06a'));
-  lawn.rotation.x = -Math.PI / 2; lawn.position.set(GARDEN.x, 0.02, GARDEN.z); lawn.receiveShadow = true; scene.add(lawn);
+  const lawn = new THREE.Mesh(new THREE.PlaneGeometry(x2 - x1, z2 - z1), new THREE.MeshLambertMaterial({ color: '#8fd06a' }));
+  lawn.rotation.x = -Math.PI / 2; lawn.position.set(GARDEN.x, 0.02, GARDEN.z); lawn.receiveShadow = true; scene.add(lawn); GARDEN.lawn = lawn;
   box(2.2, 0.04, z2 - z1 - 1, '#d9b98a', GARDEN.x, 0.05, GARDEN.z, scene, false);
   box(x2 - GARDEN.x, 0.04, 2, '#d9b98a', (GARDEN.x + x2) / 2, 0.05, GARDEN.z, scene, false);
   box(GARDEN.x - x1, 0.04, 2, '#d9b98a', (GARDEN.x + x1) / 2, 0.05, z1 + 1.2, scene, false);
@@ -3004,6 +3013,8 @@ const MISSIONS = [
   { id: 'pega', icon: '🏃', text: 'Pegue 3 amigos no pega-pega', ev: 'tag', goal: 3, reward: 4 },
   { id: 'jato', icon: '🚀', text: 'Voe com a mochila a jato', ev: 'jet', goal: 1, reward: 3 },
   { id: 'presentes', icon: '🎁', text: 'Ache 3 presentes de Natal', ev: 'gift', goal: 3, reward: 4, xmas: true },
+  { id: 'boneco', icon: '⛄', text: 'Faça um boneco de neve', ev: 'snowman', goal: 1, reward: 3, xmas: true },
+  { id: 'bolaneve', icon: '❄️', text: 'Acerte 5 bolas de neve nos amigos (botão 👊)', ev: 'snowball', goal: 5, reward: 3, xmas: true },
   { id: 'escorregar', icon: '🛝', text: 'Desça no escorregador do parque', ev: 'slide', goal: 1, reward: 2 },
   { id: 'balanco', icon: '🪁', text: 'Brinque no balanço do parque', ev: 'ride:Balanço', goal: 1, reward: 2 },
   { id: 'nadar', icon: '🏊', text: 'Nade no lago', ev: 'swim', goal: 1, reward: 2 },
@@ -3066,6 +3077,7 @@ const STICKERS = [
   ['missao', '🎯', 'Missionário', 'mission', 10], ['natal', '🎅', 'Ajudante do Noel', 'gift', 10],
   ['horta1', '🌱', 'Jardineiro', 'harvest', 1], ['horta10', '🧑‍🌾', 'Fazendeiro', 'harvest', 10],
   ['corrida', '🏎️', 'Piloto', 'race', 1], ['campeao', '🏆', 'Campeão', 'raceWin', 3],
+  ['boneco', '⛄', 'Boneco de neve', 'snowman', 1], ['bolaneve', '❄️', 'Guerra de neve', 'snowball', 20],
 ];
 function levelNeed(l) { return 15 + l * 10; }
 function addXp(n) {
@@ -3292,6 +3304,110 @@ function updateXmas(dt, t) {
     }
   }
 }
+// ---------------------------------------------------------------------------
+// Natal com neve: chão branquinho, bonecos de neve e guerra de bolas de neve
+// ---------------------------------------------------------------------------
+let snowCover = xmasOn() ? 0.65 : 0, snowDrawn = -1;
+function updateSnowCover(dt) {
+  const want = !xmasOn() ? 0 : weather.state === 'chuva' ? 1 : 0.65;
+  snowCover += clamp(want - snowCover, -dt / 8, dt / 40);
+  if (Math.abs(snowCover - snowDrawn) > 0.04 || (snowCover === 0 && snowDrawn > 0)) { snowDrawn = snowCover; drawGround(snowCover); if (GARDEN.lawn) GARDEN.lawn.material.color.set('#8fd06a').lerp(new THREE.Color('#e6eef8'), Math.min(0.9, snowCover)); }
+}
+// bolas de neve
+const snowballGeo = new THREE.SphereGeometry(0.22, 8, 6), snowballMat = new THREE.MeshLambertMaterial({ color: '#ffffff' });
+const snowballs = [];
+let snowCd = 0;
+function throwSnowball(from, dir, owner, target) {
+  const m = new THREE.Mesh(snowballGeo, snowballMat); m.position.set(from.x, 1.9, from.z); scene.add(m);
+  let vx = dir ? dir.x * 17 : 0, vz = dir ? dir.z * 17 : 0, vy = 4.5;
+  if (target) { const dx = target.x - from.x, dz = target.z - from.z, d = Math.hypot(dx, dz) || 1, tt = d / 15; vx = dx / tt; vz = dz / tt; vy = 9.8 * tt / 2 - 0.2 / tt; }
+  snowballs.push({ m, v: new THREE.Vector3(vx, vy, vz), owner, life: 3 });
+  if (snowballs.length > 14) { scene.remove(snowballs[0].m); snowballs.shift(); }
+}
+function snowballAttack() {
+  if (!xmasOn() || player.vehicle || snowCd > 0 || (isNight() && save.zombies)) return false;
+  snowCd = 0.35;
+  throwSnowball(player.pos, { x: Math.sin(player.heading), z: Math.cos(player.heading) }, 'player');
+  return true;
+}
+function updateSnowballs(dt) {
+  snowCd -= dt;
+  for (let i = snowballs.length - 1; i >= 0; i--) {
+    const b = snowballs[i]; b.v.y -= 9.8 * dt; b.m.position.addScaledVector(b.v, dt); b.life -= dt;
+    let hit = b.m.position.y < 0.15 || b.life <= 0;
+    if (!hit && b.owner === 'player') for (const k of kids) {
+      if (k.hurt || Math.hypot(k.pos.x - b.m.position.x, k.pos.z - b.m.position.z) > 1.0 || b.m.position.y > 3.2) continue;
+      hit = true; kidSay(k, randOf(['Ei! 😂', 'Pegou em mim! ❄️', 'Agora é minha vez! ⛄', 'Hahaha! 🤭']));
+      k.emote = { id: 'rir', t: 1.2, ph: 0 }; k.throwBack = rand(0.8, 1.6); mission('snowball'); break;
+    }
+    if (!hit && b.owner !== 'player' && Math.hypot(player.pos.x - b.m.position.x, player.pos.z - b.m.position.z) < 0.9 && b.m.position.y < 3.2) {
+      hit = true; if (Math.random() < 0.4) toast(randOf(['❄️ Splash! Acertaram você!', '⛄ Hahaha, revide!', '❄️ Bola de neve na cabeça!'])); sfx('pop');
+    }
+    if (hit) { poof(b.m.position, '#ffffff', 6); scene.remove(b.m); snowballs.splice(i, 1); }
+  }
+  for (const k of kids) if (k.throwBack > 0) {
+    k.throwBack -= dt;
+    if (k.throwBack <= 0) { k.throwBack = 0; if (xmasOn() && k.pos.distanceTo(player.pos) < 22 && !player.vehicle) throwSnowball(k.pos, null, 'kid', player.pos); }
+  }
+}
+// bonecos de neve
+const snowmen = [];
+function canBuildSnowman() {
+  if (!xmasOn() || player.vehicle || snowCover < 0.3 || player.pos.y > 0.5) return false;
+  const x = player.pos.x, z = player.pos.z;
+  if (inPlaza(x, z) || buildingAt(x, z) || inLake(x, z, 2) || roadSegs.some(sg => distToSeg(x, z, sg) < sg.w / 2 + 1.5)) return false;
+  return true;
+}
+function makeSnowman(x, z, stage) {
+  const g = new THREE.Group(); g.position.set(x, 0, z); g.userData.noBatch = true; scene.add(g);
+  const s = { x, z, stage: 0, g, col: { x, z, r: 0.9 } };
+  circleColliders.push(s.col); snowmen.push(s);
+  growSnowman(s, stage);
+  return s;
+}
+function growSnowman(s, stage) {
+  const white = snowballMat, g = s.g;
+  while (s.stage < stage) {
+    s.stage++;
+    if (s.stage === 1) { const b = new THREE.Mesh(new THREE.SphereGeometry(0.9, 12, 10), white); b.position.y = 0.75; b.castShadow = true; g.add(b); }
+    if (s.stage === 2) { const b = new THREE.Mesh(new THREE.SphereGeometry(0.65, 12, 10), white); b.position.y = 1.9; b.castShadow = true; g.add(b);
+      for (let i = 0; i < 3; i++) box(0.12, 0.12, 0.12, '#222', 0, 1.65 + i * 0.25, 0.6 - Math.abs(i - 1) * 0.04, g, false);
+      for (const sx of [-1, 1]) { const arm = box(0.07, 0.07, 1.0, '#6a4020', sx * 0.85, 2.0, 0, g, false); arm.rotation.y = Math.PI / 2; arm.rotation.z = sx * 0.4; } }
+    if (s.stage === 3) { const h = new THREE.Mesh(new THREE.SphereGeometry(0.45, 12, 10), white); h.position.y = 2.85; h.castShadow = true; g.add(h);
+      for (const sx of [-1, 1]) box(0.09, 0.09, 0.06, '#111', sx * 0.15, 2.95, 0.42, g, false);
+      const nose = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.4, 6), mat('#ff8a1f')); nose.rotation.x = Math.PI / 2; nose.position.set(0, 2.85, 0.6); g.add(nose);
+      box(0.9, 0.16, 0.9, '#d62a3a', 0, 2.45, 0, g, false); box(0.2, 0.5, 0.12, '#d62a3a', 0.25, 2.2, 0.42, g, false);
+      box(0.75, 0.08, 0.75, '#222', 0, 3.22, 0, g, false); box(0.48, 0.42, 0.48, '#222', 0, 3.47, 0, g, false); box(0.5, 0.08, 0.5, '#d62a3a', 0, 3.32, 0, g, false); }
+  }
+}
+function saveSnowmen() { save.snowmen = snowmen.map(s => [Math.round(s.x * 10) / 10, Math.round(s.z * 10) / 10, s.stage]); persist(); }
+if (xmasOn() && Array.isArray(save.snowmen)) for (const [x, z, st] of save.snowmen.slice(-8)) makeSnowman(x, z, st);
+function snowmanAction() {
+  if (!xmasOn() || player.vehicle) return null;
+  for (const s of snowmen) if (s.stage < 3 && Math.hypot(player.pos.x - s.x, player.pos.z - s.z) < 2.4) return { icon: '⛄', label: 'Continuar boneco', run: () => buildSnowman(s) };
+  if (!canBuildSnowman() || snowmen.some(s => Math.hypot(player.pos.x - s.x, player.pos.z - s.z) < 5)) return null;
+  if (kids.some(k => k.pos.distanceTo(player.pos) < 3) || pets.some(p => p.rig.group.visible && Math.hypot(player.pos.x - p.pos.x, player.pos.z - p.pos.z) < 1.9)) return null;
+  return { icon: '⛄', label: 'Boneco de neve', run: () => buildSnowman(null) };
+}
+function buildSnowman(s) {
+  if (!s) {
+    if (snowmen.length >= 8) { const o = snowmen.shift(); scene.remove(o.g); circleColliders.splice(circleColliders.indexOf(o.col), 1); }
+    const f = { x: Math.sin(player.heading), z: Math.cos(player.heading) };
+    s = makeSnowman(player.pos.x + f.x * 1.8, player.pos.z + f.z * 1.8, 1);
+    toast('⛄ Rolou a bola grande! Aperte de novo para continuar');
+  } else {
+    growSnowman(s, s.stage + 1);
+    if (s.stage === 3) { save.coins += 2; updateHUD(); toast('⛄ Boneco de neve pronto! Que fofo! +2 🪙'); sfx('yay'); mission('snowman'); poof(new THREE.Vector3(s.x, 0, s.z), '#ffffff', 16); }
+    else toast('⛄ Agora a cabeça! Aperte mais uma vez');
+  }
+  player.rig.attack = 0.35; sfx('pop'); saveSnowmen();
+}
+function updateSnow(dt) {
+  updateSnowCover(dt); updateSnowballs(dt);
+  const on = xmasOn();
+  for (const s of snowmen) s.g.visible = on && Math.hypot(s.x - camera.position.x, s.z - camera.position.z) < 90;
+}
+
 
 // esconde o que está longe da câmera (deixa o tablet leve)
 let cullTimer = 0;
@@ -4492,6 +4608,7 @@ function findAction() {
   { const ja = jobAction(); if (ja) return ja; }
   { const ga = gardenAction(); if (ga) return ga; }
   { const ra = raceAction(); if (ra) return ra; }
+  { const sa = snowmanAction(); if (sa) return sa; }
   if (!quiz && places.escola && Math.hypot(player.pos.x - places.escola.x, player.pos.z - places.escola.z) < 4) return { icon: '🧠', label: 'Desafio', run: startQuiz };
   if (!fishing && onDock(player.pos.x, player.pos.z) && player.pos.z > DOCK.z2 - 2.5) return { icon: '🎣', label: 'Pescar', run: startFishing };
   if (Math.hypot(player.pos.x - (slide.x - 4.2), player.pos.z - slide.z) < 2.2) return { icon: '🛝', label: 'Escorregar', run: startSlide };
@@ -5155,6 +5272,7 @@ function updatePlayer(dt) {
   // attack
   if (input.attack && player.rig.attack <= 0) {
     player.rig.attack = 0.3;
+    snowballAttack();
     const f = tmpV.set(Math.sin(player.heading), 0, Math.cos(player.heading));
     for (const z of [...zombies]) {
       const dx = z.pos.x - player.pos.x, dz = z.pos.z - player.pos.z, d = Math.hypot(dx, dz);
@@ -5440,7 +5558,7 @@ function loop() {
     updateLake(dt, t);
     updateMusic(); tickBubble(player, dt);
     updateTrain(dt); updateFireworks(dt); updateGarden(dt); updateRace(dt);
-    updateXmas(dt, t);
+    updateXmas(dt, t); updateSnow(dt);
     updateWorkers(dt, t);
     cullFar(dt);
     updateDayNight(dt);
@@ -5478,4 +5596,4 @@ drawMinimapStatic();
 updateHUD();
 refreshMyPet();
 loop();
-window.vg = { startRace, get race() { return race; }, rivals, raceKart, RACE_WP, camera, scene, THREE, GARDEN, plots, plant, waterPlot, harvest, plotStage, refreshPlot, addXp, STICKERS, startHide, get hideGame() { return hideGame; }, startQuiz, get quiz() { return quiz; }, petTrick, get myPet() { return myPet; }, BUS_STOPS, get taskObj() { return task; }, train, boardTrain, leaveTrain, startFireworks, fireworks, trackAt, STATIONS, startEmote, get emote() { return player.emote; }, kids2: kids, get swimming() { return swimming; }, get fishing() { return fishing; }, startFishing, DOCK, LAKE, renderer, colliders, roadSegs, rides, player, houses, vehicles, teleport, enterVehicle, coins, save, workers, kids, weather, get task() { return task; }, buildingAtTest: buildingAt, roofTops, gifts, peds, workersList: workers, newTask: () => { clearTask(); task = newTask(); if (task) setBeaconIcon(task.icon); return !!task; }, get tag() { return tagGame; }, get action() { return currentAction; }, setCam(y, p, d) { camYaw = y; camPitch = p; camDist = d; camFreeLook = -999; } };
+window.vg = { canBuildSnowman, snowmanAction, xmasOn, snowmen, snowballs, get snowCover() { return snowCover; }, buildSnowman, startRace, get race() { return race; }, rivals, raceKart, RACE_WP, camera, scene, THREE, GARDEN, plots, plant, waterPlot, harvest, plotStage, refreshPlot, addXp, STICKERS, startHide, get hideGame() { return hideGame; }, startQuiz, get quiz() { return quiz; }, petTrick, get myPet() { return myPet; }, BUS_STOPS, get taskObj() { return task; }, train, boardTrain, leaveTrain, startFireworks, fireworks, trackAt, STATIONS, startEmote, get emote() { return player.emote; }, kids2: kids, get swimming() { return swimming; }, get fishing() { return fishing; }, startFishing, DOCK, LAKE, renderer, colliders, roadSegs, rides, player, houses, vehicles, teleport, enterVehicle, coins, save, workers, kids, weather, get task() { return task; }, buildingAtTest: buildingAt, roofTops, gifts, peds, workersList: workers, newTask: () => { clearTask(); task = newTask(); if (task) setBeaconIcon(task.icon); return !!task; }, get tag() { return tagGame; }, get action() { return currentAction; }, setCam(y, p, d) { camYaw = y; camPitch = p; camDist = d; camFreeLook = -999; } };
