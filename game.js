@@ -2773,19 +2773,65 @@ function ensureMissions() {
   while (save.missions.length < 3) save.missions.push(newMission());
 }
 function mission(ev, amount = 1) {
+  countStat(ev, amount); addXp(ev === 'coin' ? 0.5 : 1);
   let changed = false;
   for (let i = 0; i < save.missions.length; i++) {
     const m = save.missions[i], d = MISSIONS.find(x => x.id === m.id);
     if (!d || d.ev !== ev) continue;
     m.n += amount; changed = true;
     if (m.n >= d.goal) {
-      save.coins += d.reward; save.missionsDone = (save.missionsDone || 0) + 1;
+      save.coins += d.reward; save.missionsDone = (save.missionsDone || 0) + 1; countStat('mission', 1); addXp(5);
       save.missions[i] = newMission([m.id]);
       setTimeout(() => { toast(`🎯 Missão cumprida: ${d.text}! +${d.reward} 🪙`); sfx('yay'); poof(player.pos, '#ffd34a', 18); updateHUD(); }, 300);
     }
   }
   if (changed) { persist(); if (openPanel === 'missions') renderPanel('missions'); }
 }
+// ---------------------------------------------------------------------------
+// Álbum de figurinhas e níveis
+// ---------------------------------------------------------------------------
+const STICKERS = [
+  ['moeda1', '🪙', 'Primeira moeda', 'coin', 1], ['cofrinho', '🐷', 'Cofrinho cheio', 'coin', 50],
+  ['peixe1', '🎣', 'Pescador', 'fish', 1], ['peixe10', '🐋', 'Mestre pescador', 'fish', 10],
+  ['trem', '🚂', 'Piuí!', 'train', 1], ['barco', '⛵', 'Marinheiro', 'boat', 1], ['nadar', '🏊', 'Nadador', 'swim', 1],
+  ['voar', '✈️', 'Aviador', 'fly', 1], ['jato', '🚀', 'Foguete humano', 'jet', 1], ['carros', '🚗', 'Motorista', 'enter', 10],
+  ['zumbi', '🧟', 'Caça-zumbis', 'zombie', 10], ['pega', '🏃', 'Rápido demais', 'tag', 10], ['esconde', '🔎', 'Detetive', 'hide', 5],
+  ['quiz', '🧠', 'Sabichão', 'quiz', 3], ['truque', '🐕', 'Adestrador', 'trick', 10], ['carinho', '💛', 'Melhor amigo', 'cuddle', 20],
+  ['job5', '💼', 'Trabalhador', 'job', 5], ['job20', '🏆', 'Profissional', 'job', 20], ['danca', '💃', 'Dançarino', 'dance', 3],
+  ['foto', '📸', 'Fotógrafo', 'photo', 5], ['filme', '🍿', 'Cinéfilo', 'movie', 3], ['roda', '🎡', 'Lá do alto', 'ride:Roda-gigante', 1],
+  ['escorrega', '🛝', 'Escorregador', 'slide', 5], ['dormir', '😴', 'Dorminhoco', 'sleep', 3], ['fogos', '🎆', 'Noite de festa', 'fireworks', 1],
+  ['sorvete', '🍦', 'Sorveteiro', 'eat:🍦', 5], ['tchau', '👋', 'Simpático', 'wave', 10], ['pulos', '🦘', 'Canguru', 'jump', 100],
+  ['missao', '🎯', 'Missionário', 'mission', 10], ['natal', '🎅', 'Ajudante do Noel', 'gift', 10],
+];
+function levelNeed(l) { return 15 + l * 10; }
+function addXp(n) {
+  save.level = save.level || 1; save.xp = (save.xp || 0) + n;
+  let up = false;
+  while (save.xp >= levelNeed(save.level)) { save.xp -= levelNeed(save.level); save.level++; up = true; }
+  if (up) {
+    const bonus = 2 + save.level;
+    save.coins += bonus;
+    setTimeout(() => { toast(`⭐ Você subiu para o nível ${save.level}! +${bonus} 🪙`); sfx('yay'); poof(player.pos, '#ffd34a', 24); poof(player.pos, '#ff8af0', 14); updateHUD(); }, 900);
+  }
+  updateLevelHud();
+}
+function countStat(ev, amount) {
+  save.stats = save.stats || {}; save.stickers = save.stickers || {};
+  save.stats[ev] = (save.stats[ev] || 0) + amount;
+  for (const [id, icon, name, sev, goal] of STICKERS) {
+    if (sev !== ev || save.stickers[id] || save.stats[ev] < goal) continue;
+    save.stickers[id] = Date.now();
+    setTimeout(() => { toast(`🏅 Figurinha nova no álbum: ${icon} ${name}!`); sfx('buy'); }, 1600);
+    addXp(5);
+  }
+}
+const levelEl = document.createElement('div'); levelEl.id = 'level';
+document.getElementById('topLeft').appendChild(levelEl);
+function updateLevelHud() {
+  const l = save.level || 1, pct = Math.min(100, Math.round((save.xp || 0) / levelNeed(l) * 100));
+  levelEl.innerHTML = `⭐ Nível ${l}<div class="lvBar"><div style="width:${pct}%"></div></div>`;
+}
+updateLevelHud();
 function randomLook(extra = {}) {
   return Object.assign({
     skin: randOf(SKIN_LIST), shirt: randOf(SHIRT_LIST), pants: randOf(PANTS_POOL), hair: randOf(HAIR_POOL), hairColor: randOf(HAIRC_POOL),
@@ -3730,7 +3776,7 @@ function clearTask() {
 function finishTask(msg) {
   const r = task.reward;
   clearTask();
-  save.coins += r; save.jobsDone = (save.jobsDone || 0) + 1; persist(); updateHUD();
+  save.coins += r; save.jobsDone = (save.jobsDone || 0) + 1; addXp(4); persist(); updateHUD();
   toast(`${msg} +${r} 🪙`); sfx('yay'); poof(player.pos, '#ffd34a', 16); mission('job');
   taskCd = 5;
 }
@@ -4432,6 +4478,16 @@ function renderPanel(name) {
       panelBody.appendChild(el(`<div class="row" style="flex-direction:column;align-items:stretch;gap:6px"><div style="display:flex;justify-content:space-between;gap:8px"><span>${d.icon} ${d.text}</span><b>+${d.reward} 🪙</b></div><div style="height:12px;border-radius:6px;background:#dde3ea;overflow:hidden"><div style="height:100%;width:${pct}%;background:linear-gradient(90deg,#2fbf5b,#8ae05a)"></div></div><small style="opacity:.7">${m.n} de ${d.goal}</small></div>`));
     }
     panelBody.appendChild(el(`<div class="row"><span>⭐ Missões cumpridas</span><b>${save.missionsDone || 0}</b></div>`));
+    {
+      const got = save.stickers || {}, st = save.stats || {}, n = STICKERS.filter(s => got[s[0]]).length;
+      panelBody.appendChild(section(`🏅 Álbum de figurinhas (${n} de ${STICKERS.length})`));
+      const g = el('<div class="album"></div>');
+      for (const [id, icon, name, ev, goal] of STICKERS) {
+        const has = !!got[id], prog = Math.min(goal, Math.floor(st[ev] || 0));
+        g.appendChild(el(`<div class="stk ${has ? 'got' : ''}"><div class="si">${has ? icon : '❔'}</div><div class="sn">${name}</div>${has ? '' : `<div class="sp">${prog}/${goal}</div>`}</div>`));
+      }
+      panelBody.appendChild(g);
+    }
     { const dex = save.fishDex || {}; panelBody.appendChild(el(`<div class="row" style="flex-direction:column;align-items:stretch;gap:4px"><span>🎣 Coleção de pesca (${Object.keys(dex).length} de ${FISH.length})</span><span style="font-size:26px;letter-spacing:4px">${FISH.map(f => dex[f.icon] ? f.icon : '❔').join(' ')}</span></div>`)); }
   }
   if (name === 'houses') {
@@ -5019,4 +5075,4 @@ drawMinimapStatic();
 updateHUD();
 refreshMyPet();
 loop();
-window.vg = { startHide, get hideGame() { return hideGame; }, startQuiz, get quiz() { return quiz; }, petTrick, get myPet() { return myPet; }, BUS_STOPS, get taskObj() { return task; }, train, boardTrain, leaveTrain, startFireworks, fireworks, trackAt, STATIONS, startEmote, get emote() { return player.emote; }, kids2: kids, get swimming() { return swimming; }, get fishing() { return fishing; }, startFishing, DOCK, LAKE, renderer, colliders, roadSegs, rides, player, houses, vehicles, teleport, enterVehicle, coins, save, workers, kids, weather, get task() { return task; }, buildingAtTest: buildingAt, roofTops, gifts, peds, workersList: workers, newTask: () => { clearTask(); task = newTask(); if (task) setBeaconIcon(task.icon); return !!task; }, get tag() { return tagGame; }, get action() { return currentAction; }, setCam(y, p, d) { camYaw = y; camPitch = p; camDist = d; camFreeLook = -999; } };
+window.vg = { addXp, STICKERS, startHide, get hideGame() { return hideGame; }, startQuiz, get quiz() { return quiz; }, petTrick, get myPet() { return myPet; }, BUS_STOPS, get taskObj() { return task; }, train, boardTrain, leaveTrain, startFireworks, fireworks, trackAt, STATIONS, startEmote, get emote() { return player.emote; }, kids2: kids, get swimming() { return swimming; }, get fishing() { return fishing; }, startFishing, DOCK, LAKE, renderer, colliders, roadSegs, rides, player, houses, vehicles, teleport, enterVehicle, coins, save, workers, kids, weather, get task() { return task; }, buildingAtTest: buildingAt, roofTops, gifts, peds, workersList: workers, newTask: () => { clearTask(); task = newTask(); if (task) setBeaconIcon(task.icon); return !!task; }, get tag() { return tagGame; }, get action() { return currentAction; }, setCam(y, p, d) { camYaw = y; camPitch = p; camDist = d; camFreeLook = -999; } };

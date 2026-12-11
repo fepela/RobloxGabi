@@ -128,3 +128,8 @@ sem perder o desempenho no tablet.
 - [x] Desafio da Escola 🧠: 5 perguntas para crianças (contas, contar figuras, letras, cores e animais), moedas por acerto
 - [x] Truques do pet: chegue pertinho e aperte "🐾 Truque" (carinho, sentar, pular, girar e rolar)
 - [x] Novas missões: desafio da escola, truques com o pet e esconde-esconde
+
+## Sprint 14: Álbum de figurinhas e níveis 🏅⭐
+- [x] Álbum com 30 figurinhas para colecionar (primeira moeda, pescador, piuí, caça-zumbis, detetive, sabichão...), no painel de Missões, mostrando quanto falta para cada uma
+- [x] Níveis: tudo que você faz dá experiência, a barrinha enche e ao subir de nível ganha moedas e confete
+- [x] Mensagens do topo não cobrem mais as moedas e o nível em telas menores
