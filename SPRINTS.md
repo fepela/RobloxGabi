@@ -161,3 +161,10 @@ sem perder o desempenho no tablet.
 - [x] Boneco de neve: no gramado aperte "⛄ Boneco de neve" três vezes (bola grande, corpo com botões e braços, cabeça com nariz de cenoura, cachecol e cartola). Ficam salvos!
 - [x] Guerra de bolas de neve: o botão 👊 joga bola de neve; os amigos riem e jogam de volta
 - [x] Novas missões de Natal e figurinhas Boneco de neve ⛄ e Guerra de neve ❄️
+
+## Sprint 19: Festa de aniversário 🎂🎈
+- [x] Na porta da sua casa aperte "🎉 Fazer festa": mesa com bolo de 3 andares, velinhas acesas, presentes, balões e a faixa "Parabéns, (seu nome)!"
+- [x] Até 5 amigos chegam, fazem roda, batem palmas e cantam parabéns
+- [x] "🎂 Soprar velas": as velinhas apagam, sai confete, música toca e todo mundo dança (+5 🪙)
+- [x] "🍰 Comer bolo" depois de soprar
+- [x] Missão da festa e figurinhas Festeiro 🥳 e Rei da festa 🎂

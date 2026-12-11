@@ -2877,6 +2877,7 @@ function updateKids(dt) {
         continue;
       }
     }
+    if (k.party && party) { updateGuest(k, dt); continue; }
     if (k.hide && hideGame && !k.hide.found) {
       if (hideGame.phase === 'count') {
         const dx = k.hide.x - k.pos.x, dz = k.hide.z - k.pos.z, d = Math.hypot(dx, dz);
@@ -3035,6 +3036,7 @@ const MISSIONS = [
   { id: 'colher', icon: '🧺', text: 'Colha 2 plantas na Horta', ev: 'harvest', goal: 2, reward: 4 },
   { id: 'corrida', icon: '🏁', text: 'Participe de uma corrida de kart', ev: 'race', goal: 1, reward: 3 },
   { id: 'vitoria', icon: '🏆', text: 'Ganhe uma corrida de kart', ev: 'raceWin', goal: 1, reward: 6 },
+  { id: 'festa', icon: '🎂', text: 'Faça uma festa na sua casa e sopre as velas', ev: 'candles', goal: 1, reward: 4 },
 ];
 function newMission(except) {
   const busy = new Set(save.missions.map(m => m.id).concat(except || []));
@@ -3078,6 +3080,7 @@ const STICKERS = [
   ['horta1', '🌱', 'Jardineiro', 'harvest', 1], ['horta10', '🧑‍🌾', 'Fazendeiro', 'harvest', 10],
   ['corrida', '🏎️', 'Piloto', 'race', 1], ['campeao', '🏆', 'Campeão', 'raceWin', 3],
   ['boneco', '⛄', 'Boneco de neve', 'snowman', 1], ['bolaneve', '❄️', 'Guerra de neve', 'snowball', 20],
+  ['festa', '🥳', 'Festeiro', 'candles', 1], ['festa5', '🎂', 'Rei da festa', 'candles', 5],
 ];
 function levelNeed(l) { return 15 + l * 10; }
 function addXp(n) {
@@ -3946,7 +3949,7 @@ const music = { next: 0, step: 0, mel: 0 };
 const midiF = (m) => 440 * Math.pow(2, (m - 69) / 12);
 const PROG = [0, 7, 9, 5], PENTA = [0, 2, 4, 7, 9, 12, 14, 16];
 function updateMusic() {
-  const want = actx && save.sound && save.radio !== false && (player.vehicle || (player.emote && player.emote.id === 'danca'));
+  const want = actx && save.sound && save.radio !== false && (player.vehicle || (player.emote && player.emote.id === 'danca') || (party && party.phase === 'fun'));
   if (!want) { music.next = 0; return; }
   const now = actx.currentTime;
   if (music.next < now) music.next = now + 0.05;
@@ -4393,6 +4396,104 @@ for (const [icon, label, fn] of [['🏃', 'Pega-pega', () => startTag()], ['🙈
 document.body.appendChild(gameMenu);
 function openGameMenu() { gameMenu.classList.toggle('hidden'); sfx('click'); }
 
+// ---- Festa de aniversário no quintal da sua casa ---------------------------
+let party = null;
+function partyAction() {
+  if (player.vehicle || save.home < 0) return null;
+  const h = houses[save.home]; if (!h) return null;
+  if (!party) {
+    if (Math.hypot(player.pos.x - h.b.door.x, player.pos.z - h.b.door.z) < 3.2) return { icon: '🎉', label: 'Fazer festa', run: () => startParty(h) };
+    return null;
+  }
+  if (party.h !== h) return null;
+  const d = Math.hypot(player.pos.x - party.cake.x, player.pos.z - party.cake.z);
+  if (d > 3) return null;
+  if (party.phase === 'gather' || party.phase === 'sing') return { icon: '🎂', label: 'Soprar velas', run: blowCandles };
+  if (party.phase === 'fun' && !party.ate) return { icon: '🍰', label: 'Comer bolo', run: () => { party.ate = true; holdFood('🍰', 'Que bolo gostoso! 🍰 +❤️'); } };
+  return null;
+}
+function startParty(h) {
+  if (isNight() && save.zombies) { toast('🌙 De noite os zumbis atrapalham! Faça a festa de dia'); return; }
+  if (tagGame || hideGame || race) return;
+  const g = new THREE.Group(); g.userData.noBatch = true; h.g.add(g);
+  const [cx, cz] = h.W(-6.3, 8.9);
+  // mesa, toalha e bolo de 3 andares
+  box(2.0, 0.1, 1.3, '#ffffff', -6.3, 0.95, 8.9, g); box(2.04, 0.3, 1.34, '#ff8ac8', -6.3, 0.82, 8.9, g, false);
+  for (const [lx, lz] of [[-7.15, 8.35], [-5.45, 8.35], [-7.15, 9.45], [-5.45, 9.45]]) box(0.1, 0.9, 0.1, '#b07a45', lx, 0.45, lz, g, false);
+  const tier = (r, h2, y, c) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h2, 16), mat(c)); m.position.set(-6.3, y, 8.9); m.castShadow = true; g.add(m); };
+  tier(0.55, 0.32, 1.16, '#ffd6e8'); tier(0.42, 0.28, 1.46, '#ffffff'); tier(0.3, 0.24, 1.72, '#ff8ac8');
+  for (let i = 0; i < 10; i++) { const a = i * 0.63; box(0.07, 0.07, 0.07, ['#ff3b3b', '#3aa0ff', '#ffd34a'][i % 3], -6.3 + Math.cos(a) * 0.56, 1.25, 8.9 + Math.sin(a) * 0.56, g, false); }
+  const flames = [];
+  for (let i = 0; i < 5; i++) {
+    const a = i * 1.256, x = -6.3 + Math.cos(a) * 0.17, z = 8.9 + Math.sin(a) * 0.17;
+    box(0.05, 0.22, 0.05, ['#3aa0ff', '#ffd34a', '#2fbf5b', '#ff5a8a', '#b05aff'][i], x, 1.95, z, g, false);
+    const f = new THREE.Mesh(new THREE.SphereGeometry(0.05, 6, 5), new THREE.MeshBasicMaterial({ color: '#ffb02a' })); f.scale.y = 1.6; f.position.set(x, 2.1, z); g.add(f); flames.push(f);
+  }
+  // pratinhos, presentes e balões
+  for (let i = 0; i < 4; i++) box(0.28, 0.03, 0.28, '#ffffff', -7.0 + i * 0.47, 1.02, 8.45, g, false);
+  for (let i = 0; i < 3; i++) { const c = ['#3aa0ff', '#ffd34a', '#2fbf5b'][i]; box(0.55, 0.5, 0.55, c, -8.2 + i * 0.1, 0.25, 7.4 + i * 0.7, g); box(0.58, 0.1, 0.15, '#ffffff', -8.2 + i * 0.1, 0.4, 7.4 + i * 0.7, g, false); }
+  for (const [bx0, bz0] of [[-8.4, 10.6], [-4.0, 10.6]]) for (let k = 0; k < 5; k++) {
+    const bx = bx0 + (k % 3 - 1) * 0.4, bz = bz0 + (k > 2 ? 0.35 : 0), by = 2.6 + (k % 2) * 0.55;
+    const bl = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 8), mat(['#ff4a6a', '#3aa0ff', '#ffd34a', '#b05aff', '#2fbf5b'][k])); bl.scale.y = 1.2; bl.position.set(bx, by, bz); g.add(bl);
+    box(0.02, by - 0.3, 0.02, '#ffffff', bx, by / 2 - 0.1, bz, g, false);
+  }
+  const name = (save.name || 'você').slice(0, 12);
+  const banner = textSprite(`🎉 Parabéns, ${name}! 🎂`, '#ffe066', 1.7); banner.position.set(cx, 4.3, cz); scene.add(banner);
+  // convidados: até 5 amigos chegam e fazem roda em volta da mesa
+  const guests = kids.filter(k => !k.hurt && !k.hide && !k.tag).sort((a, b) => a.pos.distanceTo(player.pos) - b.pos.distanceTo(player.pos)).slice(0, 5);
+  guests.forEach((k, i) => {
+    const a = Math.PI * (0.15 + i * 0.32), [sx, sz] = h.W(-6.3 + Math.cos(a) * 2.4, 8.9 + Math.sin(a) * 2.0 - 0.2);
+    const [fx, fz] = h.W(-6.3 + Math.cos(a) * 12, 13);
+    if (k.pos.distanceTo(player.pos) > 25) k.pos.set(fx, 0, fz);
+    k.party = { x: sx, z: sz }; k.follow = 0; k.emote = null;
+  });
+  party = { h, g, banner, flames, guests, cake: { x: cx, z: cz }, phase: 'gather', t: 0, ate: false, confT: 0 };
+  sfx('yay'); toast('🎉 Festa! Os amigos estão chegando... Depois sopre as velinhas 🎂'); mission('party');
+}
+function blowCandles() {
+  if (!party || party.phase === 'fun') return;
+  party.phase = 'fun'; party.t = 0;
+  for (const f of party.flames) f.visible = false;
+  save.coins += 5; save.parties = (save.parties || 0) + 1; persist(); updateHUD();
+  for (let i = 0; i < 4; i++) setTimeout(() => party && poof(new THREE.Vector3(party.cake.x + rand(-2, 2), 0, party.cake.z + rand(-2, 2)), randOf(['#ff4a6a', '#ffd34a', '#3aa0ff', '#2fbf5b', '#b05aff']), 16), i * 250);
+  sfx('yay'); toast('🎂 Fuuuu! Velinhas apagadas! Faça um pedido ✨ +5 🪙'); mission('candles');
+  for (const k of party.guests) { kidSay(k, randOf(['Ehhh! 🎉', 'Parabéns! 🎂', 'Viva! 🥳', 'Que legal! 🎈'])); }
+}
+function endParty(msg) {
+  if (!party) return;
+  party.h.g.remove(party.g); scene.remove(party.banner);
+  for (const k of party.guests) { k.party = null; k.emote = null; k.rig.armL.rotation.z = 0; k.rig.armR.rotation.z = 0; }
+  party = null; if (msg) toast(msg);
+}
+function updateParty(dt) {
+  if (!party) return;
+  const P = party; P.t += dt;
+  const pd = Math.hypot(player.pos.x - P.cake.x, player.pos.z - P.cake.z);
+  if (pd > 45) { endParty('🎈 A festa acabou. Até a próxima!'); return; }
+  if (isNight() && save.zombies) { endParty('🌙 Escureceu! Os amigos foram para casa'); return; }
+  for (const f of P.flames) f.scale.set(1 + Math.sin(P.t * 20 + f.position.x * 9) * 0.2, 1.6 + Math.sin(P.t * 17) * 0.3, 1);
+  if (P.phase === 'gather' && P.t > 7) { P.phase = 'sing'; for (const k of P.guests) kidSay(k, '🎶 Parabéns pra você! 🎶'); }
+  if (P.phase === 'sing' && Math.floor(P.t) % 6 === 0 && Math.floor(P.t - dt) % 6 !== 0) { const k = randOf(P.guests); if (k) kidSay(k, randOf(['Sopra as velinhas! 🎂', '🎶 Nesta data querida... 🎶', 'Faz um pedido! ✨'])); }
+  if (P.phase === 'fun') {
+    P.confT -= dt;
+    if (P.confT <= 0) { P.confT = 1.2; poof(new THREE.Vector3(P.cake.x + rand(-3, 3), 0, P.cake.z + rand(-3, 3)), randOf(['#ff4a6a', '#ffd34a', '#3aa0ff', '#2fbf5b', '#b05aff']), 8); }
+    if (P.t > 40) endParty('🎈 Que festa incrível! Os amigos agradeceram 💛');
+  }
+}
+// convidados: andam até a roda e dançam (chamado em updateKids)
+function updateGuest(k, dt) {
+  const dx = k.party.x - k.pos.x, dz = k.party.z - k.pos.z, d = Math.hypot(dx, dz);
+  if (d > 0.3) {
+    k.pos.x += dx / d * Math.min(d, 6 * dt); k.pos.z += dz / d * Math.min(d, 6 * dt); k.heading = angLerp(k.heading, Math.atan2(dx, dz), Math.min(1, dt * 8));
+    k.rig.group.position.copy(k.pos); k.rig.group.rotation.set(0, k.heading, 0); animateRig(k.rig, 6, dt);
+  } else {
+    k.heading = Math.atan2(party.cake.x - k.pos.x, party.cake.z - k.pos.z); k.pos.y = 0;
+    k.rig.group.position.copy(k.pos); animateRig(k.rig, 0, dt);
+    emotePose(k.rig, party.phase === 'fun' ? 'danca' : party.phase === 'sing' ? 'palmas' : 'acenar', clock.elapsedTime + k.pos.x, k.heading, 0);
+  }
+  if (k.bubbleT > 0) { k.bubbleT -= dt; if (k.bubbleT <= 0 && k.bubble) { k.rig.group.remove(k.bubble); k.bubble.material.map.dispose(); k.bubble = null; } }
+}
+
 // ---- Corrida de Kart: 2 voltas pelas ruas em volta do centro ----------------
 const RACE_START = { x: -40, z: 72 };
 const RACE_WP = [[64, 72], [72, 64], [72, -64], [64, -72], [-64, -72], [-72, -64], [-72, 64], [-64, 72], [RACE_START.x, RACE_START.z]];
@@ -4608,6 +4709,7 @@ function findAction() {
   { const ja = jobAction(); if (ja) return ja; }
   { const ga = gardenAction(); if (ga) return ga; }
   { const ra = raceAction(); if (ra) return ra; }
+  { const pa = partyAction(); if (pa) return pa; }
   { const sa = snowmanAction(); if (sa) return sa; }
   if (!quiz && places.escola && Math.hypot(player.pos.x - places.escola.x, player.pos.z - places.escola.z) < 4) return { icon: '🧠', label: 'Desafio', run: startQuiz };
   if (!fishing && onDock(player.pos.x, player.pos.z) && player.pos.z > DOCK.z2 - 2.5) return { icon: '🎣', label: 'Pescar', run: startFishing };
@@ -5557,7 +5659,7 @@ function loop() {
     updateDecor(t);
     updateLake(dt, t);
     updateMusic(); tickBubble(player, dt);
-    updateTrain(dt); updateFireworks(dt); updateGarden(dt); updateRace(dt);
+    updateTrain(dt); updateFireworks(dt); updateGarden(dt); updateRace(dt); updateParty(dt);
     updateXmas(dt, t); updateSnow(dt);
     updateWorkers(dt, t);
     cullFar(dt);
@@ -5596,4 +5698,4 @@ drawMinimapStatic();
 updateHUD();
 refreshMyPet();
 loop();
-window.vg = { canBuildSnowman, snowmanAction, xmasOn, snowmen, snowballs, get snowCover() { return snowCover; }, buildSnowman, startRace, get race() { return race; }, rivals, raceKart, RACE_WP, camera, scene, THREE, GARDEN, plots, plant, waterPlot, harvest, plotStage, refreshPlot, addXp, STICKERS, startHide, get hideGame() { return hideGame; }, startQuiz, get quiz() { return quiz; }, petTrick, get myPet() { return myPet; }, BUS_STOPS, get taskObj() { return task; }, train, boardTrain, leaveTrain, startFireworks, fireworks, trackAt, STATIONS, startEmote, get emote() { return player.emote; }, kids2: kids, get swimming() { return swimming; }, get fishing() { return fishing; }, startFishing, DOCK, LAKE, renderer, colliders, roadSegs, rides, player, houses, vehicles, teleport, enterVehicle, coins, save, workers, kids, weather, get task() { return task; }, buildingAtTest: buildingAt, roofTops, gifts, peds, workersList: workers, newTask: () => { clearTask(); task = newTask(); if (task) setBeaconIcon(task.icon); return !!task; }, get tag() { return tagGame; }, get action() { return currentAction; }, setCam(y, p, d) { camYaw = y; camPitch = p; camDist = d; camFreeLook = -999; } };
+window.vg = { startParty, blowCandles, get party() { return party; }, canBuildSnowman, snowmanAction, xmasOn, snowmen, snowballs, get snowCover() { return snowCover; }, buildSnowman, startRace, get race() { return race; }, rivals, raceKart, RACE_WP, camera, scene, THREE, GARDEN, plots, plant, waterPlot, harvest, plotStage, refreshPlot, addXp, STICKERS, startHide, get hideGame() { return hideGame; }, startQuiz, get quiz() { return quiz; }, petTrick, get myPet() { return myPet; }, BUS_STOPS, get taskObj() { return task; }, train, boardTrain, leaveTrain, startFireworks, fireworks, trackAt, STATIONS, startEmote, get emote() { return player.emote; }, kids2: kids, get swimming() { return swimming; }, get fishing() { return fishing; }, startFishing, DOCK, LAKE, renderer, colliders, roadSegs, rides, player, houses, vehicles, teleport, enterVehicle, coins, save, workers, kids, weather, get task() { return task; }, buildingAtTest: buildingAt, roofTops, gifts, peds, workersList: workers, newTask: () => { clearTask(); task = newTask(); if (task) setBeaconIcon(task.icon); return !!task; }, get tag() { return tagGame; }, get action() { return currentAction; }, setCam(y, p, d) { camYaw = y; camPitch = p; camDist = d; camFreeLook = -999; } };
