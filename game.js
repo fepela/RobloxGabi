@@ -1245,11 +1245,11 @@ function updateWeather(dt) {
 // ---------------------------------------------------------------------------
 // Batching: junta objetos parados (caixas) em InstancedMesh para o tablet rodar leve
 // ---------------------------------------------------------------------------
-function batchStatic() {
+function batchStatic(only = null) {
   scene.updateMatrixWorld(true);
   const groups = new Map();
   const blocked = (o) => { for (let p = o; p; p = p.parent) if (p.userData.noBatch) return true; return false; };
-  scene.traverse(o => {
+  (only ? { traverse: (f) => only.forEach(f) } : scene).traverse(o => {
     if (!o.isMesh || o.isInstancedMesh || !BATCH_GEOS.has(o.geometry) || Array.isArray(o.material) || blocked(o)) return;
     const key = o.geometry.uuid + o.material.uuid + (o.castShadow ? '|s' : '|n');
     if (!groups.has(key)) groups.set(key, []);
@@ -1916,6 +1916,7 @@ makeVehicle('aviao', -40, -150, Math.PI / 2, '#3aa0ff');
 makeVehicle('helicoptero', 46, -118, Math.PI, '#ff4a4a');
 for (const sp of garageSpots) makeVehicle(sp.type, sp.x, sp.z, sp.heading, sp.color);
 for (const v of vehicles) v.sirenOn = false;
+const lateStaticMark = scene.children.length;
 
 // ---------------------------------------------------------------------------
 // Praia do Lago: água, areia, píer, barcos, patos, peixes e pescaria
@@ -1957,11 +1958,12 @@ waterTex.wrapS = waterTex.wrapT = THREE.RepeatWrapping; waterTex.repeat.set(10, 
 }
 // guarda-sóis, toalhas, castelo de areia, posto do salva-vidas e coqueiros
 {
+  const deco = new THREE.Group(); deco.userData.noBatch = true; scene.add(deco);
   const umbC = ['#ff5a8a', '#ffd34a', '#3aa0ff', '#2fbf5b', '#ff7a3a', '#b05aff'];
   const umb = new THREE.ConeGeometry(1.9, 0.8, 10);
   [[-56, 137], [-42, 135.5], [-6, 135.5], [12, 136], [30, 135.5], [50, 137]].forEach(([x, z], i) => {
     box(0.12, 2.6, 0.12, '#f4f4f4', x, 1.3, z);
-    const c = new THREE.Mesh(umb, mat(umbC[i % umbC.length])); c.position.set(x, 2.75, z); c.castShadow = true; scene.add(c);
+    const c = new THREE.Mesh(umb, mat(umbC[i % umbC.length])); c.position.set(x, 2.75, z); c.castShadow = true; deco.add(c);
     box(1.1, 0.04, 2.1, umbC[(i + 2) % umbC.length], x + 1.4, 0.06, z + 0.3, scene, false);
     box(1.1, 0.045, 0.5, '#ffffff', x + 1.4, 0.07, z - 0.2, scene, false);
   });
@@ -1971,7 +1973,7 @@ waterTex.wrapS = waterTex.wrapT = THREE.RepeatWrapping; waterTex.repeat.set(10, 
   const tw = new THREE.ConeGeometry(0.45, 0.8, 8);
   for (const [dx, dz] of [[-1.1, -1.1], [1.1, -1.1], [-1.1, 1.1], [1.1, 1.1]]) {
     box(0.7, 1.1, 0.7, sc, cx + dx, 0.55, cz + dz);
-    const t = new THREE.Mesh(tw, mat('#d9b56a')); t.position.set(cx + dx, 1.5, cz + dz); scene.add(t);
+    const t = new THREE.Mesh(tw, mat('#d9b56a')); t.position.set(cx + dx, 1.5, cz + dz); deco.add(t);
   }
   box(0.04, 0.6, 0.04, '#7a5230', cx, 1.0, cz, scene, false); box(0.5, 0.3, 0.02, '#ff4a4a', cx + 0.26, 1.15, cz, scene, false);
   // posto do salva-vidas
@@ -1979,7 +1981,7 @@ waterTex.wrapS = waterTex.wrapT = THREE.RepeatWrapping; waterTex.repeat.set(10, 
   for (const [dx, dz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) box(0.18, 2.4, 0.18, '#f4f4f4', lx + dx, 1.2, lz + dz);
   box(2.6, 0.2, 2.6, '#ffffff', lx, 2.45, lz); box(2.6, 0.6, 0.1, '#ff3a3a', lx, 2.85, lz + 1.25);
   box(0.9, 0.9, 0.7, '#ff3a3a', lx, 3.0, lz - 0.4);
-  const roofL = new THREE.Mesh(new THREE.ConeGeometry(2.2, 1, 4), mat('#ff3a3a')); roofL.rotation.y = Math.PI / 4; roofL.position.set(lx, 4.7, lz); roofL.castShadow = true; scene.add(roofL);
+  const roofL = new THREE.Mesh(new THREE.ConeGeometry(2.2, 1, 4), mat('#ff3a3a')); roofL.rotation.y = Math.PI / 4; roofL.position.set(lx, 4.7, lz); roofL.castShadow = true; deco.add(roofL);
   for (const [dx, dz] of [[-1.1, -1.1], [1.1, -1.1], [-1.1, 1.1], [1.1, 1.1]]) box(0.1, 1.8, 0.1, '#f4f4f4', lx + dx, 3.4, lz + dz, scene, false);
   for (let s = 0; s < 6; s++) box(0.8, 0.08, 0.25, '#f4f4f4', lx, 0.3 + s * 0.38, lz - 1.6 - s * 0.12, scene, false);
   addCollider(lx - 1.2, lx + 1.2, lz - 1.2, lz + 1.2);
@@ -1991,11 +1993,12 @@ waterTex.wrapS = waterTex.wrapT = THREE.RepeatWrapping; waterTex.repeat.set(10, 
     const top = new THREE.Vector3(x + lean * 18, 5.4, z);
     for (let k = 0; k < 7; k++) {
       const l = new THREE.Mesh(leafG, mat(k % 2 ? '#2f9a3a' : '#3fbf4a')); l.position.copy(top);
-      l.rotation.set(0.45, k / 7 * Math.PI * 2, 0, 'YXZ'); l.castShadow = true; scene.add(l);
+      l.rotation.set(0.45, k / 7 * Math.PI * 2, 0, 'YXZ'); l.castShadow = true; deco.add(l);
     }
     for (let k = 0; k < 3; k++) box(0.32, 0.32, 0.32, '#6a4a2a', top.x + Math.cos(k * 2.1) * 0.3, 5.1, top.z + Math.sin(k * 2.1) * 0.3, scene, false);
     circleColliders.push({ x, z, r: 0.45 });
   });
+  mergeChildren(deco);
 }
 // bola de praia (dá para chutar)
 const beachBall = (() => {
@@ -2390,7 +2393,7 @@ function updateTrain(dt) {
     T.speed += (target - T.speed) * Math.min(1, dt * 1.2);
     T.s += T.speed * dt;
   }
-  const near = Math.hypot(camera.position.x - trackAt(T.s).x, camera.position.z - trackAt(T.s).z) < 170;
+  const near = Math.hypot(camera.position.x - trackAt(T.s).x, camera.position.z - trackAt(T.s).z) < 130;
   for (const c of T.cars) {
     const p = trainCarPos(c);
     c.g.visible = near || !!player.train; c.x = p.x; c.z = p.z; c.h = p.h;
@@ -2473,6 +2476,8 @@ function updateFireworks(dt) {
   }
 }
 
+// peças paradas do lago e das estações também viram instâncias
+batchStatic(scene.children.slice(lateStaticMark).filter(o => o.isMesh));
 // ---------------------------------------------------------------------------
 // (fim do trem)
 // ---------------------------------------------------------------------------
