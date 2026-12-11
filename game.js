@@ -9,6 +9,7 @@ const defaultSave = {
   name: '',
   skin: '#f1c27d', hair: 'curto', hairColor: '#3b2414',
   shirt: '#3aa0ff', pants: '#2b3a55', job: 'cidadao',
+  expr: 'feliz', shirtPattern: 'liso', shirt2: '#ffffff', accessory: 'nenhum', accColor: '#ff4a4a', shoes: '#ffffff',
   home: -1, coins: 0,
   zombies: true, zombieLevel: 'facil', shadows: true,
 };
@@ -33,7 +34,7 @@ const DAY_SKY = new THREE.Color('#8fd3ff');
 const DUSK_SKY = new THREE.Color('#ff9a62');
 const NIGHT_SKY = new THREE.Color('#0d1633');
 scene.background = DAY_SKY.clone();
-scene.fog = new THREE.Fog(DAY_SKY.clone(), 90, 260);
+scene.fog = new THREE.Fog(DAY_SKY.clone(), 120, 420);
 
 const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 600);
 
@@ -64,6 +65,15 @@ function mat(color, opts = {}) {
 }
 const boxGeo = new THREE.BoxGeometry(1, 1, 1);
 const winMat = new THREE.MeshLambertMaterial({ color: '#7fc8f8', emissive: '#000000' });
+const glassMat = new THREE.MeshLambertMaterial({ color: '#3f6f9f', emissive: '#000000' });
+const pineGeo = new THREE.ConeGeometry(1, 1, 7); pineGeo.translate(0, 0.5, 0);
+const hillGeo = new THREE.SphereGeometry(1, 12, 7);
+const BATCH_GEOS = new Set([boxGeo, pineGeo]);
+function cone(r, h, material, x, y, z, parent = scene) {
+  const m = new THREE.Mesh(pineGeo, typeof material === 'string' ? mat(material) : material);
+  m.scale.set(r, h, r); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true;
+  parent.add(m); return m;
+}
 const lampMat = new THREE.MeshLambertMaterial({ color: '#fff7c2', emissive: '#000000' });
 const headMat = new THREE.MeshLambertMaterial({ color: '#fff7c2', emissive: '#000000' });
 const tailMat = new THREE.MeshLambertMaterial({ color: '#ff3030', emissive: '#000000' });
@@ -193,7 +203,7 @@ const WALL_T = 0.5;
 const DOOR_W = 3.4;
 const DOOR_H = 3.6;
 // facing: direction door faces: 'n' (-z), 's' (+z), 'e' (+x), 'w' (-x)
-function building({ name, x, z, w, d, h = 6, wall = '#ddd', trim = '#fff', roof = '#777', facing = 's', sign, signBg, signFg, icon, doorW = DOOR_W, kind = 'public', windows = true, mapColor }) {
+function building({ name, x, z, w, d, h = 6, wall = '#ddd', trim = '#fff', roof = '#777', facing = 's', sign, signBg, signFg, icon, doorW = DOOR_W, kind = 'public', windows = true, glass = false, mapColor }) {
   const group = new THREE.Group();
   scene.add(group);
   const minX = x - w / 2, maxX = x + w / 2, minZ = z - d / 2, maxZ = z + d / 2;
@@ -227,15 +237,27 @@ function building({ name, x, z, w, d, h = 6, wall = '#ddd', trim = '#fff', roof 
       if (s.ax === 'x') box(doorW, lh, WALL_T, wm, s.mid, DOOR_H + lh / 2, s.c, group);
       else box(WALL_T, lh, doorW, wm, s.c, DOOR_H + lh / 2, s.mid, group);
     }
+    // big glass panels (modern style)
+    if (glass) {
+      const n = Math.floor(s.len / 3.4);
+      for (let i = 0; i < n; i++) {
+        const p = s.mid - s.len / 2 + (i + 0.5) * (s.len / n);
+        if (key === facing && Math.abs(p - s.mid) < doorW / 2 + 1.6) continue;
+        const out = (key === 'n' || key === 'w') ? -1 : 1;
+        const gh = h - 1.6, gy = 0.6 + gh / 2;
+        if (s.ax === 'x') { box(2.9, gh + 0.3, 0.1, '#ffffff', p, gy, s.c + out * (WALL_T / 2 + 0.04), group, false); box(2.6, gh, 0.12, glassMat, p, gy, s.c + out * (WALL_T / 2 + 0.1), group, false); }
+        else { box(0.1, gh + 0.3, 2.9, '#ffffff', s.c + out * (WALL_T / 2 + 0.04), gy, p, group, false); box(0.12, gh, 2.6, glassMat, s.c + out * (WALL_T / 2 + 0.1), gy, p, group, false); }
+      }
+    }
     // windows (decor, outside)
-    if (windows) {
+    if (windows && !glass) {
       const n = Math.floor(s.len / 6);
       for (let i = 0; i < n; i++) {
         const p = s.mid - s.len / 2 + (i + 0.5) * (s.len / n);
         if (key === facing && Math.abs(p - s.mid) < doorW) continue;
         const out = (key === 'n' || key === 'w') ? -1 : 1;
-        if (s.ax === 'x') box(2, 1.6, 0.12, winMat, p, h * 0.6, s.c + out * (WALL_T / 2 + 0.05), group, false);
-        else box(0.12, 1.6, 2, winMat, s.c + out * (WALL_T / 2 + 0.05), h * 0.6, p, group, false);
+        if (s.ax === 'x') { box(2.3, 1.9, 0.08, '#ffffff', p, h * 0.6, s.c + out * (WALL_T / 2 + 0.03), group, false); box(2, 1.6, 0.12, winMat, p, h * 0.6, s.c + out * (WALL_T / 2 + 0.08), group, false); }
+        else { box(0.08, 1.9, 2.3, '#ffffff', s.c + out * (WALL_T / 2 + 0.03), h * 0.6, p, group, false); box(0.12, 1.6, 2, winMat, s.c + out * (WALL_T / 2 + 0.08), h * 0.6, p, group, false); }
       }
     }
   }
@@ -311,9 +333,20 @@ function houseRoof(b, w, d, color) {
 function tree(x, z, s = 1, yOff = 0) {
   box(0.7 * s, 2.4 * s, 0.7 * s, '#7a4b25', x, yOff + 1.2 * s, z);
   box(3 * s, 2.2 * s, 3 * s, '#2f9a3a', x, yOff + 3.3 * s, z);
-  box(2 * s, 1.4 * s, 2 * s, '#3fb34a', x, yOff + 4.9 * s, z);
+  box(2.2 * s, 1.4 * s, 2.2 * s, '#3fb34a', x, yOff + 4.9 * s, z);
+  // side puffs for a rounder look
+  box(1.3 * s, 1.3 * s, 1.3 * s, '#3fb34a', x + 1.3 * s, yOff + 3.0 * s, z + 0.6 * s);
+  box(1.3 * s, 1.3 * s, 1.3 * s, '#2f9a3a', x - 1.2 * s, yOff + 3.4 * s, z - 0.7 * s);
+}
+function pine(x, z, s = 1, yOff = 0) {
+  box(0.6 * s, 2 * s, 0.6 * s, '#6a3f20', x, yOff + 1 * s, z);
+  const g = ['#1f6f34', '#2a8a3e', '#36a04a'];
+  cone(2.4 * s, 3.2 * s, g[0], x, yOff + 1.6 * s, z);
+  cone(1.9 * s, 3.0 * s, g[1], x, yOff + 3.4 * s, z);
+  cone(1.3 * s, 2.6 * s, g[2], x, yOff + 5.0 * s, z);
 }
 function solidTree(x, z, s = 1) { tree(x, z, s); circleColliders.push({ x, z, r: 0.6 * s }); }
+function solidPine(x, z, s = 1) { pine(x, z, s); circleColliders.push({ x, z, r: 0.5 * s }); }
 function lamp(x, z) {
   box(0.25, 5, 0.25, '#333a44', x, 2.5, z);
   const bulb = new THREE.Mesh(boxGeo, lampMat);
@@ -334,11 +367,11 @@ box(8, 1.2, 1.2, '#6b4a2b', 50, 0.6, -44); // desk
 for (let i = 0; i < 6; i++) box(0.15, 4, 0.15, '#777', 56 + i * 0.9, 2, -53); // cell bars
 box(5.5, 4, 0.2, '#777', 58.5, 4.1, -53);
 
-const hosp = building({ name: 'Hospital', x: -50, z: -48, w: 24, d: 18, h: 7, wall: '#f4f4f4', trim: '#e33', roof: '#bbb', facing: 'e', sign: 'HOSPITAL', signBg: '#fff', signFg: '#e33', icon: '➕' });
+const hosp = building({ name: 'Hospital', x: -50, z: -48, w: 24, d: 18, h: 7, wall: '#f4f4f4', trim: '#e33', roof: '#bbb', facing: 'e', glass: true, sign: 'HOSPITAL', signBg: '#fff', signFg: '#e33', icon: '➕' });
 places.hospital = { x: hosp.door.x + 2, z: hosp.door.z, label: 'Hospital', icon: '🏥' };
 for (let i = 0; i < 3; i++) { box(2, 0.8, 4, '#fff', -58, 0.6, -54 + i * 6); box(2, 0.4, 1, '#9cd', -58, 1.1, -55.6 + i * 6); }
 
-const bank = building({ name: 'Banco', x: -50, z: 48, w: 22, d: 16, h: 6.5, wall: '#e8d29a', trim: '#b8902f', roof: '#8a6a2a', facing: 'e', sign: 'BANCO', signBg: '#b8902f', signFg: '#fff', icon: '💰' });
+const bank = building({ name: 'Banco', x: -50, z: 48, w: 22, d: 16, h: 6.5, wall: '#f2f2f2', trim: '#b8902f', roof: '#555', facing: 'e', glass: true, sign: 'BANCO', signBg: '#b8902f', signFg: '#fff', icon: '💰' });
 places.banco = { x: bank.door.x + 2, z: bank.door.z, label: 'Banco', icon: '🏦' };
 for (const zz of [44, 52]) { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 6, 12), mat('#fff3d0')); c.position.set(-37.6, 3, zz); c.castShadow = true; scene.add(c); }
 box(6, 4, 4, '#8a8f99', -56, 2, 52); // cofre
@@ -347,7 +380,7 @@ vaultDoor.rotation.z = Math.PI / 2; vaultDoor.position.set(-52.9, 2, 52); scene.
 addCollider(-59, -53, 50, 54);
 box(10, 1.2, 1, '#6b4a2b', -50, 0.6, 44);
 
-const mkt = building({ name: 'Mercado', x: 50, z: 48, w: 24, d: 18, h: 6, wall: '#f7f1e3', trim: '#2fbf5b', roof: '#2f8f4f', facing: 'w', sign: 'MERCADO', signBg: '#2fbf5b', signFg: '#fff', icon: '🛒' });
+const mkt = building({ name: 'Mercado', x: 50, z: 48, w: 24, d: 18, h: 6, wall: '#f7f1e3', trim: '#2fbf5b', roof: '#2f8f4f', facing: 'w', glass: true, sign: 'MERCADO', signBg: '#2fbf5b', signFg: '#fff', icon: '🛒' });
 places.mercado = { x: mkt.door.x - 2, z: mkt.door.z, label: 'Mercado', icon: '🛒' };
 for (let i = 0; i < 3; i++) {
   const sx = 46 + i * 5;
@@ -396,7 +429,7 @@ for (const x of [30, 34, 38, 42]) { box(1.6, 1, 1.6, '#ff9a3a', x, 0.9, 92); }
   rw.rotation.x = -Math.PI / 2; rw.position.set(0, 0.035, -150); rw.receiveShadow = true; scene.add(rw);
   mapRects.push({ x: 0, z: -150, w: 150, d: 16, color: '#3c4047' });
   for (let i = -70; i < 70; i += 8) box(4, 0.02, 0.6, '#fff', i, 0.05, -150, scene, false);
-  const term = building({ name: 'Aeroporto', x: 0, z: -128, w: 30, d: 12, h: 7, wall: '#cfe6f5', trim: '#3aa0ff', roof: '#7a99b0', facing: 's', sign: 'AEROPORTO', signBg: '#3aa0ff', signFg: '#fff', icon: '✈️' });
+  const term = building({ name: 'Aeroporto', x: 0, z: -128, w: 30, d: 12, h: 7, wall: '#f4f8fb', trim: '#3aa0ff', roof: '#7a99b0', facing: 's', glass: true, sign: 'AEROPORTO', signBg: '#3aa0ff', signFg: '#fff', icon: '✈️' });
   places.aeroporto = { x: term.door.x, z: term.door.z + 2, label: 'Aeroporto', icon: '✈️' };
   // torre
   box(3, 14, 3, '#cfe6f5', 22, 7, -122); box(5, 2.5, 5, '#7fc8f8', 22, 15, -122);
@@ -423,16 +456,39 @@ function airplane(x, z) {
   pond.position.set(108, 0.06, -108); scene.add(pond);
   circleColliders.push({ x: 108, z: -108, r: 9 });
   mapRects.push({ x: 108, z: -108, w: 18, d: 18, color: '#3a9be0' });
-  places.parque = { x: 95, z: -95, label: 'Parque', icon: '🌳' };
+  places.parque = { x: 108, z: -82, label: 'Parque', icon: '🌳' };
   for (let i = 0; i < 20; i++) {
     const a = (i / 20) * Math.PI * 2;
     solidTree(108 + Math.cos(a) * rand(14, 22), -108 + Math.sin(a) * rand(14, 22), rand(0.8, 1.2));
   }
   for (let i = 0; i < 14; i++) solidTree(rand(-130, -85), rand(85, 130), rand(0.8, 1.3));
 }
-// trees along the edge of the world
-for (let i = -WORLD; i <= WORLD; i += 12) {
-  for (const [x, z] of [[i, -WORLD], [i, WORLD], [-WORLD, i], [WORLD, i]]) solidTree(x + rand(-2, 2), z + rand(-2, 2), rand(1, 1.4));
+// pines along the edge of the world
+for (let i = -WORLD; i <= WORLD; i += 11) {
+  for (const [x, z] of [[i, -WORLD], [i, WORLD], [-WORLD, i], [WORLD, i]]) {
+    const px = x + rand(-3, 3), pz = z + rand(-3, 3);
+    if (Math.random() < 0.7) solidPine(px, pz, rand(1.1, 1.7)); else solidTree(px, pz, rand(1, 1.4));
+  }
+}
+// hills with pines around the town, and the sea on the horizon
+{
+  const sea = new THREE.Mesh(new THREE.PlaneGeometry(3000, 3000), new THREE.MeshLambertMaterial({ color: '#2f7fd0' }));
+  sea.rotation.x = -Math.PI / 2; sea.position.y = -0.6; sea.userData.noBatch = true; scene.add(sea);
+  const hillColors = ['#4fae44', '#46a03e', '#5bb84c'];
+  for (let i = 0; i < 26; i++) {
+    const a = (i / 26) * Math.PI * 2 + rand(-0.05, 0.05);
+    const R = WORLD + rand(38, 70);
+    const hx = Math.cos(a) * R, hz = Math.sin(a) * R;
+    const rx = rand(45, 80), ry = rand(18, 40), rz = rand(40, 70);
+    const m = new THREE.Mesh(hillGeo, mat(hillColors[i % 3]));
+    m.scale.set(rx, ry, rz); m.position.set(hx, -ry * 0.25, hz); m.receiveShadow = true; m.userData.noBatch = true;
+    scene.add(m);
+    for (let k = 0; k < 7; k++) {
+      const ox = rand(-0.6, 0.6), oz = rand(-0.6, 0.6);
+      const y = ry * Math.sqrt(Math.max(0, 1 - ox * ox - oz * oz)) - ry * 0.25;
+      if (y > 1) pine(hx + ox * rx, hz + oz * rz, rand(1.6, 2.6), y - 0.5);
+    }
+  }
 }
 
 // ---- Casas ---------------------------------------------------------------
@@ -666,15 +722,15 @@ function batchStatic() {
   const groups = new Map();
   const blocked = (o) => { for (let p = o; p; p = p.parent) if (p.userData.noBatch) return true; return false; };
   scene.traverse(o => {
-    if (!o.isMesh || o.isInstancedMesh || o.geometry !== boxGeo || Array.isArray(o.material) || blocked(o)) return;
-    const key = o.material.uuid + (o.castShadow ? '|s' : '|n');
+    if (!o.isMesh || o.isInstancedMesh || !BATCH_GEOS.has(o.geometry) || Array.isArray(o.material) || blocked(o)) return;
+    const key = o.geometry.uuid + o.material.uuid + (o.castShadow ? '|s' : '|n');
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(o);
   });
   let removed = 0;
   for (const list of groups.values()) {
     if (list.length < 2) continue;
-    const im = new THREE.InstancedMesh(boxGeo, list[0].material, list.length);
+    const im = new THREE.InstancedMesh(list[0].geometry, list[0].material, list.length);
     list.forEach((o, i) => { im.setMatrixAt(i, o.matrixWorld); o.parent.remove(o); });
     im.castShadow = list[0].castShadow; im.receiveShadow = true;
     im.computeBoundingSphere();
@@ -688,17 +744,74 @@ const batchedCount = batchStatic();
 // ---------------------------------------------------------------------------
 // Characters (blocky)
 // ---------------------------------------------------------------------------
-function faceTexture(skin, zombie = false) {
-  return canvasTex(64, 64, (g) => {
-    g.fillStyle = skin; g.fillRect(0, 0, 64, 64);
-    g.fillStyle = zombie ? '#1a1a1a' : '#222';
-    if (zombie) { g.fillRect(14, 22, 12, 8); g.fillRect(38, 22, 12, 8); g.fillStyle = '#c33'; g.fillRect(18, 24, 4, 4); g.fillRect(42, 24, 4, 4); g.fillStyle = '#222'; g.fillRect(20, 44, 24, 4); }
-    else {
-      g.fillRect(18, 22, 7, 10); g.fillRect(39, 22, 7, 10);
-      g.lineWidth = 4; g.strokeStyle = '#222'; g.beginPath(); g.arc(32, 36, 12, 0.2 * Math.PI, 0.8 * Math.PI); g.stroke();
+const EXPRESSIONS = [['feliz', 'Feliz', '😄'], ['sorriso', 'Sorriso', '🙂'], ['piscada', 'Piscada', '😉'], ['surpreso', 'Surpreso', '😮'], ['sapeca', 'Sapeca', '😛']];
+const faceCache = new Map();
+function faceTexture(skin, expr = 'feliz', zombie = false) {
+  const key = skin + expr + zombie;
+  if (faceCache.has(key)) return faceCache.get(key);
+  const t = canvasTex(128, 128, (g) => {
+    g.fillStyle = skin; g.fillRect(0, 0, 128, 128);
+    if (zombie) {
+      g.fillStyle = '#1a1a1a'; g.fillRect(26, 42, 26, 18); g.fillRect(76, 42, 26, 18);
+      g.fillStyle = '#e33'; g.fillRect(34, 46, 10, 10); g.fillRect(84, 46, 10, 10);
+      g.fillStyle = '#1a1a1a'; g.fillRect(40, 88, 48, 8);
+      g.fillStyle = '#eee'; for (let i = 0; i < 4; i++) g.fillRect(44 + i * 11, 88, 6, 8);
+      return;
+    }
+    const eye = (cx, cy, closed) => {
+      if (closed) { g.strokeStyle = '#222'; g.lineWidth = 5; g.lineCap = 'round'; g.beginPath(); g.arc(cx, cy + 4, 9, 1.15 * Math.PI, 1.85 * Math.PI); g.stroke(); return; }
+      g.fillStyle = '#fff'; g.beginPath(); g.ellipse(cx, cy, 10, 13, 0, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#222'; g.beginPath(); g.ellipse(cx + 1, cy + 2, 6, 8, 0, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#fff'; g.beginPath(); g.arc(cx + 3.5, cy - 2, 2.8, 0, Math.PI * 2); g.fill();
+    };
+    eye(42, 54, expr === 'piscada'); eye(86, 54, false);
+    // eyebrows
+    g.strokeStyle = '#222'; g.lineWidth = 4; g.lineCap = 'round';
+    const browY = expr === 'surpreso' ? 30 : 36;
+    g.beginPath(); g.moveTo(32, browY + 2); g.quadraticCurveTo(42, browY - 4, 52, browY + 1); g.stroke();
+    g.beginPath(); g.moveTo(76, browY + 1); g.quadraticCurveTo(86, browY - 4, 96, browY + 2); g.stroke();
+    // cheeks
+    g.fillStyle = 'rgba(255,110,130,0.30)';
+    g.beginPath(); g.ellipse(30, 76, 9, 5, 0, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.ellipse(98, 76, 9, 5, 0, 0, Math.PI * 2); g.fill();
+    // mouth
+    if (expr === 'feliz' || expr === 'sapeca') {
+      g.fillStyle = '#5a1a1a'; g.beginPath(); g.arc(64, 84, 18, 0.1 * Math.PI, 0.9 * Math.PI); g.closePath(); g.fill();
+      g.fillStyle = '#fff'; g.fillRect(50, 86, 28, 5);
+      g.fillStyle = '#ff6a8a'; g.beginPath(); g.ellipse(64, 97, 9, 6, 0, Math.PI, 0); g.fill();
+      if (expr === 'sapeca') { g.fillStyle = '#ff6a8a'; g.beginPath(); g.ellipse(70, 100, 8, 9, 0, 0, Math.PI * 2); g.fill(); }
+    } else if (expr === 'surpreso') {
+      g.fillStyle = '#5a1a1a'; g.beginPath(); g.ellipse(64, 92, 9, 11, 0, 0, Math.PI * 2); g.fill();
+    } else {
+      g.strokeStyle = '#5a1a1a'; g.lineWidth = 5; g.beginPath(); g.arc(64, 80, 16, 0.15 * Math.PI, 0.85 * Math.PI); g.stroke();
     }
   });
+  faceCache.set(key, t);
+  return t;
 }
+const SHIRT_PATTERNS = [['liso', 'Lisa', '👕'], ['listras', 'Listras', '🦓'], ['estrela', 'Estrela', '⭐'], ['coracao', 'Coração', '❤️'], ['raio', 'Raio', '⚡'], ['bolinhas', 'Bolinhas', '🔴']];
+const shirtCache = new Map();
+function shirtMaterial(c1, c2, pattern) {
+  const key = c1 + c2 + pattern;
+  if (shirtCache.has(key)) return shirtCache.get(key);
+  let m;
+  if (!pattern || pattern === 'liso') m = mat(c1);
+  else {
+    const tex = canvasTex(128, 128, (g) => {
+      g.fillStyle = c1; g.fillRect(0, 0, 128, 128);
+      g.fillStyle = c2;
+      if (pattern === 'listras') for (let y = 8; y < 128; y += 32) g.fillRect(0, y, 128, 16);
+      if (pattern === 'bolinhas') for (let y = 16; y < 128; y += 32) for (let x = 16; x < 128; x += 32) { g.beginPath(); g.arc(x + (y % 64 ? 16 : 0), y, 7, 0, 7); g.fill(); }
+      if (pattern === 'estrela') { g.beginPath(); for (let i = 0; i < 10; i++) { const r = i % 2 ? 14 : 34, a = -Math.PI / 2 + i * Math.PI / 5; g.lineTo(64 + Math.cos(a) * r, 64 + Math.sin(a) * r); } g.closePath(); g.fill(); }
+      if (pattern === 'coracao') { g.beginPath(); g.moveTo(64, 96); g.bezierCurveTo(20, 66, 30, 30, 64, 50); g.bezierCurveTo(98, 30, 108, 66, 64, 96); g.fill(); }
+      if (pattern === 'raio') { g.beginPath(); g.moveTo(72, 24); g.lineTo(44, 70); g.lineTo(62, 70); g.lineTo(54, 104); g.lineTo(86, 56); g.lineTo(68, 56); g.closePath(); g.fill(); }
+    });
+    m = new THREE.MeshLambertMaterial({ map: tex });
+  }
+  shirtCache.set(key, m);
+  return m;
+}
+const ACCESSORIES = [['nenhum', 'Nenhum', '🚫'], ['oculos', 'Óculos', '🕶️'], ['bone', 'Boné', '🧢'], ['laco', 'Laço', '🎀'], ['fones', 'Fones', '🎧'], ['coroa', 'Coroa', '👑'], ['tiara', 'Tiara', '✨']];
 function makeRig(look, zombie = false) {
   const g = new THREE.Group();
   const skinM = mat(look.skin);
@@ -715,7 +828,10 @@ function makeRig(look, zombie = false) {
   if (!zombie) {
     for (const a of [armL, armR]) { const hnd = new THREE.Mesh(new THREE.BoxGeometry(0.41, 0.3, 0.41), skinM); hnd.position.y = -0.82; a.add(hnd); }
   }
-  const faceM = new THREE.MeshLambertMaterial({ map: faceTexture(look.skin, zombie) });
+  if (!zombie) {
+    for (const l of [legL, legR]) { const sh = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.22, 0.62), mat(look.shoes || '#ffffff')); sh.position.set(0, -0.97, 0.07); sh.castShadow = true; l.add(sh); }
+  }
+  const faceM = new THREE.MeshLambertMaterial({ map: faceTexture(look.skin, look.expr || 'feliz', zombie) });
   const head = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.72, 0.72), [skinM, skinM, skinM, skinM, faceM, skinM]);
   head.position.y = 2.38;
   for (const p of [torso, legL, legR, armL, armR, head]) { p.castShadow = true; g.add(p); }
@@ -738,17 +854,38 @@ function dressRig(rig, look) {
   rig.accessories = [];
   const job = JOBS[look.job] || JOBS.cidadao;
   const shirt = job.shirt || look.shirt, pants = job.pants || look.pants;
-  rig.torso.material = mat(shirt);
-  rig.armL.material = mat(shirt); rig.armR.material = mat(shirt);
+  const pattern = job.shirt ? 'liso' : (look.shirtPattern || 'liso');
+  rig.torso.material = shirtMaterial(shirt, look.shirt2 || '#ffffff', pattern);
+  const armM = pattern === 'listras' ? rig.torso.material : mat(shirt);
+  rig.armL.material = armM; rig.armR.material = armM;
   rig.legL.material = mat(pants); rig.legR.material = mat(pants);
+  for (const l of [rig.legL, rig.legR]) l.children.forEach(c => c.material = mat(look.shoes || '#ffffff'));
   const add = (w, h, d, color, x, y, z) => { const m = box(w, h, d, color, x, y, z, rig.head); rig.accessories.push(m); return m; };
   const hair = look.hairColor;
-  if (!job.hat || job.hat === 'medico') {
-    if (look.hair === 'curto') add(0.78, 0.22, 0.78, hair, 0, 0.42, -0.02);
-    if (look.hair === 'comprido') { add(0.78, 0.22, 0.78, hair, 0, 0.42, -0.02); add(0.78, 0.8, 0.2, hair, 0, -0.05, -0.38); }
-    if (look.hair === 'moicano') add(0.18, 0.4, 0.78, hair, 0, 0.5, 0);
-    if (look.hair === 'tranca') { add(0.78, 0.22, 0.78, hair, 0, 0.42, -0.02); add(0.24, 0.9, 0.24, hair, 0, -0.2, -0.48); }
+  const acc = look.accessory || 'nenhum', accC = look.accColor || '#ff4a4a';
+  const hatOn = !!job.hat && job.hat !== 'medico' || acc === 'bone';
+  if (!hatOn) {
+    const top = () => { add(0.82, 0.3, 0.82, hair, 0, 0.4, -0.02); add(0.84, 0.16, 0.2, hair, 0, 0.3, 0.33); };
+    if (look.hair === 'curto') { top(); add(0.84, 0.5, 0.3, hair, 0, 0.12, -0.3); }
+    if (look.hair === 'comprido') { top(); add(0.84, 1.0, 0.26, hair, 0, -0.14, -0.33); add(0.18, 0.9, 0.62, hair, -0.42, -0.08, -0.12); add(0.18, 0.9, 0.62, hair, 0.42, -0.08, -0.12); }
+    if (look.hair === 'moicano') { add(0.2, 0.5, 0.82, hair, 0, 0.52, 0); add(0.84, 0.3, 0.3, hair, 0, 0.12, -0.3); }
+    if (look.hair === 'tranca') { top(); add(0.84, 0.5, 0.3, hair, 0, 0.12, -0.3); add(0.26, 1.0, 0.26, hair, 0, -0.3, -0.5); add(0.3, 0.12, 0.3, accC, 0, -0.78, -0.5); }
+    if (look.hair === 'coque') { top(); add(0.84, 0.5, 0.3, hair, 0, 0.12, -0.3); add(0.4, 0.4, 0.4, hair, 0, 0.62, -0.12); }
+    if (look.hair === 'chiquinhas') { top(); add(0.84, 0.4, 0.3, hair, 0, 0.16, -0.3); add(0.26, 0.7, 0.26, hair, -0.48, -0.06, -0.12); add(0.26, 0.7, 0.26, hair, 0.48, -0.06, -0.12); add(0.3, 0.1, 0.3, accC, -0.48, 0.28, -0.12); add(0.3, 0.1, 0.3, accC, 0.48, 0.28, -0.12); }
+    if (look.hair === 'cacheado') { add(0.96, 0.5, 0.96, hair, 0, 0.44, -0.02); add(0.2, 0.6, 0.8, hair, -0.46, 0.08, -0.06); add(0.2, 0.6, 0.8, hair, 0.46, 0.08, -0.06); add(0.9, 0.5, 0.24, hair, 0, 0.08, -0.4); add(0.6, 0.2, 0.2, hair, 0, 0.3, 0.33); }
+    if (look.hair === 'espetado') { add(0.82, 0.22, 0.82, hair, 0, 0.4, -0.02); for (const [x, zz] of [[-0.22, 0.1], [0, -0.05], [0.22, 0.12], [0.1, -0.25], [-0.12, -0.25]]) add(0.2, 0.42, 0.2, hair, x, 0.62, zz); add(0.84, 0.4, 0.3, hair, 0, 0.14, -0.3); }
+  } else if (look.hair !== 'nenhum' && look.hair !== 'moicano' && look.hair !== 'espetado') {
+    add(0.84, 0.4, 0.3, hair, 0, 0.1, -0.3);
+    if (look.hair === 'comprido') { add(0.18, 0.8, 0.62, hair, -0.42, -0.1, -0.12); add(0.18, 0.8, 0.62, hair, 0.42, -0.1, -0.12); }
   }
+  if (!job.hat || job.hat === 'medico') {
+    if (acc === 'bone') { add(0.84, 0.3, 0.84, accC, 0, 0.42, 0); add(0.84, 0.07, 0.44, accC, 0, 0.3, 0.6); add(0.3, 0.3, 0.06, '#ffffff', 0, 0.42, 0.44); }
+    if (acc === 'laco') { add(0.26, 0.24, 0.2, accC, 0.24, 0.6, -0.05); add(0.26, 0.24, 0.2, accC, 0.52, 0.6, -0.05); add(0.1, 0.14, 0.22, '#ffffff', 0.38, 0.6, -0.05); }
+    if (acc === 'fones') { add(0.9, 0.1, 0.32, '#333', 0, 0.44, 0); add(0.16, 0.34, 0.34, accC, -0.45, 0.04, 0); add(0.16, 0.34, 0.34, accC, 0.45, 0.04, 0); }
+    if (acc === 'coroa') { add(0.84, 0.2, 0.84, '#ffd34a', 0, 0.58, 0); for (const [x, zz] of [[-0.3, 0.3], [0.3, 0.3], [-0.3, -0.3], [0.3, -0.3], [0, 0.4]]) add(0.14, 0.24, 0.14, '#ffd34a', x, 0.78, zz); add(0.12, 0.12, 0.12, accC, 0, 0.9, 0.4); }
+    if (acc === 'tiara') { add(0.86, 0.1, 0.12, accC, 0, 0.46, 0.22); add(0.14, 0.2, 0.14, '#ffd34a', 0, 0.58, 0.22); }
+  }
+  if (acc === 'oculos') { add(0.8, 0.2, 0.07, '#ffffff', 0, 0.06, 0.38); add(0.3, 0.14, 0.09, '#111', -0.2, 0.06, 0.4); add(0.3, 0.14, 0.09, '#111', 0.2, 0.06, 0.4); add(0.06, 0.06, 0.4, '#ffffff', -0.38, 0.08, 0.18); add(0.06, 0.06, 0.4, '#ffffff', 0.38, 0.08, 0.18); }
   if (job.hat === 'policial') { add(0.8, 0.25, 0.8, '#14254f', 0, 0.45, 0); add(0.8, 0.06, 0.35, '#111', 0, 0.34, 0.5); add(0.18, 0.18, 0.05, '#ffd34a', 0, 0.48, 0.41); }
   if (job.hat === 'bombeiro') { add(0.86, 0.32, 0.86, '#ffd34a', 0, 0.46, 0); add(0.9, 0.06, 1.0, '#ffd34a', 0, 0.32, 0.05); }
   if (job.hat === 'chef') { add(0.7, 0.6, 0.7, '#fff', 0, 0.64, 0); }
@@ -757,7 +894,7 @@ function dressRig(rig, look) {
   if (job.hat === 'medico') { const st = box(0.9, 0.08, 0.08, '#555', 0, -0.35, 0.3, rig.torso); rig.accessories.push(st); }
   if (look.skin !== undefined) {
     const skinM = mat(look.skin);
-    rig.head.material = [skinM, skinM, skinM, skinM, new THREE.MeshLambertMaterial({ map: faceTexture(look.skin) }), skinM];
+    rig.head.material = [skinM, skinM, skinM, skinM, new THREE.MeshLambertMaterial({ map: faceTexture(look.skin, look.expr || 'feliz') }), skinM];
     rig.armL.children.forEach(c => c.material = skinM); rig.armR.children.forEach(c => c.material = skinM);
   }
 }
@@ -966,7 +1103,14 @@ function kidSay(k, text) {
 for (let i = 0; i < KID_NAMES.length; i++) {
   const look = {
     skin: SKIN_LIST[i % SKIN_LIST.length], shirt: SHIRT_LIST[i % SHIRT_LIST.length], pants: SHIRT_LIST[(i + 5) % SHIRT_LIST.length],
-    hair: ['curto', 'comprido', 'tranca', 'moicano', 'curto'][i % 5], hairColor: ['#111', '#3b2414', '#e0b030', '#d0502a', '#7a4a2a'][i % 5], job: 'cidadao',
+    hair: ['curto', 'comprido', 'tranca', 'espetado', 'chiquinhas', 'cacheado', 'coque', 'curto', 'comprido', 'moicano'][i % 10],
+    hairColor: ['#111', '#3b2414', '#e0b030', '#d0502a', '#7a4a2a', '#111', '#b05aff', '#e0b030', '#3b2414', '#3aa0ff'][i % 10], job: 'cidadao',
+    expr: ['feliz', 'sorriso', 'piscada', 'feliz', 'sapeca', 'surpreso', 'feliz', 'sorriso', 'feliz', 'piscada'][i % 10],
+    shirtPattern: ['listras', 'liso', 'estrela', 'raio', 'coracao', 'bolinhas', 'liso', 'listras', 'estrela', 'liso'][i % 10],
+    shirt2: ['#ffffff', '#ffffff', '#ffd34a', '#ffd34a', '#ff4a4a', '#ffffff', '#ffffff', '#333333', '#ffffff', '#ffffff'][i % 10],
+    accessory: ['oculos', 'nenhum', 'laco', 'bone', 'nenhum', 'fones', 'tiara', 'nenhum', 'bone', 'nenhum'][i % 10],
+    accColor: ['#ff4a4a', '#ff4a4a', '#ff7ad9', '#2fbf5b', '#ffd34a', '#3aa0ff', '#b05aff', '#ff4a4a', '#ff4a4a', '#ffd34a'][i % 10],
+    shoes: ['#ffffff', '#ff4a4a', '#ffffff', '#333333', '#ff7ad9', '#ffffff', '#ffffff', '#3aa0ff', '#ffffff', '#ffd34a'][i % 10],
   };
   const rig = makeRig(look); rig.group.scale.setScalar(0.82); scene.add(rig.group);
   const tag = textSprite(KID_NAMES[i], '#bfe6ff'); tag.position.y = 3.4 / 0.82; rig.group.add(tag);
@@ -1088,6 +1232,7 @@ function updateDayNight(dt) {
   const night = 1 - f;
   lampMat.emissive.setRGB(night, night * 0.85, night * 0.4);
   winMat.emissive.setRGB(night * 0.95, night * 0.72, night * 0.3);
+  glassMat.emissive.setRGB(night * 0.6, night * 0.55, night * 0.3);
   headMat.emissive.setRGB(night, night * 0.95, night * 0.7);
   tailMat.emissive.setRGB(night * 0.8, 0, 0);
   for (const l of plazaLights) l.intensity = night * 25;
@@ -1296,7 +1441,7 @@ panel.addEventListener('pointerdown', e => e.stopPropagation());
 
 const SKINS = ['#ffdbac', '#f1c27d', '#e0ac69', '#c68642', '#8d5524', '#5a3a1e'];
 const COLORS = ['#ff4a4a', '#ff9a3a', '#ffd34a', '#2fbf5b', '#3aa0ff', '#1f3f8f', '#b05aff', '#ff7ad9', '#ffffff', '#333333', '#8a5a2b', '#2b3a55'];
-const HAIRS = [['nenhum', 'Careca', '🥚'], ['curto', 'Curto', '💇'], ['comprido', 'Comprido', '👩'], ['tranca', 'Trança', '🎀'], ['moicano', 'Moicano', '🦔']];
+const HAIRS = [['nenhum', 'Careca', '🥚'], ['curto', 'Curto', '💇'], ['comprido', 'Comprido', '👩'], ['cacheado', 'Cacheado', '🦱'], ['espetado', 'Espetado', '🌵'], ['tranca', 'Trança', '🎀'], ['chiquinhas', 'Chiquinhas', '👧'], ['coque', 'Coque', '🍥'], ['moicano', 'Moicano', '🦔']];
 const HAIR_COLORS = ['#111111', '#3b2414', '#7a4a2a', '#e0b030', '#d0502a', '#ff7ad9', '#3aa0ff', '#eeeeee'];
 
 function el(html) { const d = document.createElement('div'); d.innerHTML = html.trim(); return d.firstChild; }
@@ -1325,18 +1470,32 @@ function renderPanel(name) {
     const inp = el(`<input maxlength="14" value="${(save.name || '').replace(/"/g, '')}">`);
     inp.addEventListener('change', () => { save.name = inp.value.trim() || 'Jogador'; persist(); setNameTag(); });
     panelBody.appendChild(inp);
+    const pick = (field, val, resetJob = false) => { save[field] = val; if (resetJob) save.job = 'cidadao'; persist(); refreshPlayerLook(); rerender(); };
+    const grid = (list, field, resetJob = false) => { const g = el('<div class="grid"></div>'); for (const [id, label, icon] of list) g.appendChild(bigButton(icon, label, save[field] === id, () => pick(field, id, resetJob))); panelBody.appendChild(g); };
+    panelBody.appendChild(section('Rosto'));
+    grid(EXPRESSIONS, 'expr');
     panelBody.appendChild(section('Pele'));
-    panelBody.appendChild(swatches(SKINS, save.skin, c => { save.skin = c; persist(); refreshPlayerLook(); rerender(); }));
+    panelBody.appendChild(swatches(SKINS, save.skin, c => pick('skin', c)));
     panelBody.appendChild(section('Cabelo'));
     const g = el('<div class="grid"></div>');
     for (const [id, label, icon] of HAIRS) g.appendChild(bigButton(icon, label, save.hair === id, () => { save.hair = id; persist(); refreshPlayerLook(); rerender(); }));
     panelBody.appendChild(g);
     panelBody.appendChild(section('Cor do cabelo'));
     panelBody.appendChild(swatches(HAIR_COLORS, save.hairColor, c => { save.hairColor = c; persist(); refreshPlayerLook(); rerender(); }));
+    panelBody.appendChild(section('Acessório'));
+    grid(ACCESSORIES, 'accessory');
+    panelBody.appendChild(section('Cor do acessório'));
+    panelBody.appendChild(swatches(COLORS, save.accColor, c => pick('accColor', c)));
     panelBody.appendChild(section('Camiseta'));
-    panelBody.appendChild(swatches(COLORS, save.shirt, c => { save.shirt = c; save.job = 'cidadao'; persist(); refreshPlayerLook(); rerender(); }));
+    panelBody.appendChild(swatches(COLORS, save.shirt, c => pick('shirt', c, true)));
+    panelBody.appendChild(section('Estampa'));
+    grid(SHIRT_PATTERNS, 'shirtPattern', true);
+    panelBody.appendChild(section('Cor da estampa'));
+    panelBody.appendChild(swatches(COLORS, save.shirt2, c => pick('shirt2', c, true)));
     panelBody.appendChild(section('Calça'));
-    panelBody.appendChild(swatches(COLORS, save.pants, c => { save.pants = c; save.job = 'cidadao'; persist(); refreshPlayerLook(); rerender(); }));
+    panelBody.appendChild(swatches(COLORS, save.pants, c => pick('pants', c, true)));
+    panelBody.appendChild(section('Tênis'));
+    panelBody.appendChild(swatches(COLORS, save.shoes, c => pick('shoes', c)));
   }
   if (name === 'houses') {
     panelTitle.textContent = '🏠 Casas';
