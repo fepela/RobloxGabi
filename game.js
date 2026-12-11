@@ -1542,6 +1542,7 @@ function dressBack(rig, look) {
     }
     rig.backFlame = fl;
   }
+  if (kind !== 'jato') { mergeChildren(g); for (const p of rig.backParts) mergeChildren(p); }
 }
 function animateBack(rig, t, speed, mode) {
   if (!rig.backG) return;
@@ -2321,18 +2322,20 @@ const xmasLights = [];
     const c = new THREE.Mesh(new THREE.ConeGeometry(3.0 - k * 0.5, 2.4, 10), mat(k % 2 ? '#1f8a3a' : '#23a046'));
     c.position.set(tx, 2.2 + k * 1.45, tz); c.castShadow = true; xmas.add(c);
   }
-  const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.7), new THREE.MeshBasicMaterial({ color: '#ffe04a' })); star.position.set(tx, 9.9, tz); xmas.add(star); xmas.userData.star = star;
+  const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.7), new THREE.MeshBasicMaterial({ color: '#ffe04a' })); star.position.set(tx, 9.9, tz); star.userData.keep = true; xmas.add(star); xmas.userData.star = star;
   const cols = ['#ff3b3b', '#ffd34a', '#3aa0ff', '#ff7ad9', '#ffffff'];
+  const bulbs = new THREE.InstancedMesh(new THREE.SphereGeometry(0.2, 8, 6), new THREE.MeshBasicMaterial({ color: '#ffffff' }), 46);
+  const mtx = new THREE.Matrix4();
   for (let i = 0; i < 46; i++) {
-    const k = i % 5, y = 1.8 + (i / 46) * 7.4, r = 2.9 * (1 - (y - 1.4) / 9.2) + 0.15, a = i * 2.39;
-    const m = new THREE.MeshBasicMaterial({ color: cols[i % 5] });
-    const b = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 6), m); b.position.set(tx + Math.cos(a) * r, y, tz + Math.sin(a) * r); xmas.add(b); xmasLights.push(m);
-    void k;
+    const y = 1.8 + (i / 46) * 7.4, r = 2.9 * (1 - (y - 1.4) / 9.2) + 0.15, a = i * 2.39;
+    bulbs.setMatrixAt(i, mtx.makeTranslation(tx + Math.cos(a) * r, y, tz + Math.sin(a) * r)); bulbs.setColorAt(i, new THREE.Color(cols[i % 5]));
   }
+  xmas.add(bulbs); xmasLights.push(bulbs);
   for (let i = 0; i < 6; i++) {
     const a = i * 1.05 + 0.3, gx = tx + Math.cos(a) * 3.3, gz = tz + Math.sin(a) * 3.3, c = cols[i % 5];
     box(0.9, 0.7, 0.9, c === '#ffffff' ? '#2fbf5b' : c, gx, 0.35, gz, xmas); box(0.95, 0.15, 0.2, '#ffffff', gx, 0.45, gz, xmas); box(0.2, 0.15, 0.95, '#ffffff', gx, 0.45, gz, xmas);
   }
+  mergeChildren(xmas);
   circleColliders.push({ x: tx, z: tz, r: 3.0 });
 }
 // Papai Noel
@@ -2379,11 +2382,16 @@ function updateXmas(dt, t) {
   santa.rig.group.visible = on && santaNear;
   if (!on) { santa.cd = 99; for (const g of gifts) g.group.visible = false; return; }
   xmas.userData.star.rotation.y = t;
-  for (let i = 0; i < xmasLights.length; i++) xmasLights[i].color.setHSL(((i * 0.13) + Math.floor(t * 2) * 0.2) % 1, 0.9, 0.6);
+  if (Math.floor(t * 2) !== xmas.userData.tick) {
+    xmas.userData.tick = Math.floor(t * 2);
+    const bl = xmasLights[0], c = new THREE.Color();
+    for (let i = 0; i < 46; i++) bl.setColorAt(i, c.setHSL(((i * 0.13) + xmas.userData.tick * 0.2) % 1, 0.9, 0.6));
+    bl.instanceColor.needsUpdate = true;
+  }
   const v = player.vehicle, pr = v ? v.radius * 0.7 : 1.6;
   for (const g of gifts) {
     if (!g.on) { g.group.visible = false; g.respawn -= dt; if (g.respawn <= 0) placeGift(g); continue; }
-    g.group.visible = Math.hypot(g.group.position.x - camera.position.x, g.group.position.z - camera.position.z) < 120;
+    g.group.visible = Math.hypot(g.group.position.x - camera.position.x, g.group.position.z - camera.position.z) < 75;
     g.group.rotation.y = t * 0.8 + g.ph; g.group.position.y = Math.sin(t * 2 + g.ph) * 0.12;
     if (Math.hypot(player.pos.x - g.group.position.x, player.pos.z - g.group.position.z) < pr && player.pos.y < 3) {
       g.on = false; g.respawn = rand(120, 200);
