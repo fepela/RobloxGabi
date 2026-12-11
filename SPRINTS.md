@@ -188,3 +188,16 @@ sem perder o desempenho no tablet.
 - [x] Lojas e prédios públicos: janelas não ficam mais por cima da placa (como na Escola), janelões no térreo dos dois lados da porta, moldura e toldo na entrada, vasos de planta e base de pedra
 - [x] Tela inicial mostra a versão (ex.: "Versão 42 · 11/12/2026") no canto de baixo, para conferir se o tablet já atualizou. O script bump.sh sobe a versão a cada entrega.
 - [x] Correção: o personagem às vezes ficava andando sozinho depois de usar o joystick e girar a câmera ao mesmo tempo. Agora o joystick confere quais dedos ainda estão na tela e solta sozinho
+
+## Sprint 23: Delegacia nova e câmera em 1ª pessoa 🚓👀 (Versão 44)
+- [x] Câmera em 1ª pessoa quando entra nos lugares (dá para desligar nas Configurações: "🎥 Primeira pessoa dentro dos lugares")
+- [x] Delegacia nova e bem maior: 2 andares, marquise com luzes de sirene piscando, bandeiras e viaturas na frente
+- [x] Janelas de vidro de verdade: de dentro dá para ver a rua lá fora
+- [x] Recepção com balcão, computadores, policial, cadeiras de espera, bebedouro, brasão no chão e mural de "Procurados"
+- [x] 3 celas com grade e beliche: dá para trancar a cela por dentro (🔒) e o policial abre com a chave por fora
+- [x] Fuga pela grade do teto da cela: rasteje pelo duto de ventilação e caia do lado de fora 🕳️
+- [x] Copa com rosquinhas 🍩, café, geladeira, sofá e TV
+- [x] Escada até o 2º andar (mezanino) com escritórios, mesa de reunião com mapa, armários e sala do chefe
+- [x] Escada de marinheiro até o heliponto no telhado, com helicóptero da polícia que pousa e decola de lá 🚁
+- [x] Quadra de basquete cercada no pátio: pegue a bola e arremesse (cesta de 3 pontos de longe!) 🏀
+- [x] Novas missões e figurinhas: Trancado na cela 🔒, Grande fuga 🕳️, Cestinha 🏀 e Heliponto 🚁

@@ -249,6 +249,7 @@ function addSign(text, x, y, z, rotY, width = 8, bg, fg, icon) {
   scene.add(m);
   return m;
 }
+const nearTags = []; // nomes em cima de crianças e pets: somem quando chegam muito perto na 1ª pessoa
 function textSprite(text, color = '#fff', size = 1) {
   const tex = canvasTex(256, 64, (g, w, h) => {
     g.font = 'bold 40px Trebuchet MS, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -446,11 +447,318 @@ for (const [x, z] of [[-14, -14], [14, -14], [-14, 14], [14, 14]]) {
 }
 
 // ---- Prédios principais em volta da praça -------------------------------
-const pol = building({ name: 'Delegacia', x: 50, z: -48, w: 24, d: 16, h: 6.5, wall: '#2f4f8f', trim: '#ffffff', roof: '#1f2f55', facing: 'w', sign: 'DELEGACIA', signBg: '#1f3f8f', signFg: '#fff', icon: '🚓' });
-places.delegacia = { x: pol.door.x - 2, z: pol.door.z, label: 'Delegacia', icon: '🚓' };
-box(8, 1.2, 1.2, '#6b4a2b', 50, 0.6, -44); // desk
-for (let i = 0; i < 6; i++) box(0.15, 4, 0.15, '#777', 56 + i * 0.9, 2, -53); // cell bars
-box(5.5, 4, 0.2, '#777', 58.5, 4.1, -53);
+// ---- Delegacia: 2 andares, recepção, celas com duto de fuga, quadra de basquete e heliponto ----
+const POL = { X0: 37, X1: 66, Z0: -64, Z1: -34, H: 10, F2: 5.2, CEIL: 4.3, MX: 50.2, DUCT_X: 58.5, plats: [], cells: [], hoops: [], lights: [], score: 0 };
+{
+  const { X0, X1, Z0, Z1, H, F2, CEIL, MX } = POL;
+  const T = 0.25; // cada parede tem duas camadas: azul por fora e clarinha por dentro
+  const outM = mat('#2f4f8f'), inM = mat('#e9edf3'), trimM = mat('#ffffff'), darkM = mat('#1f2f55'), barM = mat('#5a606b');
+  const glassP = new THREE.MeshLambertMaterial({ color: '#d4ecff', transparent: true, opacity: 0.22, depthWrite: false });
+  const colY = (minX, maxX, minZ, maxZ, minY, maxY) => colliders.push({ minX, maxX, minZ, maxZ, minY, maxY });
+  const upper = new THREE.Group(); upper.userData.noBatch = true; scene.add(upper); POL.upper = upper;
+  const roofG = new THREE.Group(); roofG.userData.noBatch = true; scene.add(roofG);
+  // parede com buracos: janelas de vidro de verdade (dá para ver lá fora) e portas
+  function pWall(ax, c, out, a0, a1, holes) {
+    const B = (u0, u1, v0, v1, m, cc, th, sh = false) => {
+      if (u1 - u0 < 0.02 || v1 - v0 < 0.02) return null;
+      const u = (u0 + u1) / 2, v = (v0 + v1) / 2;
+      return ax === 'x' ? box(u1 - u0, v1 - v0, th, m, u, v, cc, scene, sh) : box(th, v1 - v0, u1 - u0, m, cc, v, u, scene, sh);
+    };
+    for (const [m, cc] of [[outM, c + out * T / 2], [inM, c - out * T / 2]]) {
+      let cur = a0;
+      const sh = m === outM;
+      for (const h of holes) {
+        B(cur, h.u0, 0, H, m, cc, T, sh);
+        let vv = 0;
+        for (const [v0, v1] of h.v) { B(h.u0, h.u1, vv, v0, m, cc, T, sh); vv = v1; }
+        B(h.u0, h.u1, vv, H, m, cc, T, sh);
+        cur = h.u1;
+      }
+      B(cur, a1, 0, H, m, cc, T, sh);
+    }
+    const th = 2 * T + 0.08, fr = 0.12;
+    for (const h of holes) for (const [v0, v1, bars] of h.v) {
+      if (h.door) continue;
+      B(h.u0, h.u1, v0, v1, glassP, c, 0.06);
+      B(h.u0 - 0.08, h.u1 + 0.08, v0 - 0.06, v0 + fr, trimM, c + out * 0.12, th + 0.24); // peitoril
+      B(h.u0, h.u1, v1 - fr, v1, trimM, c, th);
+      B(h.u0, h.u0 + fr, v0, v1, trimM, c, th); B(h.u1 - fr, h.u1, v0, v1, trimM, c, th);
+      if (bars) for (let u = h.u0 + 0.26; u < h.u1 - 0.12; u += 0.26) B(u - 0.035, u + 0.035, v0, v1, barM, c - out * 0.18, 0.07);
+      else if (h.u1 - h.u0 > 2) B((h.u0 + h.u1) / 2 - 0.05, (h.u0 + h.u1) / 2 + 0.05, v0, v1, trimM, c, th);
+    }
+  }
+  const lw = [[1.2, 4.0], [6.2, 9.0]], uw = [[6.4, 8.6]], gw = [[1.2, 3.6], [6.4, 8.6]];
+  // oeste (frente, com a porta principal)
+  pWall('z', X0, -1, Z0, Z1, [
+    { u0: -61.5, u1: -58.5, v: lw }, { u0: -56.5, u1: -53.5, v: lw }, { u0: -50.7, u1: -47.3, v: [[0, 3.6]], door: true },
+    { u0: -44.5, u1: -41.5, v: lw }, { u0: -39.5, u1: -36.5, v: lw }]);
+  // norte (o duto de ventilação sai por aqui)
+  pWall('x', Z0, -1, X0, X1, [
+    { u0: 39.5, u1: 42.5, v: lw }, { u0: 45, u1: 48, v: lw }, { u0: 52, u1: 55, v: [[1.4, 3.4], [6.4, 8.6]] },
+    { u0: POL.DUCT_X - 0.45, u1: POL.DUCT_X + 0.45, v: [[4.4, 5.0]], door: true },
+    { u0: 61.6, u1: 64.6, v: [[2.4, 3.6, true], [6.4, 8.6]] }]);
+  // leste (janelinhas com grade nas celas)
+  pWall('z', X1, 1, Z0, Z1, [
+    { u0: -62.1, u1: -60.5, v: [[2.4, 3.6, true], [6.4, 8.6]] }, { u0: -57.2, u1: -55.6, v: [[2.4, 3.6, true], [6.4, 8.6]] },
+    { u0: -52.3, u1: -50.7, v: [[2.4, 3.6, true], [6.4, 8.6]] }, { u0: -46, u1: -43, v: gw }, { u0: -40, u1: -37, v: gw }]);
+  // sul (porta dos fundos para a quadra)
+  pWall('x', Z1, 1, X0, X1, [
+    { u0: 40, u1: 43, v: [[6.2, 9.0]] }, { u0: 45, u1: 48, v: [[6.2, 9.0]] }, { u0: 52, u1: 55, v: gw },
+    { u0: 56.3, u1: 59.7, v: [[0, 3.6]], door: true }, { u0: 61.5, u1: 64.5, v: gw }]);
+  for (const c of [[X0 - 0.25, X0 + 0.25, Z0 - 0.25, -50.7], [X0 - 0.25, X0 + 0.25, -47.3, Z1 + 0.25], [X1 - 0.25, X1 + 0.25, Z0 - 0.25, Z1 + 0.25],
+    [X0 - 0.25, X1 + 0.25, Z0 - 0.25, Z0 + 0.25], [X0 - 0.25, 56.3, Z1 - 0.25, Z1 + 0.25], [59.7, X1 + 0.25, Z1 - 0.25, Z1 + 0.25]]) colY(c[0], c[1], c[2], c[3], undefined, H);
+  // faixas brancas, rodapé escuro e cornija
+  const W = X1 - X0, D = Z1 - Z0, cx = (X0 + X1) / 2, cz = (Z0 + Z1) / 2;
+  for (const [y, hh, m, o] of [[5.2, 0.4, trimM, 0.12], [0.22, 0.45, darkM, 0.06], [H - 0.15, 0.3, trimM, 0.18]]) {
+    box(W + 0.5 + 2 * o, hh, 0.1, m, cx, y, Z0 - 0.25 - o, scene, false);
+    box(0.1, hh, D + 0.5, m, X1 + 0.25 + o, y, cz, scene, false);
+    if (y > 1) { box(0.1, hh, D + 0.5, m, X0 - 0.25 - o, y, cz, scene, false); box(W + 0.5 + 2 * o, hh, 0.1, m, cx, y, Z1 + 0.25 + o, scene, false); continue; }
+    for (const [a, b2] of [[Z0 - 0.25, -50.9], [-47.1, Z1 + 0.25]]) box(0.1, hh, b2 - a, m, X0 - 0.25 - o, y, (a + b2) / 2, scene, false);
+    for (const [a, b2] of [[X0 - 0.25, 56.1], [59.9, X1 + 0.25]]) box(b2 - a, hh, 0.1, m, (a + b2) / 2, y, Z1 + 0.25 + o, scene, false);
+  }
+  // pisos: lajotas no térreo
+  const tiles = canvasTex(64, 64, (g, w, h) => { g.fillStyle = '#e4e7ec'; g.fillRect(0, 0, w, h); g.fillStyle = '#cfd5de'; g.fillRect(0, 0, w / 2, h / 2); g.fillRect(w / 2, h / 2, w / 2, h / 2); g.strokeStyle = '#b8c0cc'; g.strokeRect(0, 0, w, h); });
+  tiles.wrapS = tiles.wrapT = THREE.RepeatWrapping; tiles.repeat.set(14, 15);
+  const fl = new THREE.Mesh(new THREE.PlaneGeometry(W - 0.5, D - 0.5), new THREE.MeshLambertMaterial({ map: tiles }));
+  fl.rotation.x = -Math.PI / 2; fl.position.set(cx, 0.03, cz); fl.receiveShadow = true; scene.add(fl);
+  // brasão no chão da recepção
+  const emb = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 4.4), new THREE.MeshLambertMaterial({ transparent: true, map: canvasTex(128, 128, (g) => {
+    g.fillStyle = '#1f3f8f'; g.beginPath(); g.arc(64, 64, 62, 0, 7); g.fill(); g.strokeStyle = '#ffd34a'; g.lineWidth = 6; g.stroke();
+    g.fillStyle = '#ffd34a'; g.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? 18 : 40; g.lineTo(64 + Math.cos(a) * r, 64 + Math.sin(a) * r); } g.fill();
+    g.fillStyle = '#fff'; g.font = 'bold 13px sans-serif'; g.textAlign = 'center'; g.fillText('VILA GABI', 64, 112);
+  }) }));
+  emb.rotation.x = -Math.PI / 2; emb.rotation.z = -Math.PI / 2; emb.position.set(41.5, 0.04, -49); scene.add(emb);
+
+  // ---- entrada: marquise, colunas, escadinha, bandeiras e luzes de sirene
+  box(3.4, 0.3, 7.6, trimM, X0 - 1.7, 4.05, -49); box(3.5, 0.12, 7.7, darkM, X0 - 1.7, 3.85, -49, scene, false);
+  for (const z of [-52.4, -45.6]) { box(0.45, 3.9, 0.45, trimM, X0 - 3.0, 1.95, z); circleColliders.push({ x: X0 - 3.0, z, r: 0.35 }); }
+  box(2.4, 0.16, 7.6, '#c9ccd2', X0 - 1.2, 0.08, -49, scene, false);
+  for (const [z, c] of [[-46.2, '#2a62ff'], [-51.8, '#ff3030']]) {
+    const lm = new THREE.MeshLambertMaterial({ color: c, emissive: '#000' });
+    const l = new THREE.Mesh(boxGeo, lm); l.scale.set(0.5, 0.3, 0.7); l.position.set(X0 - 3.0, 4.35, z); l.userData.noBatch = true; scene.add(l);
+    POL.lights.push({ m: lm, c, ph: z < -49 ? 0 : 1 });
+  }
+  for (const [z, c1, c2] of [[-55.5, '#1f3f8f', '#ffffff'], [-42.5, '#3fb34a', '#ffd34a']]) {
+    box(0.15, 7, 0.15, '#d9d9d9', 33.2, 3.5, z); box(0.06, 1.1, 1.8, c1, 33.2, 6.35, z + 0.95, scene, false); box(0.07, 0.4, 1.8, c2, 33.2, 6.35, z + 0.95, scene, false);
+    circleColliders.push({ x: 33.2, z, r: 0.2 });
+  }
+  const sg = addSign('DELEGACIA', X0 - 0.32, 4.95, -49, -Math.PI / 2, 7, '#1f3f8f', '#fff', '🚓');
+
+  // ---- recepção (balcão, computadores, cadeiras de espera, mural de procurados)
+  box(1.0, 1.1, 8, darkM, 45, 0.55, -49); box(1.4, 0.1, 8.4, '#d9c7a5', 45, 1.15, -49);
+  box(0.06, 0.5, 6.5, '#ffd34a', 44.48, 0.6, -49, scene, false);
+  addCollider(44.3, 45.7, -53.2, -44.8);
+  for (const z of [-51, -47]) {
+    box(0.1, 0.55, 0.8, '#1d1d24', 45.35, 1.6, z); box(0.04, 0.45, 0.7, '#59b4ff', 45.42, 1.62, z, scene, false); box(0.3, 0.12, 0.3, '#333', 45.3, 1.26, z, scene, false);
+    box(0.7, 0.12, 0.7, '#222', 46.6, 0.75, z); box(0.12, 0.8, 0.7, '#222', 47.0, 1.2, z); box(0.12, 0.7, 0.12, '#444', 46.6, 0.35, z, scene, false);
+  }
+  box(0.25, 0.12, 0.25, '#ffd34a', 44.9, 1.27, -49.8, scene, false); // campainha
+  { const rs = addSign('RECEPÇÃO', 45, 3.7, -49, -Math.PI / 2, 4, '#ffffff', '#1f3f8f', '🛎️'); rs.material.side = THREE.DoubleSide; }
+  for (let i = 0; i < 5; i++) {
+    const x = 38.6 + i * 1.1;
+    box(0.95, 0.12, 0.8, '#2a62ff', x, 0.55, -63.1); box(0.95, 0.8, 0.12, '#2a62ff', x, 1.0, -63.5); box(0.08, 0.5, 0.6, '#555', x, 0.25, -63.1, scene, false);
+  }
+  addCollider(38, 44.1, -63.75, -62.65);
+  for (const [x, z] of [[38, -38.2], [49.3, -63], [38, -59.5 + 0.5]]) { box(0.8, 0.8, 0.8, '#e8e4dc', x, 0.4, z); box(0.9, 1.1, 0.9, '#3fae45', x, 1.35, z); box(0.6, 0.6, 0.6, '#4cc456', x, 2.1, z); circleColliders.push({ x, z, r: 0.5 }); }
+  box(0.6, 1.2, 0.6, '#dfe6ee', 47.5, 0.6, -63.2); box(0.45, 0.6, 0.45, '#7fd0ff', 47.5, 1.5, -63.2); addCollider(47.2, 47.8, -63.75, -62.9); // bebedouro
+  // mural "procurados" na parede da carceragem
+  box(0.08, 1.6, 3, '#b98a52', 50.0, 2.3, -60.5);
+  const wanted = canvasTex(128, 64, (g) => { g.fillStyle = '#f3e7c9'; g.fillRect(0, 0, 128, 64); g.fillStyle = '#7a3b14'; g.font = 'bold 13px sans-serif'; g.textAlign = 'center'; g.fillText('PROCURADO', 64, 15); g.fillStyle = '#5bb04a'; g.fillRect(44, 20, 40, 30); g.fillStyle = '#e33'; g.fillRect(52, 30, 8, 6); g.fillRect(68, 30, 8, 6); g.fillStyle = '#7a3b14'; g.font = '10px sans-serif'; g.fillText('ZUMBI • 10 🪙', 64, 60); });
+  for (const z of [-61.4, -59.6]) { const p = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.7), new THREE.MeshLambertMaterial({ map: wanted })); p.rotation.y = -Math.PI / 2; p.position.set(49.94, 2.4, z); scene.add(p); }
+
+  // ---- parede da carceragem / copa (térreo, embaixo do mezanino)
+  const part = (z0, z1) => { box(0.3, CEIL, z1 - z0, inM, MX, CEIL / 2, (z0 + z1) / 2); addCollider(MX - 0.15, MX + 0.15, z0, z1); };
+  part(Z0 + 0.25, -57.5); part(-54.5, -44.5); part(-41.5, -37.0);
+  for (const [z0, z1] of [[-57.5, -54.5], [-44.5, -41.5]]) box(0.3, CEIL - 3.4, z1 - z0, inM, MX, 3.4 + (CEIL - 3.4) / 2, (z0 + z1) / 2);
+  { const cs = addSign('CELAS', MX - 0.17, 3.85, -56, -Math.PI / 2, 2.2, '#1f3f8f', '#fff', '🔒'); cs.scale.set(1, 1, 1); }
+  addSign('COPA', MX - 0.17, 3.85, -43, -Math.PI / 2, 2.2, '#ff8a2a', '#fff', '☕');
+  box(X1 - 0.25 - MX, CEIL, 0.25, inM, (MX + X1 - 0.25) / 2, CEIL / 2, -49.05); addCollider(MX, X1, -49.2, -48.9);
+
+  // ---- celas: grades, portas que trancam por dentro, beliche e o duto no teto
+  const cellZ = [[-63.75, -58.85], [-58.85, -53.95], [-53.95, -49.2]];
+  const BX = 60.5;
+  const bars = (z0, z1, par = scene, x = BX) => { for (let z = z0 + 0.15; z < z1 - 0.05; z += 0.3) box(0.08, CEIL - 0.1, 0.08, barM, x, (CEIL - 0.1) / 2, z, par, false); box(0.14, 0.14, z1 - z0, barM, x, 0.1, (z0 + z1) / 2, par, false); box(0.14, 0.14, z1 - z0, barM, x, 2.3, (z0 + z1) / 2, par, false); box(0.14, 0.14, z1 - z0, barM, x, CEIL - 0.1, (z0 + z1) / 2, par, false); };
+  let prevZ = Z0 + 0.25;
+  cellZ.forEach(([z0, z1], i) => {
+    const zc = (z0 + z1) / 2;
+    bars(prevZ, zc - 0.85); colY(BX - 0.15, BX + 0.15, prevZ, zc - 0.85, undefined, CEIL);
+    prevZ = zc + 0.85;
+    if (i < 2) { box(X1 - 0.25 - BX, CEIL, 0.25, inM, (BX + X1 - 0.25) / 2, CEIL / 2, z1); addCollider(BX, X1, z1 - 0.13, z1 + 0.13); }
+    const door = new THREE.Group(); door.userData.noBatch = true; scene.add(door);
+    bars(zc - 0.85, zc + 0.85, door, BX - 0.14);
+    box(0.1, 0.5, 0.25, '#2f2f36', BX - 0.22, 1.25, zc - 0.7, door, false);
+    const dc = { minX: BX - 0.25, maxX: BX + 0.15, minZ: zc - 0.85, maxZ: zc + 0.85, off: true, maxY: CEIL };
+    colliders.push(dc);
+    // beliche, privada e pia
+    const bm = '#7a8696';
+    for (const [x, zz] of [[64.35, z0 + 0.35], [65.6, z0 + 0.35], [64.35, z0 + 2.45], [65.6, z0 + 2.45]]) box(0.12, 2.6, 0.12, bm, x, 1.3, zz, scene, false);
+    for (const y of [0.2, 1.78]) { box(1.4, 0.12, 2.2, bm, 64.98, y, z0 + 1.4); box(1.25, 0.16, 2.0, '#e8eef6', 64.98, y + 0.14, z0 + 1.4, scene, false); box(1.0, 0.14, 0.45, '#ffffff', 64.98, y + 0.28, z0 + 0.65, scene, false); }
+    POL.plats.push({ minX: 64.25, maxX: 65.75, minZ: z0 + 0.25, maxZ: z0 + 2.55, top: 0.45 }, { minX: 64.25, maxX: 65.75, minZ: z0 + 0.25, maxZ: z0 + 2.55, top: 2.08 });
+    box(0.6, 0.45, 0.65, '#ffffff', 65.3, 0.22, z1 - 0.8); box(0.25, 0.6, 0.65, '#ffffff', 65.62, 0.6, z1 - 0.8, scene, false); circleColliders.push({ x: 65.3, z: z1 - 0.8, r: 0.35 });
+    box(0.5, 0.15, 0.5, '#d9dee6', 65.5, 1.0, z1 - 1.8, scene, false);
+    // grade do duto no teto da cela
+    const vx = 62.4, vz = zc + 0.9;
+    const vent = new THREE.Group(); vent.position.set(vx, CEIL - 0.03, vz); vent.userData.noBatch = true; vent.userData.keep = true; upper.add(vent);
+    box(1.1, 0.06, 1.1, '#6d757f', 0, 0, 0, vent, false); for (let k = -2; k <= 2; k++) box(1.0, 0.07, 0.07, '#2c3138', 0, -0.03, k * 0.2, vent, false);
+    mergeChildren(door); mergeChildren(vent);
+    POL.cells.push({ i, z0, z1, zc, door, dc, locked: false, k: 0, vx, vz, vent, x0: BX + 0.15, x1: X1 - 0.25 });
+  });
+  bars(prevZ, -49.2); colY(BX - 0.15, BX + 0.15, prevZ, -49.2, undefined, CEIL);
+  addSign('CADEIA', BX - 0.3, 3.75, -56.4, -Math.PI / 2, 2.4, '#222', '#ffd34a', '⛓️');
+
+  // ---- copa: mesa com rosquinhas, café, geladeira, sofá e TV
+  box(2.4, 0.12, 1.3, '#d9c7a5', 56, 1.0, -42); box(0.12, 1.0, 0.12, '#666', 55, 0.5, -42, scene, false); box(0.12, 1.0, 0.12, '#666', 57, 0.5, -42, scene, false); addCollider(54.8, 57.2, -42.65, -41.35);
+  box(0.9, 0.2, 0.6, '#ffffff', 55.7, 1.16, -42); for (let k = 0; k < 4; k++) box(0.22, 0.1, 0.22, ['#ff8ad0', '#c27a3a', '#ff8ad0', '#ffd34a'][k], 55.4 + (k % 2) * 0.32, 1.31, -42.15 + (k > 1 ? 0.3 : 0), scene, false);
+  box(0.16, 0.2, 0.16, '#ffffff', 56.8, 1.16, -41.8, scene, false);
+  for (const [x, z] of [[54.4, -42], [57.6, -42], [56, -43.2], [56, -40.8]]) { box(0.55, 0.12, 0.55, '#ff8a2a', x, 0.7, z); box(0.1, 0.7, 0.1, '#666', x, 0.35, z, scene, false); }
+  POL.donut = { x: 56, z: -42 };
+  box(4.6, 1.0, 0.7, '#cfd5de', 63.3, 0.5, -48.5); box(4.7, 0.08, 0.8, '#3a3f48', 63.3, 1.04, -48.5); addCollider(61, 65.75, -48.9, -48.1);
+  box(0.6, 0.7, 0.5, '#2f2f36', 64.8, 1.43, -48.6); box(0.3, 0.12, 0.2, '#ff3030', 64.8, 1.6, -48.33, scene, false); box(0.8, 0.45, 0.5, '#e9edf3', 62.6, 1.3, -48.6);
+  box(1.0, 2.2, 0.8, '#f4f6f8', 51.3, 1.1, -48.4); box(0.06, 1.0, 0.06, '#999', 51.75, 1.4, -47.98, scene, false); addCollider(50.8, 51.8, -48.85, -47.95);
+  box(3.2, 0.5, 1.0, '#3b6bd0', 53.6, 0.45, -35.0); box(3.2, 0.8, 0.3, '#3b6bd0', 53.6, 1.0, -34.55); addCollider(52, 55.2, -35.5, -34.25);
+  box(0.12, 1.0, 1.7, '#111', 65.65, 2.2, -41.5); box(0.04, 0.85, 1.55, '#2a6ad6', 65.58, 2.2, -41.5, scene, false);
+
+  // ---- escada até o 2º andar (encostada na parede sul)
+  const NST = 13, SX = 38.5, SW = (MX - SX) / NST, SZ0 = -37.0, SZ1 = Z1 - 0.25;
+  for (let i = 1; i <= NST; i++) {
+    const x0 = SX + (i - 1) * SW, top = F2 * i / NST;
+    box(SW, top, SZ1 - SZ0, i % 2 ? '#c4cad3' : '#b5bcc6', x0 + SW / 2, top / 2, (SZ0 + SZ1) / 2);
+    box(SW, 0.06, SZ1 - SZ0 + 0.04, '#ffd34a', x0 + SW / 2, top + 0.01, (SZ0 + SZ1) / 2, scene, false);
+    POL.plats.push({ minX: x0, maxX: x0 + SW + 0.02, minZ: SZ0, maxZ: SZ1, top });
+  }
+  colY(SX + 2 * SW, MX, SZ0 - 0.12, SZ1, undefined, 0.7); // não dá para atravessar a escada por baixo
+  { // corrimão inclinado
+    const len = Math.hypot(MX - SX, F2), rail = box(len, 0.1, 0.1, trimM, (SX + MX) / 2, F2 / 2 + 1.0, SZ0 + 0.02, scene, false);
+    rail.rotation.z = Math.atan2(F2, MX - SX);
+    for (let i = 2; i <= NST; i += 2) box(0.08, 1.0, 0.08, trimM, SX + (i - 0.5) * SW, F2 * i / NST + 0.5, SZ0 + 0.02, scene, false);
+  }
+
+  // ---- 2º andar (mezanino): laje, teto da carceragem, guarda-corpo de vidro
+  const ceilM = new THREE.MeshLambertMaterial({ color: '#f4f4f0', emissive: '#7a7a76' });
+  box(X1 - 0.25 - MX, 0.1, D - 0.5, ceilM, (MX + X1 - 0.25) / 2, CEIL + 0.05, cz, upper, false);
+  box(X1 - 0.25 - MX, 0.2, D - 0.5, '#b49a74', (MX + X1 - 0.25) / 2, F2 - 0.1, cz, upper);
+  box(0.3, F2 - CEIL, D - 0.5, trimM, MX + 0.05, (F2 + CEIL) / 2, cz, upper, false);
+  POL.plats.push({ minX: MX - 0.05, maxX: X1 - 0.25, minZ: Z0 + 0.25, maxZ: Z1 - 0.25, top: F2 });
+  box(0.12, 0.1, -37.3 - Z0 - 0.25, trimM, MX + 0.05, F2 + 1.05, (Z0 + 0.25 - 37.3) / 2, upper, false);
+  for (let z = Z0 + 0.4; z < -37.2; z += 1.6) box(0.1, 1.05, 0.1, trimM, MX + 0.05, F2 + 0.52, z, upper, false);
+  box(0.05, 0.9, -37.3 - Z0 - 0.25, glassP, MX + 0.05, F2 + 0.5, (Z0 + 0.25 - 37.3) / 2, upper, false);
+  colY(MX - 0.3, MX + 0.2, Z0, -37.3, 4.5, 8);
+  // mesas de trabalho com computador
+  const desk = (x, z, rot) => {
+    box(2.0, 0.1, 1.0, '#d9c7a5', x, F2 + 0.8, z, upper); box(1.9, 0.75, 0.08, '#8a6a46', x, F2 + 0.4, z + (rot ? -0.42 : 0.42), upper, false);
+    box(0.7, 0.45, 0.06, '#1d1d24', x, F2 + 1.15, z + (rot ? 0.25 : -0.25), upper); box(0.62, 0.36, 0.03, '#59b4ff', x, F2 + 1.16, z + (rot ? 0.21 : -0.21), upper, false);
+    box(0.6, 0.1, 0.6, '#222', x, F2 + 0.55, z + (rot ? -0.95 : 0.95), upper); box(0.6, 0.6, 0.1, '#222', x, F2 + 0.9, z + (rot ? -1.25 : 1.25), upper, false);
+    colY(x - 1.0, x + 1.0, z - 0.5, z + 0.5, 4.5, 7);
+  };
+  desk(53.5, -60.5, false); desk(53.5, -55.5, true); desk(57.2, -60.5, false); desk(57.2, -55.5, true);
+  // mesa de reunião com mapa da cidade
+  box(3.6, 0.1, 2.0, '#8a6a46', 55.5, F2 + 0.8, -45, upper); box(3.4, 0.75, 1.8, '#6a4e30', 55.5, F2 + 0.4, -45, upper, false); colY(53.7, 57.3, -46, -44, 4.5, 7);
+  { const m = new THREE.Mesh(new THREE.PlaneGeometry(3.0, 1.6), new THREE.MeshLambertMaterial({ map: canvasTex(96, 52, (g) => { g.fillStyle = '#7cc46a'; g.fillRect(0, 0, 96, 52); g.fillStyle = '#555'; g.fillRect(0, 24, 96, 4); g.fillRect(46, 0, 4, 52); g.fillStyle = '#4fb4ff'; g.beginPath(); g.arc(20, 40, 8, 0, 7); g.fill(); g.fillStyle = '#e33'; g.fillRect(64, 8, 6, 6); }) })); m.rotation.x = -Math.PI / 2; m.position.set(55.5, F2 + 0.86, -45); upper.add(m); }
+  for (const [x, z] of [[53.2, -45], [57.8, -45], [55.5, -46.5], [55.5, -43.5]]) box(0.6, 0.6, 0.6, '#2a62ff', x, F2 + 0.3, z, upper);
+  // sala do chefe (com janela) e armários
+  const cw = (minX, maxX, minZ, maxZ) => { box(maxX - minX, H - F2, maxZ - minZ, inM, (minX + maxX) / 2, F2 + (H - F2) / 2, (minZ + maxZ) / 2, upper); colY(minX, maxX, minZ, maxZ, 4.5, H); };
+  cw(59.35, 59.65, Z0 + 0.25, -58.6); cw(59.35, 59.65, -56.6, -55); cw(59.35, X1 - 0.25, -55.15, -54.85);
+  box(0.3, H - F2 - 3.4, 2, inM, 59.5, F2 + 3.4 + (H - F2 - 3.4) / 2, -57.6, upper);
+  box(2.4, 0.12, 1.2, '#6a4020', 62.8, F2 + 0.85, -60, upper); box(2.3, 0.8, 1.1, '#4a2c14', 62.8, F2 + 0.42, -60, upper, false); colY(61.6, 64, -60.6, -59.4, 4.5, 7);
+  box(0.6, 0.15, 0.2, '#ffd34a', 62.8, F2 + 0.98, -59.5, upper, false);
+  box(0.8, 0.12, 0.8, '#7a1a1a', 62.8, F2 + 0.55, -61.3, upper); box(0.8, 1.2, 0.15, '#7a1a1a', 62.8, F2 + 1.1, -61.7, upper, false);
+  box(0.1, 3, 0.1, '#ccc', 65.2, F2 + 1.5, -63.2, upper, false); box(0.04, 0.8, 1.3, '#1f3f8f', 65.2, F2 + 2.5, -62.5, upper, false);
+  box(0.9, 1.1, 0.9, '#3a3f48', 60.3, F2 + 0.55, -63.2, upper); box(0.05, 0.3, 0.3, '#ffd34a', 60.3, F2 + 0.7, -62.72, upper, false); colY(59.8, 60.8, -63.75, -62.7, 4.5, 7);
+  { const s = addSign('CHEFE', 59.33, F2 + 3.0, -57.6, -Math.PI / 2, 1.8, '#1f3f8f', '#ffd34a', '⭐'); upper.add(s); }
+  for (let k = 0; k < 6; k++) { const x = 60.3 + k * 0.9; box(0.85, 2.0, 0.6, k % 2 ? '#5e7fb8' : '#4a6aa3', x, F2 + 1.0, -54.4, upper); box(0.06, 0.25, 0.04, '#ddd', x + 0.25, F2 + 1.1, -54.08, upper, false); }
+  colY(59.8, 65.75, -54.85, -54.05, 4.5, 8);
+  for (const [x, z] of [[51.2, -63], [65, -46.5]]) { box(0.8, 0.8, 0.8, '#e8e4dc', x, F2 + 0.4, z, upper); box(0.9, 1.1, 0.9, '#3fae45', x, F2 + 1.35, z, upper); colY(x - 0.5, x + 0.5, z - 0.5, z + 0.5, 4.5, 7); }
+  // escada de marinheiro até o heliponto
+  POL.ladder = { x: 65.0, z: -36.2 };
+  for (const dz of [-0.4, 0.4]) box(0.1, H + 0.6 - F2, 0.1, '#ffd34a', 65.5, F2 + (H + 0.6 - F2) / 2, -36.2 + dz, upper, false);
+  for (let y = F2 + 0.4; y < H + 0.5; y += 0.45) box(0.08, 0.06, 0.8, '#ffd34a', 65.5, y, -36.2, upper, false);
+  { const s = addSign('HELIPONTO', 64.7, F2 + 4.05, -34.33, Math.PI, 1.8, '#ffd34a', '#1f3f8f', '🚁'); upper.add(s); }
+
+  // ---- duto de ventilação (passa entre o teto da carceragem e o piso do 2º andar)
+  const ductW = new THREE.MeshBasicMaterial({ color: '#9aa3ad' }), ductF = new THREE.MeshBasicMaterial({ color: '#737c87' }), ductS = new THREE.MeshBasicMaterial({ color: '#868f9a' });
+  const tube = (x0, z0, x1, z1) => {
+    const lx = Math.abs(x1 - x0) + 0.9, lz = Math.abs(z1 - z0) + 0.9, mx = (x0 + x1) / 2, mz = (z0 + z1) / 2, alongX = Math.abs(x1 - x0) > Math.abs(z1 - z0);
+    box(lx, 0.04, lz, ductF, mx, 4.42, mz, upper, false); box(lx, 0.04, lz, ductW, mx, 4.98, mz, upper, false);
+    if (alongX) { box(lx, 0.6, 0.04, ductS, mx, 4.7, mz - 0.45, upper, false); box(lx, 0.6, 0.04, ductS, mx, 4.7, mz + 0.45, upper, false); }
+    else { box(0.04, 0.6, lz, ductS, mx - 0.45, 4.7, mz, upper, false); box(0.04, 0.6, lz, ductS, mx + 0.45, 4.7, mz, upper, false); }
+  };
+  for (const c of POL.cells) tube(c.vx, c.vz, POL.DUCT_X, c.vz);
+  tube(POL.DUCT_X, POL.cells[2].vz, POL.DUCT_X, Z0 - 0.4);
+  const grate = new THREE.Group(); grate.userData.noBatch = true; scene.add(grate);
+  box(1.0, 0.7, 0.06, '#6d757f', 0, 0, 0, grate, false); for (let k = -3; k <= 3; k++) box(0.07, 0.6, 0.08, '#2c3138', k * 0.13, 0, 0, grate, false);
+  grate.position.set(POL.DUCT_X, 4.7, Z0 - 0.62); POL.grate = grate; mergeChildren(grate);
+  box(1.6, 0.25, 1.6, '#3e6b3a', POL.DUCT_X, 0.12, Z0 - 2.2); // arbusto onde a gente cai
+  box(1.2, 0.5, 1.2, '#4c8a46', POL.DUCT_X, 0.45, Z0 - 2.2, scene, false);
+
+  // ---- telhado com heliponto (some quando a câmera de cima entra no prédio)
+  box(W + 0.8, 0.5, D + 0.8, darkM, cx, H + 0.25, cz, roofG);
+  box(W - 0.5, 0.06, D - 0.5, ceilM, cx, H - 0.03, cz, roofG, false); // forro clarinho visto de dentro
+  for (const [w, d, x, z] of [[W + 0.8, 0.3, cx, Z0 - 0.25], [W + 0.8, 0.3, cx, Z1 + 0.25], [0.3, D + 0.8, X0 - 0.25, cz], [0.3, D + 0.8, X1 + 0.25, cz]]) box(w, 0.8, d, trimM, x, H + 0.9, z, roofG);
+  colY(X0 - 0.4, X1 + 0.4, Z0 - 0.4, Z0 - 0.1, H, H + 3); colY(X0 - 0.4, X1 + 0.4, Z1 + 0.1, Z1 + 0.4, H, H + 3);
+  colY(X0 - 0.4, X0 - 0.1, Z0 - 0.4, Z1 + 0.4, H, H + 3); colY(X1 + 0.1, X1 + 0.4, Z0 - 0.4, Z1 + 0.4, H, H + 3);
+  const pad = new THREE.Mesh(new THREE.PlaneGeometry(11, 11), new THREE.MeshLambertMaterial({ transparent: true, map: canvasTex(128, 128, (g) => {
+    g.strokeStyle = '#ffd34a'; g.lineWidth = 7; g.beginPath(); g.arc(64, 64, 58, 0, 7); g.stroke();
+    g.fillStyle = '#ffffff'; g.font = 'bold 72px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('H', 64, 68);
+  }) }));
+  pad.rotation.x = -Math.PI / 2; pad.position.set(52.5, H + 0.52, -49); roofG.add(pad);
+  for (const [x, z] of [[46.5, -55], [58.5, -55], [46.5, -43], [58.5, -43]]) box(0.3, 0.2, 0.3, '#ff3030', x, H + 0.6, z, roofG, false);
+  box(1.6, 1.0, 1.2, '#c9ccd1', 40, H + 1.0, -60, roofG); box(1.6, 1.0, 1.2, '#c9ccd1', 40, H + 1.0, -57.5, roofG); colY(39.2, 40.8, -60.6, -56.9, H, H + 2);
+  box(0.12, 4, 0.12, '#999', 63.5, H + 2.5, -61.5, roofG, false); box(0.3, 0.3, 0.3, '#ff3030', 63.5, H + 4.6, -61.5, roofG, false);
+  box(1.4, 0.3, 1.4, '#ffd34a', 65.0, H + 0.62, -36.2, roofG); box(1.0, 0.32, 1.0, '#3a3f48', 65.0, H + 0.64, -36.2, roofG, false);
+  mergeChildren(upper); mergeChildren(roofG);
+
+  // ---- quadra de basquete no pátio
+  const CX0 = 39, CX1 = 61, CZ0 = -27, CZ1 = -13, CMZ = (CZ0 + CZ1) / 2;
+  POL.court = { x0: 37.5, x1: 62.5, z0: -30.5, z1: -10.5, cx: (CX0 + CX1) / 2, cz: CMZ };
+  const ct = new THREE.Mesh(new THREE.PlaneGeometry(CX1 - CX0 + 2, CZ1 - CZ0 + 2), new THREE.MeshLambertMaterial({ map: canvasTex(480, 320, (g, w, h) => {
+    const s = 20; g.fillStyle = '#3b7bd0'; g.fillRect(0, 0, w, h); g.fillStyle = '#e0873a'; g.fillRect(s, s, w - 2 * s, h - 2 * s);
+    g.strokeStyle = '#fff'; g.lineWidth = 4; g.strokeRect(s, s, w - 2 * s, h - 2 * s);
+    g.beginPath(); g.moveTo(w / 2, s); g.lineTo(w / 2, h - s); g.stroke(); g.beginPath(); g.arc(w / 2, h / 2, 36, 0, 7); g.stroke();
+    for (const sd of [0, 1]) {
+      const x = sd ? w - s : s, dir = sd ? -1 : 1;
+      g.fillStyle = '#2f62b8'; g.fillRect(sd ? x - 115 : x, h / 2 - 50, 115, 100); g.strokeRect(sd ? x - 115 : x, h / 2 - 50, 115, 100);
+      g.beginPath(); g.arc(x + dir * 115, h / 2, 36, 0, 7); g.stroke();
+      g.beginPath(); g.arc(x + dir * 20, h / 2, 134, sd ? Math.PI - 1.35 : -1.35, sd ? Math.PI + 1.35 : 1.35); g.stroke();
+    }
+  }) }));
+  ct.rotation.x = -Math.PI / 2; ct.position.set(POL.court.cx, 0.03, CMZ); ct.receiveShadow = true; scene.add(ct);
+  for (const sd of [-1, 1]) {
+    const px = sd < 0 ? CX0 - 0.7 : CX1 + 0.7, bx = sd < 0 ? CX0 + 0.35 : CX1 - 0.35, rx = sd < 0 ? CX0 + 0.85 : CX1 - 0.85;
+    box(0.25, 3.9, 0.25, '#3a3f48', px, 1.95, CMZ); circleColliders.push({ x: px, z: CMZ, r: 0.3 });
+    box(Math.abs(bx - px), 0.15, 0.15, '#3a3f48', (px + bx) / 2, 3.7, CMZ, scene, false);
+    box(0.1, 1.2, 1.9, '#ffffff', bx, 3.6, CMZ); box(0.11, 0.5, 0.65, '#e33', bx, 3.35, CMZ, scene, false); box(0.12, 0.42, 0.55, '#ffffff', bx, 3.37, CMZ, scene, false);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.035, 6, 16), mat('#ff5a1a')); rim.rotation.x = Math.PI / 2; rim.position.set(rx, 3.05, CMZ); scene.add(rim);
+    const net = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.2, 0.45, 10, 1, true), new THREE.MeshLambertMaterial({ color: '#ffffff', transparent: true, opacity: 0.55, side: THREE.DoubleSide, wireframe: true }));
+    net.position.set(rx, 2.8, CMZ); scene.add(net);
+    POL.hoops.push({ x: rx, y: 3.05, z: CMZ, net });
+  }
+  // alambrado com portões
+  const fM = new THREE.MeshLambertMaterial({ color: '#9aa3ad', transparent: true, opacity: 0.35, depthWrite: false });
+  const { x0: FX0, x1: FX1, z0: FZ0, z1: FZ1 } = POL.court;
+  const fence = (ax, c, a0, a1) => {
+    const L = a1 - a0, m = (a0 + a1) / 2;
+    if (ax === 'x') { box(L, 2.6, 0.05, fM, m, 1.3, c, scene, false); box(L, 0.1, 0.1, '#6d757f', m, 2.6, c, scene, false); addCollider(a0, a1, c - 0.12, c + 0.12); }
+    else { box(0.05, 2.6, L, fM, c, 1.3, m, scene, false); box(0.1, 0.1, L, '#6d757f', c, 2.6, m, scene, false); addCollider(c - 0.12, c + 0.12, a0, a1); }
+    for (let u = a0; u <= a1 + 0.01; u += L / Math.max(1, Math.round(L / 2.5))) ax === 'x' ? box(0.1, 2.7, 0.1, '#6d757f', u, 1.35, c, scene, false) : box(0.1, 2.7, 0.1, '#6d757f', c, 1.35, u, scene, false);
+  };
+  fence('x', FZ0, FX0, 56.5); fence('x', FZ0, 59.5, FX1); fence('x', FZ1, FX0, FX1);
+  fence('z', FX0, FZ0, -21.5); fence('z', FX0, -18.5, FZ1); fence('z', FX1, FZ0, FZ1);
+  box(6, 0.4, 0.8, '#a0642c', 50, 0.5, -29.6); box(6, 0.12, 0.12, '#666', 50, 0.2, -29.6, scene, false); addCollider(47, 53, -30.05, -29.15);
+  { const s = addSign('QUADRA', 50, 3.3, FZ0 - 0.06, Math.PI, 3, '#e0873a', '#fff', '🏀'); s.material.side = THREE.DoubleSide; }
+  // bola de basquete
+  const ballTex = canvasTex(64, 32, (g) => { g.fillStyle = '#e8742a'; g.fillRect(0, 0, 64, 32); g.strokeStyle = '#3a1a08'; g.lineWidth = 2; g.beginPath(); g.moveTo(0, 16); g.lineTo(64, 16); g.moveTo(16, 0); g.lineTo(16, 32); g.moveTo(48, 0); g.lineTo(48, 32); g.stroke(); });
+  const ball = new THREE.Mesh(new THREE.SphereGeometry(0.24, 14, 10), new THREE.MeshLambertMaterial({ map: ballTex }));
+  ball.castShadow = true; scene.add(ball);
+  POL.ball = { m: ball, pos: new THREE.Vector3(POL.court.cx, 0.24, CMZ), vel: new THREE.Vector3(), held: false, flight: null };
+  ball.position.copy(POL.ball.pos);
+
+  // registra o prédio (câmera, telhado, mapa, telhados onde dá para pousar)
+  const b = { name: 'Delegacia', kind: 'public', inner: { minX: X0 + 0.3, maxX: X1 - 0.3, minZ: Z0 + 0.3, maxZ: Z1 - 0.3 }, roof: roofG, door: { x: X0 - 1.5, z: -49 }, group: null, h: H, topY: H - 0.4, helipad: true, upper };
+  buildings.push(b); POL.b = b;
+  mapRects.push({ x: cx, z: cz, w: W, d: D, color: '#2f4f8f' });
+  mapRects.push({ x: POL.court.cx, z: CMZ, w: FX1 - FX0, d: FZ1 - FZ0, color: '#e0873a' });
+  places.delegacia = { x: X0 - 4, z: -49, label: 'Delegacia', icon: '🚓' };
+}
 
 const hosp = building({ name: 'Hospital', x: -50, z: -48, w: 24, d: 18, h: 7, wall: '#f4f4f4', trim: '#e33', roof: '#bbb', facing: 'e', glass: true, sign: 'HOSPITAL', signBg: '#fff', signFg: '#e33', icon: '➕' });
 places.hospital = { x: hosp.door.x + 2, z: hosp.door.z, label: 'Hospital', icon: '🏥' };
@@ -1666,10 +1974,14 @@ function collidersNear(x, z, r) {
     }
   return _near;
 }
-function resolveCircle(p, r) {
+// useY: só o jogador usa; paredes com minY/maxY (2º andar, telhado) e as normais só até 2,2 m de altura
+function resolveCircle(p, r, useY = false) {
   let hit = false;
   collidersNear(p.x, p.z, r + 0.5);
   for (const c of _near) {
+    if (c.off) continue;
+    if (useY) { if (p.y > (c.maxY ?? 2.2) || p.y < (c.minY ?? -50)) continue; }
+    else if (c.minY > 1) continue;
     const cx = clamp(p.x, c.minX, c.maxX), cz = clamp(p.z, c.minZ, c.maxZ);
     const dx = p.x - cx, dz = p.z - cz; const d2 = dx * dx + dz * dz;
     if (d2 < r * r) {
@@ -1684,6 +1996,7 @@ function resolveCircle(p, r) {
     }
   }
   for (const c of _nearC) {
+    if (useY && p.y > 2.2) continue;
     const dx = p.x - c.x, dz = p.z - c.z, d = Math.hypot(dx, dz), m = c.r + r;
     if (d < m && d > 1e-6) { p.x += (dx / d) * (m - d); p.z += (dz / d) * (m - d); hit = true; }
   }
@@ -1996,8 +2309,9 @@ function makeAircraft(type, x, z, heading, color) {
 function updateFlight(dt, mx, my) {
   const v = player.vehicle, d = v.def;
   const up = held.up || keys.Space, down = held.down || keys.KeyF || keys.ShiftLeft;
-  const air = v.pos.y > 0.05;
-  if (v.pos.y > 6 && !v.flew) { v.flew = true; mission('fly'); }
+  const fl = flyFloor(v);
+  const air = v.pos.y > fl + 0.05;
+  if (v.pos.y > fl + 6 && !v.flew) { v.flew = true; mission('fly'); }
   let vy = 0;
   if (d.fly === 'plane') {
     const throttle = -clamp(my, -1, 1);
@@ -2009,7 +2323,7 @@ function updateFlight(dt, mx, my) {
     if (v.speed > 22) { if (up) vy = 10; else if (down) vy = -10; }
     if (v.speed > 28 && throttle > 0.5 && v.pos.y < 14 && !down) vy = Math.max(vy, 7); // decola sozinho e sobe até uma altura segura
     if (air && v.speed < 19) vy = Math.min(vy, -5);
-    if (air && (v.pos.y < 1.5 && down)) vy = -3; // pouso suave
+    if (air && (v.pos.y < fl + 1.5 && down)) vy = -3; // pouso suave
     v.heading -= clamp(mx, -1, 1) * dt * (air ? 0.9 : 0.6) * clamp(v.speed / 10, -1, 1);
     v.pitchV = angLerp(v.pitchV, -vy / 10 * 0.28, Math.min(1, dt * 3));
     v.rollV = angLerp(v.rollV, air ? clamp(mx, -1, 1) * 0.55 : 0, Math.min(1, dt * 3));
@@ -2023,13 +2337,13 @@ function updateFlight(dt, mx, my) {
   }
   v.vy = vy;
   const prev = v.pos.clone();
-  v.pos.y = clamp(v.pos.y + vy * dt, 0, 95);
+  v.pos.y = clamp(v.pos.y + vy * dt, fl, 95);
   v.pos.x += Math.sin(v.heading) * v.speed * dt;
   v.pos.z += Math.cos(v.heading) * v.speed * dt;
   if (v.pos.y < 9) {
     const lim = WORLD - 2; v.pos.x = clamp(v.pos.x, -lim, lim); v.pos.z = clamp(v.pos.z, -lim, lim);
     const y = v.pos.y; if (resolveCircle(v.pos, v.radius * 0.5)) v.speed *= 0.6; v.pos.y = y;
-    const bb = buildingAt(v.pos.x, v.pos.z); if (bb && v.pos.y < bb.h + 1 && bb.kind !== 'garage') { v.pos.x = prev.x; v.pos.z = prev.z; v.speed *= -0.3; }
+    const bb = buildingAt(v.pos.x, v.pos.z); if (bb && v.pos.y < bb.h + 1 && bb.kind !== 'garage' && !(bb.helipad && v.pos.y >= bb.h + 0.4)) { v.pos.x = prev.x; v.pos.z = prev.z; v.speed *= -0.3; }
   } else {
     const lim = WORLD + 120; v.pos.x = clamp(v.pos.x, -lim, lim); v.pos.z = clamp(v.pos.z, -lim, lim);
   }
@@ -2038,25 +2352,27 @@ function updateFlight(dt, mx, my) {
 }
 function updateAircraftVisual(v, dt) {
   v.group.rotation.set(v.pitchV, v.heading, v.rollV);
-  v.gear.visible = v.pos.y < 3;
-  if (player.vehicle !== v && v.pos.y > 0) {
-    // sem piloto: plana até o chão
-    v.pos.y = Math.max(0, v.pos.y - 7 * dt);
+  const fl = flyFloor(v);
+  v.gear.visible = v.pos.y < fl + 3;
+  if (player.vehicle !== v && v.pos.y > fl) {
+    // sem piloto: plana até o chão (ou até o heliponto)
+    v.pos.y = Math.max(fl, v.pos.y - 7 * dt);
     if (v.def.fly === 'plane') { v.pos.x += Math.sin(v.heading) * v.speed * dt; v.pos.z += Math.cos(v.heading) * v.speed * dt; v.speed = Math.max(0, v.speed - dt * 2); }
     else v.speed = 0;
     v.pitchV *= 0.95; v.rollV *= 0.95;
-    if (v.pos.y === 0) v.speed = 0;
+    if (v.pos.y === fl) v.speed = 0;
   }
   if (v.rotor) {
-    const want = player.vehicle === v ? (v.pos.y > 0.05 || held.up || keys.Space ? 30 : 14) : (v.pos.y > 0 ? 20 : 0);
+    const want = player.vehicle === v ? (v.pos.y > fl + 0.05 || held.up || keys.Space ? 30 : 14) : (v.pos.y > fl ? 20 : 0);
     v.rotorSpin += (want - v.rotorSpin) * Math.min(1, dt * 0.8);
     v.rotor.rotation.y += v.rotorSpin * dt; v.tailRotor.rotation.x += v.rotorSpin * 1.5 * dt;
   }
 }
 
 // parked vehicles around town
-makeVehicle('policia', 40, -36, Math.PI / 2);
-makeVehicle('policia', 40, -60, Math.PI / 2);
+makeVehicle('policia', 33.4, -60, 0);
+makeVehicle('policia', 33.4, -38, Math.PI);
+POL.heli = makeVehicle('helicoptero', 52.5, -49, Math.PI / 2, '#1f3f8f'); POL.heli.pos.y = POL.H + 0.5; POL.heli.group.position.copy(POL.heli.pos);
 makeVehicle('ambulancia', -40, -36, -Math.PI / 2);
 makeVehicle('bombeiro', 30, -84, 0);
 makeVehicle('carro', 96, -6, Math.PI / 2, '#ffb43a');
@@ -2398,14 +2714,14 @@ function exitVehicle() {
   player.rig.group.rotation.set(0, player.heading, 0); for (const l of [player.rig.legL, player.rig.legR, player.rig.armL, player.rig.armR]) l.rotation.set(0, 0, 0);
   const side = new THREE.Vector3(Math.cos(v.heading), 0, -Math.sin(v.heading));
   player.pos.copy(v.pos).addScaledVector(side, v.def.wid / 2 + 1.2);
-  resolveCircle(player.pos, 0.6);
+  resolveCircle(player.pos, 0.6, true);
   if (v.boat) {
     const dx = clamp(v.pos.x, DOCK.x - 1, DOCK.x + 1), dz = clamp(v.pos.z, DOCK.z1 + 0.5, DOCK.z2 - 0.3);
     if (Math.hypot(v.pos.x - dx, v.pos.z - dz) < 6.5) player.pos.set(dx, DOCK.top, dz);
     v.speed = 0;
   }
-  if (v.pos.y > 1.5) { player.pos.y = v.pos.y - 1; player.parachute = true; player.vy = 0; player.onGround = false; toast('🪂 Paraquedas aberto!'); }
-  if (!v.def.fly || v.pos.y <= 0) v.speed = 0;
+  if (v.pos.y > (v.def.fly ? flyFloor(v) : 0) + 1.5) { player.pos.y = v.pos.y - 1; player.parachute = true; player.vy = 0; player.onGround = false; toast('🪂 Paraquedas aberto!'); }
+  if (!v.def.fly || v.pos.y <= flyFloor(v)) v.speed = 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -2442,6 +2758,7 @@ const STATIONS = [
   { name: 'Estação Leste', s: 2 * (2 * TRK.L) + 2 * (Math.PI * TRK.r / 2) + TRK.L + 5, x: TRK.h + 3.4, z: -5 },
 ];
 const platforms = [];
+platforms.push(...POL.plats);
 places.estacao = { x: STATIONS[0].x, z: STATIONS[0].z, label: 'Estação de Trem', icon: '🚂' };
 // trilhos e dormentes (instanciados: poucas chamadas de desenho)
 {
@@ -3114,7 +3431,7 @@ for (let i = 0; i < KID_NAMES.length; i++) {
   };
   look.back = ['nenhum', 'nenhum', 'capa', 'asas', 'mochila', 'nenhum', 'anjo', 'mochila', 'nenhum', 'capa'][i % 10];
   const rig = makeRig(look); dressBack(rig, look); rig.group.scale.setScalar(0.82); scene.add(rig.group);
-  const tag = textSprite(KID_NAMES[i], '#bfe6ff'); tag.position.y = 3.4 / 0.82; rig.group.add(tag);
+  const tag = textSprite(KID_NAMES[i], '#bfe6ff'); tag.position.y = 3.4 / 0.82; rig.group.add(tag); nearTags.push(tag);
   const placeList = Object.values(places);
   const start = placeList[i % placeList.length];
   const k = { name: KID_NAMES[i], rig, pos: new THREE.Vector3(start.x + rand(-3, 3), 0, start.z + rand(-3, 3)), vy: 0, heading: 0,
@@ -3339,6 +3656,9 @@ const MISSIONS = [
   { id: 'lavar', icon: '🫧', text: 'Passe de carro no Lava-Rápido', ev: 'wash', goal: 1, reward: 2 },
   { id: 'pintar', icon: '🎨', text: 'Pinte um carro de outra cor', ev: 'paint', goal: 1, reward: 2 },
   { id: 'bichos', icon: '🐑', text: 'Faça carinho em 3 bichos da Fazendinha', ev: 'farmpet', goal: 3, reward: 2 },
+  { id: 'fuga', icon: '🕳️', text: 'Fuja da cela da Delegacia pelo duto do teto', ev: 'escape', goal: 1, reward: 3 },
+  { id: 'cesta', icon: '🏀', text: 'Faça 3 cestas na quadra da Delegacia', ev: 'hoop', goal: 3, reward: 3 },
+  { id: 'heliponto', icon: '🚁', text: 'Suba a escada até o heliponto da Delegacia', ev: 'helipad', goal: 1, reward: 2 },
 ];
 function newMission(except) {
   const busy = new Set(save.missions.map(m => m.id).concat(except || []));
@@ -3385,6 +3705,8 @@ const STICKERS = [
   ['festa', '🥳', 'Festeiro', 'candles', 1], ['festa5', '🎂', 'Rei da festa', 'candles', 5],
   ['ovos', '🥚', 'Catador de ovos', 'egg', 10], ['leite', '🥛', 'Leiteiro', 'milk', 3], ['bichos', '🐄', 'Amigo dos bichos', 'farmpet', 15],
   ['lavar', '🫧', 'Carro brilhando', 'wash', 3], ['pintar', '🎨', 'Artista', 'paint', 5],
+  ['cela', '🔒', 'Trancado na cela', 'cell', 1], ['fuga', '🕳️', 'Grande fuga', 'escape', 3],
+  ['cesta', '🏀', 'Cestinha', 'hoop', 10], ['heli', '🚁', 'Heliponto', 'helipad', 1],
 ];
 function levelNeed(l) { return 15 + l * 10; }
 function addXp(n) {
@@ -3494,7 +3816,7 @@ const WORKERS = [
   [-52, 110.8, 0, { shirt: '#ff7ad9' }, 'Qual sabor? 🍦'],
   [54, 116.4, 0, { job: 'cozinheiro' }, 'Pizza de queijo? 🍕'],
   [-54, -46, Math.PI / 2, { job: 'medico' }, 'Tudo bem com você? 🩺'],
-  [50, -42.6, Math.PI, { job: 'policial' }, 'A cidade está segura! 👮'],
+  [46.6, -49, -Math.PI / 2, { job: 'policial' }, 'Bem-vindo(a) à Delegacia! 👮'],
   [-36, -102.5, 0, { job: 'professor' }, 'Hora da aula! 📚'],
   [40, -92, 0, { job: 'bombeiro' }, 'Prontos para ajudar! 🚒'],
   [-99.8, -96, Math.PI / 2, { shirt: '#6a4a2a' }, 'Bem-vindo(a) ao hotel! 🏨'],
@@ -3928,7 +4250,7 @@ const pets = [];
 function createPet(type, color, name, owner) {
   const rig = makePet(type, color);
   const p = { rig, type, name, owner, pos: new THREE.Vector3(), heading: 0, phase: Math.random() * 6, hop: 0, vy: 0, y: 0, wait: 0, target: new THREE.Vector3(), happy: 0 };
-  if (name) { p.tag = textSprite(name, owner ? '#ffd34a' : '#fff', 0.7); p.tag.position.y = 2.0; rig.group.add(p.tag); }
+  if (name) { p.tag = textSprite(name, owner ? '#ffd34a' : '#fff', 0.7); p.tag.position.y = 2.0; rig.group.add(p.tag); nearTags.push(p.tag); }
   pets.push(p);
   return p;
 }
@@ -5022,6 +5344,177 @@ function applyTrick(p, dt) {
   if (u >= 1) { p.trick = null; g.rotation.x = 0; g.rotation.z = 0; }
 }
 
+// ---------------------------------------------------------------------------
+// Delegacia: celas que trancam por dentro, fuga pelo duto, escada do heliponto e basquete
+// ---------------------------------------------------------------------------
+function policeCell() {
+  const p = player.pos;
+  if (p.y > 2.6) return null;
+  for (const c of POL.cells) if (p.x > c.x0 && p.x < c.x1 && p.z > c.z0 && p.z < c.z1) return c;
+  return null;
+}
+function lockCell(c, on) {
+  c.locked = on; c.dc.off = !on; sfx('door');
+  tone(on ? 160 : 220, 0.12, 'square', 0.12); tone(on ? 110 : 300, 0.1, 'square', 0.1, 0.1);
+  if (on) { toast('🔒 Cela trancada por dentro! Ninguém entra... mas tem um duto no teto 👀'); mission('cell'); }
+  else toast('🔓 Cela destrancada!');
+}
+function inCourt(x, z) { const c = POL.court; return x > c.x0 && x < c.x1 && z > c.z0 && z < c.z1; }
+function policeAction() {
+  if (player.duct || player.climb) return null;
+  const p = player.pos;
+  const c = policeCell();
+  if (c) {
+    if (Math.hypot(p.x - c.vx, p.z - c.vz) < 1.4) return { icon: '🕳️', label: 'Fugir pelo duto', run: () => startDuct(c) };
+    return c.locked ? { icon: '🔓', label: 'Destrancar', run: () => lockCell(c, false) } : { icon: '🔒', label: 'Trancar a cela', run: () => lockCell(c, true) };
+  }
+  if (p.y < 2.6) for (const c2 of POL.cells) if (c2.locked && p.x > 58.6 && p.x < 60.4 && Math.abs(p.z - c2.zc) < 1.3) return { icon: '🔑', label: 'Abrir a cela', run: () => { lockCell(c2, false); toast('🔑 O policial emprestou a chave e abriu a cela!'); } };
+  if (p.y < 2.6 && Math.hypot(p.x - POL.donut.x, p.z - POL.donut.z) < 2.3) return { icon: '🍩', label: 'Rosquinha', run: () => { holdFood('🍩', 'Rosquinha da polícia! 🍩 +❤️'); sfx('pop'); } };
+  const L = POL.ladder;
+  if (p.y > 4.5 && p.y < 8 && Math.hypot(p.x - L.x, p.z - L.z) < 1.8) return { icon: '🪜', label: 'Subir ao heliponto', run: () => startClimb(true) };
+  if (p.y > POL.H && p.y < POL.H + 2 && Math.hypot(p.x - L.x, p.z - L.z) < 2.2) return { icon: '🪜', label: 'Descer a escada', run: () => startClimb(false) };
+  const b = POL.ball;
+  if (b.held) return inCourt(p.x, p.z) ? { icon: '🏀', label: 'Arremessar', run: shootBall } : null;
+  if (!b.flight && p.y < 3 && Math.hypot(p.x - b.pos.x, p.z - b.pos.z) < 2.3) return { icon: '🏀', label: 'Pegar a bola', run: () => { b.held = true; b.vel.set(0, 0, 0); sfx('pop'); toast('🏀 Leve até a cesta e aperte Arremessar!'); } };
+  return null;
+}
+// ---- fuga pelo duto de ventilação
+function startDuct(c) {
+  stopEmote();
+  player.duct = { c, path: [[c.vx, c.vz], [POL.DUCT_X, c.vz], [POL.DUCT_X, POL.Z0 - 0.55]], seg: 0, s: 0, up: 0, clank: 0 };
+  c.vent.rotation.x = 1.3; c.ventT = 25;
+  sfx('click'); toast('🕳️ Você soltou a grade do teto... rasteje pelo duto! 🤫');
+}
+function updateDuct(dt) {
+  const d = player.duct; if (!d) return false;
+  player.vy = 0; player.onGround = true;
+  if (d.up < 1) {
+    d.up = Math.min(1, d.up + dt * 1.2);
+    player.pos.set(d.path[0][0], 4.45 * d.up, d.path[0][1]);
+    return true;
+  }
+  const a = d.path[d.seg], b = d.path[d.seg + 1];
+  const L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  d.s += 2.7 * dt;
+  if (d.s >= L) {
+    d.s -= L; d.seg++;
+    if (d.seg >= d.path.length - 1) { endDuct(); return true; }
+    return true;
+  }
+  const k = d.s / L;
+  player.pos.set(a[0] + (b[0] - a[0]) * k, 4.45, a[1] + (b[1] - a[1]) * k);
+  camYaw = angLerp(camYaw, Math.atan2(-(b[0] - a[0]), -(b[1] - a[1])), Math.min(1, dt * 6));
+  d.clank -= dt;
+  if (d.clank <= 0) { d.clank = 0.38; tone(90 + Math.random() * 40, 0.06, 'square', 0.035); }
+  return true;
+}
+function endDuct() {
+  player.duct = null;
+  player.pos.set(POL.DUCT_X, 4.3, POL.Z0 - 1.2); player.vy = 3; player.onGround = false;
+  player.heading = Math.PI; camYaw = 0;
+  const g = POL.grate; g.position.set(POL.DUCT_X + 0.9, 0.05, POL.Z0 - 1.6); g.rotation.x = -Math.PI / 2; POL.grateT = 25;
+  sfx('boing'); poof(player.pos, '#cfd5de', 12);
+  toast('🏃 Fugiu da cadeia pelo duto de ventilação! 😎'); mission('escape');
+}
+// ---- escada de marinheiro até o heliponto
+function startClimb(up) { stopEmote(); player.climb = { up, t: 0 }; sfx('click'); }
+function updateClimb(dt) {
+  const c = player.climb; if (!c) return false;
+  c.t = Math.min(1, c.t + dt / 2.0);
+  const y0 = c.up ? POL.F2 : POL.H + 0.5, y1 = c.up ? POL.H + 0.5 : POL.F2;
+  const L = POL.ladder;
+  player.pos.set(L.x, y0 + (y1 - y0) * c.t, L.z); player.vy = 0; player.onGround = true;
+  player.heading = -Math.PI / 2 + Math.PI; // de frente para a escada (leste)
+  camYaw = angLerp(camYaw, -Math.PI / 2, Math.min(1, dt * 5));
+  const r = player.rig, sw = Math.sin(c.t * 22);
+  r.group.position.copy(player.pos); r.group.rotation.set(0, Math.PI / 2, 0);
+  r.armL.rotation.x = -2.6 + sw * 0.4; r.armR.rotation.x = -2.6 - sw * 0.4; r.legL.rotation.x = -sw * 0.5; r.legR.rotation.x = sw * 0.5;
+  if (c.t >= 1) {
+    player.climb = null;
+    for (const l of [r.legL, r.legR, r.armL, r.armR]) l.rotation.set(0, 0, 0);
+    if (c.up) { player.pos.set(L.x - 1.5, y1, L.z); camYaw = Math.PI / 2; toast('🚁 Heliponto da polícia! Entre no helicóptero e voe!'); mission('helipad'); }
+    else { player.pos.set(L.x - 1.2, y1, L.z); camYaw = Math.PI / 2; }
+  }
+  return true;
+}
+// ---- basquete
+function shootBall() {
+  const b = POL.ball, p = player.pos;
+  let hp = POL.hoops[0];
+  for (const h of POL.hoops) if (Math.hypot(h.x - p.x, h.z - p.z) < Math.hypot(hp.x - p.x, hp.z - p.z)) hp = h;
+  const dx = hp.x - p.x, dz = hp.z - p.z, d = Math.hypot(dx, dz);
+  player.heading = Math.atan2(dx, dz); player.rig.attack = 0.3;
+  const ok = Math.random() < clamp(1.08 - d * 0.075, 0.25, 0.93);
+  const from = new THREE.Vector3(p.x + dx / d * 0.5, p.y + 2.3, p.z + dz / d * 0.5);
+  const to = new THREE.Vector3(hp.x, hp.y + 0.12, hp.z);
+  if (!ok) { const a = Math.random() * Math.PI * 2; to.x += Math.cos(a) * 0.42; to.z += Math.sin(a) * 0.42; }
+  const T = 0.75 + d * 0.04, G = 18;
+  b.held = false; b.pos.copy(from);
+  b.vel.set((to.x - from.x) / T, (to.y - from.y) / T + 0.5 * G * T, (to.z - from.z) / T);
+  b.flight = { t: 0, T, ok, hp, three: d > 6.6 };
+  sfx('jump');
+}
+function updateBall(dt, t) {
+  const b = POL.ball, G = 18;
+  if (b.held) {
+    const p = player.pos;
+    const moving = b.lastP ? Math.hypot(p.x - b.lastP.x, p.z - b.lastP.z) > dt * 1.5 : false;
+    b.lastP = { x: p.x, z: p.z };
+    b.pos.set(p.x + Math.sin(player.heading) * 0.55 + Math.cos(player.heading) * 0.35, p.y + (moving ? 0.25 + Math.abs(Math.sin(t * 7)) * 1.0 : 1.3), p.z + Math.cos(player.heading) * 0.55 - Math.sin(player.heading) * 0.35);
+    if (!inCourt(p.x, p.z) && Math.hypot(p.x - POL.court.cx, p.z - POL.court.cz) > 18) { b.held = false; b.pos.set(POL.court.cx, 0.24, POL.court.cz); toast('🏀 A bola voltou para a quadra'); }
+    b.m.position.copy(b.pos); b.m.rotation.x += dt * (moving ? 8 : 0);
+    return;
+  }
+  const dist = Math.hypot(player.pos.x - b.pos.x, player.pos.z - b.pos.z);
+  if (dist > 90) { b.m.visible = false; return; }
+  b.m.visible = true;
+  b.vel.y -= G * dt; b.pos.addScaledVector(b.vel, dt);
+  if (b.flight) {
+    b.flight.t += dt;
+    if (b.flight.t >= b.flight.T) {
+      const fl = b.flight, h = fl.hp; b.flight = null;
+      if (fl.ok) {
+        b.pos.set(h.x, h.y, h.z); b.vel.set(0, -2.5, 0);
+        h.swish = 0.5;
+        POL.score++; save.coins += 1; persist(); updateHUD(); mission('hoop');
+        sfx('yay'); poof(new THREE.Vector3(h.x, h.y, h.z), '#ff8a2a', 10);
+        toast(fl.three ? `🏀 CESTA DE 3 PONTOS! +1 🪙 (${POL.score})` : `🏀 Cesta! +1 🪙 (${POL.score})`);
+      } else {
+        const ax = b.pos.x - h.x, az = b.pos.z - h.z, l = Math.hypot(ax, az) || 1;
+        b.vel.set(ax / l * 3.2, 3.5, az / l * 3.2); tone(180, 0.08, 'square', 0.12);
+      }
+    }
+  }
+  if (b.pos.y < 0.24) {
+    b.pos.y = 0.24;
+    if (Math.abs(b.vel.y) > 1.5) { b.vel.y = -b.vel.y * 0.6; if (dist < 25) tone(140, 0.05, 'sine', 0.12); } else b.vel.y = 0;
+    b.vel.x *= 0.9; b.vel.z *= 0.9;
+  }
+  const c = POL.court;
+  if (b.pos.x < c.x0 + 0.3 || b.pos.x > c.x1 - 0.3) { b.vel.x *= -0.5; b.pos.x = clamp(b.pos.x, c.x0 + 0.3, c.x1 - 0.3); }
+  if (b.pos.z < c.z0 + 0.3 || b.pos.z > c.z1 - 0.3) { b.vel.z *= -0.5; b.pos.z = clamp(b.pos.z, c.z0 + 0.3, c.z1 - 0.3); }
+  b.m.position.copy(b.pos);
+  b.m.rotation.x += b.vel.z * dt * 3; b.m.rotation.z -= b.vel.x * dt * 3;
+}
+function updatePolice(dt, t) {
+  for (const c of POL.cells) {
+    c.k += ((c.locked ? 1 : 0) - c.k) * Math.min(1, dt * 6);
+    c.door.position.z = -1.6 * (1 - c.k);
+    if (c.ventT > 0) { c.ventT -= dt; if (c.ventT <= 0) c.vent.rotation.x = 0; }
+  }
+  if (POL.grateT > 0) { POL.grateT -= dt; if (POL.grateT <= 0) { POL.grate.position.set(POL.DUCT_X, 4.7, POL.Z0 - 0.62); POL.grate.rotation.x = 0; } }
+  const near = Math.hypot(player.pos.x - 51, player.pos.z + 35) < 110;
+  if (near) {
+    for (const l of POL.lights) l.m.emissive.set(Math.floor(t * 2.5 + l.ph) % 2 === 0 ? l.c : '#000000');
+    for (const h of POL.hoops) if (h.swish > 0) { h.swish -= dt; h.net.scale.set(1, 1 + Math.sin(h.swish * 30) * 0.15, 1); } else h.net.scale.set(1, 1, 1);
+    updateBall(dt, t);
+  }
+}
+// helicóptero pousa e decola do heliponto no telhado
+function flyFloor(v) {
+  const b = buildingAt(v.pos.x, v.pos.z);
+  return b && b.helipad && v.pos.y >= b.h - 0.6 ? b.h + 0.5 : 0;
+}
 function findAction() {
   if (player.sleeping > 0) return null;
   if (player.train) return { icon: '🚶', label: 'Descer', run: leaveTrain };
@@ -5031,6 +5524,7 @@ function findAction() {
   if (player.movie) return { icon: '🚪', label: 'Sair do filme', run: stopMovie };
   if (player.slide) return null;
   { const ja = jobAction(); if (ja) return ja; }
+  { const pa = policeAction(); if (pa) return pa; }
   { const ga = gardenAction(); if (ga) return ga; }
   { const fa = farmAction(); if (fa) return fa; }
   { const ra = raceAction(); if (ra) return ra; }
@@ -5057,6 +5551,7 @@ function findAction() {
   let best = null, bd = 4.5;
   for (const v of vehicles) {
     if (v.racer) continue;
+    if (Math.abs(v.pos.y - player.pos.y) > 3) continue;
     const d = v.pos.distanceTo(player.pos) - v.radius * 0.6;
     if (d < bd) { bd = d; best = v; }
   }
@@ -5238,7 +5733,7 @@ function teleport(x, z) {
   if (player.vehicle) exitVehicle();
   if (player.ride) stopRide();
   if (player.movie) stopMovie();
-  player.slide = null;
+  player.slide = null; player.duct = null; player.climb = null;
   player.pos.set(x, 0, z); player.vy = 0;
   resolveCircle(player.pos, 0.6);
   // face the nearest building, with the camera behind the player
@@ -5550,6 +6045,7 @@ function renderPanel(name) {
       save.shadows = !save.shadows; persist(); applyLight();
       rerender();
     });
+    toggle('🎥 Primeira pessoa dentro dos lugares', save.fpInside !== false, () => { save.fpInside = save.fpInside === false; persist(); rerender(); });
     toggle('🎄 Natal na Vila (neve, Papai Noel e presentes)', xmasOn(), () => { save.xmas = !xmasOn(); persist(); rerender(); });
     toggle('🌧️ Chuva de vez em quando', save.rain, () => { save.rain = !save.rain; persist(); rerender(); });
     toggle('📻 Musiquinha nos carros e na dança', save.radio !== false, () => { save.radio = save.radio === false; persist(); rerender(); });
@@ -5643,6 +6139,7 @@ function updatePlayer(dt) {
     return;
   }
   if (updateSleep(dt)) return;
+  if (updateDuct(dt) || updateClimb(dt)) { if (player.duct) player.rig.group.position.copy(player.pos); return; }
   if (updateMovie(dt, mag)) return;
   if (updateSlide(dt)) return;
   if (updateFishing(dt, mag)) return;
@@ -5657,7 +6154,7 @@ function updatePlayer(dt) {
     player.pos.z += (dz / len) * speed * mag * dt;
     player.heading = angLerp(player.heading, Math.atan2(dx, dz), Math.min(1, dt * 12));
     // camera swings around to stay behind the character (unless the player is looking around)
-    if (camTouches.size === 0 && camFreeLook > 1.5) {
+    if (camTouches.size === 0 && camFreeLook > 1.5 && !fpOn) {
       const fwd = Math.max(0, -my) / (mag || 1);
       camYaw = angLerp(camYaw, player.heading + Math.PI, Math.min(1, dt * (1.2 + 2.5 * fwd)));
     }
@@ -5689,8 +6186,7 @@ function updatePlayer(dt) {
   for (const tp of trampolines) if (player.onGround && Math.hypot(player.pos.x - tp.x, player.pos.z - tp.z) < 1.4) { player.vy = 17; player.onGround = false; sfx('boing'); }
   chute.visible = !!player.parachute;
   animateBack(player.rig, clock.elapsedTime, player.onGround ? speed * mag : 6, backMode);
-  if (player.pos.y < 2.2) resolveCircle(player.pos, 0.6);
-  else { const lim = WORLD - 2; player.pos.x = clamp(player.pos.x, -lim, lim); player.pos.z = clamp(player.pos.z, -lim, lim); }
+  resolveCircle(player.pos, 0.6, true);
   // collide with vehicles
   for (const v of vehicles) {
     const d = Math.hypot(player.pos.x - v.pos.x, player.pos.z - v.pos.z), m = v.radius * 0.75;
@@ -5876,20 +6372,50 @@ function updateVehicles(dt, t) {
   }
 }
 
+let fpOn = false, camSnap = false;
+const _fpLook = new THREE.Vector3();
 function updateCamera(dt) {
   const target = tmpV.copy(player.pos); target.y += player.vehicle ? 2 : 2.2;
-  // when inside a building: hide roof and look from higher up
-  let inside = player.vehicle || player.pos.y > 2.2 ? null : buildingAt(player.pos.x, player.pos.z);
-  if (!inside && !player.vehicle) {
-    for (const b of buildings) { if (Math.hypot(player.pos.x - b.door.x, player.pos.z - b.door.z) < 2.6) { inside = b; break; } }
+  // dentro de um prédio: 1ª pessoa (ou, se desligada, câmera de cima sem o telhado)
+  let inside = null, trulyIn = false;
+  if (!player.vehicle) {
+    const bb = buildingAt(player.pos.x, player.pos.z);
+    if (bb && player.pos.y < (bb.topY || 2.2)) { inside = bb; trulyIn = true; }
+    else if (player.pos.y < 2.2) for (const b of buildings) { if (Math.hypot(player.pos.x - b.door.x, player.pos.z - b.door.z) < 2.6) { inside = b; break; } }
   }
+  const fp = !player.vehicle && !player.movie && !player.ride && !player.train && (!!player.duct || !!player.climb || (trulyIn && save.fpInside !== false));
+  const roofOff = fp ? null : inside;
+  if (roofOff !== player.roofOff) {
+    const o = player.roofOff;
+    if (o && o.roof) o.roof.visible = true;
+    if (o && o.extraRoof) o.extraRoof.visible = true;
+    if (roofOff && roofOff.roof) roofOff.roof.visible = false;
+    if (roofOff && roofOff.extraRoof) roofOff.extraRoof.visible = false;
+    player.roofOff = roofOff;
+  }
+  if (POL.upper) POL.upper.visible = !(roofOff === POL.b && player.pos.y < 4);
+  if (POL.heli && roofOff === POL.b && POL.heli.pos.y > 9 && player.vehicle !== POL.heli) POL.heli.group.visible = false;
   if (inside !== player.inside) {
-    if (player.inside && player.inside.roof) player.inside.roof.visible = true;
-    if (player.inside && player.inside.extraRoof) player.inside.extraRoof.visible = true;
-    if (inside && inside.roof) inside.roof.visible = false;
-    if (inside && inside.extraRoof) inside.extraRoof.visible = false;
     for (const h of houses) h.tag.visible = !(inside && h.b === inside);
     player.inside = inside;
+  }
+  if (fp !== fpOn) {
+    fpOn = fp;
+    camera.near = fp ? 0.05 : 0.1; camera.updateProjectionMatrix();
+    if (!player.vehicle) player.rig.group.visible = !fp;
+    if (!fp) { camSnap = true; for (const s of nearTags) if (s.userData.fpHid) { s.userData.fpHid = false; s.visible = true; } }
+  }
+  if (fp) {
+    const d = player.duct;
+    const eye = d ? 0.25 + 1.95 * (1 - d.up) : 2.2;
+    const lp = d ? 0.03 : player.climb ? -0.2 : camPitch < 0.38 ? (camPitch - 0.38) * 2.4 : Math.min(0.95, camPitch - 0.38);
+    camera.position.set(player.pos.x, player.pos.y + eye, player.pos.z);
+    _fpLook.set(player.pos.x - Math.sin(camYaw) * Math.cos(lp), player.pos.y + eye - Math.sin(lp), player.pos.z - Math.cos(camYaw) * Math.cos(lp));
+    camera.lookAt(_fpLook);
+    nameTag.visible = false;
+    player.rig.group.visible = false;
+    for (const s of nearTags) { s.getWorldPosition(_fpLook); const hid = _fpLook.distanceToSquared(camera.position) < 25; if (hid !== !!s.userData.fpHid) { s.userData.fpHid = hid; s.visible = !hid; } }
+    return;
   }
   const pitch = player.movie ? 0.12 : inside ? Math.max(camPitch, 1.2) : camPitch;
   const fly = player.vehicle && player.vehicle.def.fly;
@@ -5909,7 +6435,7 @@ function updateCamera(dt) {
       if (py > 7.5) break;
       let blocked = false;
       for (const c of collidersNear(px, pz, 0.4)) {
-        if (px > c.minX - 0.3 && px < c.maxX + 0.3 && pz > c.minZ - 0.3 && pz < c.maxZ + 0.3) { blocked = true; break; }
+        if (!c.off && px > c.minX - 0.3 && px < c.maxX + 0.3 && pz > c.minZ - 0.3 && pz < c.maxZ + 0.3) { blocked = true; break; }
       }
       if (blocked) {
         const k = Math.max(0.3, (i - 1.5) / steps);
@@ -5919,7 +6445,7 @@ function updateCamera(dt) {
       }
     }
   }
-  camera.position.lerp(want, Math.min(1, dt * 10));
+  if (camSnap) { camera.position.copy(want); camSnap = false; } else camera.position.lerp(want, Math.min(1, dt * 10));
   camera.lookAt(target);
   nameTag.visible = camera.position.distanceTo(target) > 5.5;
 }
@@ -5984,7 +6510,7 @@ function loop() {
     updateDecor(t);
     updateLake(dt, t);
     updateMusic(); tickBubble(player, dt);
-    updateTrain(dt); updateFireworks(dt); updateGarden(dt); updateFarm(dt); updateWash(dt); updateRace(dt); updateParty(dt);
+    updateTrain(dt); updateFireworks(dt); updateGarden(dt); updateFarm(dt); updateWash(dt); updateRace(dt); updateParty(dt); updatePolice(dt, t);
     updateXmas(dt, t); updateSnow(dt);
     updateWorkers(dt, t);
     cullFar(dt);
@@ -6023,4 +6549,4 @@ drawMinimapStatic();
 updateHUD();
 refreshMyPet();
 loop();
-window.vg = { places, WASH, PAINT, paintCar, get washing() { return washing; }, FARM, farmAnimals, eggs, spawnEgg, isFreeSpot, startParty, blowCandles, get party() { return party; }, canBuildSnowman, snowmanAction, xmasOn, snowmen, snowballs, get snowCover() { return snowCover; }, buildSnowman, startRace, get race() { return race; }, rivals, raceKart, RACE_WP, camera, scene, THREE, GARDEN, plots, plant, waterPlot, harvest, plotStage, refreshPlot, addXp, STICKERS, startHide, get hideGame() { return hideGame; }, startQuiz, get quiz() { return quiz; }, petTrick, get myPet() { return myPet; }, BUS_STOPS, get taskObj() { return task; }, train, boardTrain, leaveTrain, startFireworks, fireworks, trackAt, STATIONS, startEmote, get emote() { return player.emote; }, kids2: kids, get swimming() { return swimming; }, get fishing() { return fishing; }, startFishing, DOCK, LAKE, renderer, colliders, roadSegs, rides, player, houses, vehicles, teleport, enterVehicle, coins, save, workers, kids, weather, get task() { return task; }, buildingAtTest: buildingAt, roofTops, gifts, peds, workersList: workers, newTask: () => { clearTask(); task = newTask(); if (task) setBeaconIcon(task.icon); return !!task; }, get tag() { return tagGame; }, get action() { return currentAction; }, setCam(y, p, d) { camYaw = y; camPitch = p; camDist = d; camFreeLook = -999; } };
+window.vg = { POL, policeAction, startDuct, lockCell, shootBall, startClimb, get fp() { return fpOn; }, places, WASH, PAINT, paintCar, get washing() { return washing; }, FARM, farmAnimals, eggs, spawnEgg, isFreeSpot, startParty, blowCandles, get party() { return party; }, canBuildSnowman, snowmanAction, xmasOn, snowmen, snowballs, get snowCover() { return snowCover; }, buildSnowman, startRace, get race() { return race; }, rivals, raceKart, RACE_WP, camera, scene, THREE, GARDEN, plots, plant, waterPlot, harvest, plotStage, refreshPlot, addXp, STICKERS, startHide, get hideGame() { return hideGame; }, startQuiz, get quiz() { return quiz; }, petTrick, get myPet() { return myPet; }, BUS_STOPS, get taskObj() { return task; }, train, boardTrain, leaveTrain, startFireworks, fireworks, trackAt, STATIONS, startEmote, get emote() { return player.emote; }, kids2: kids, get swimming() { return swimming; }, get fishing() { return fishing; }, startFishing, DOCK, LAKE, renderer, colliders, roadSegs, rides, player, houses, vehicles, teleport, enterVehicle, coins, save, workers, kids, weather, get task() { return task; }, buildingAtTest: buildingAt, roofTops, gifts, peds, workersList: workers, newTask: () => { clearTask(); task = newTask(); if (task) setBeaconIcon(task.icon); return !!task; }, get tag() { return tagGame; }, get action() { return currentAction; }, setCam(y, p, d) { camYaw = y; camPitch = p; camDist = d; camFreeLook = -999; } };
