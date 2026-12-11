@@ -32,11 +32,13 @@ sem perder o desempenho no tablet.
 - [x] Postes, pontos de ônibus, hidrantes e lixeiras ao longo das ruas
 - [ ] Faixas e semáforos nos cruzamentos novos (fica para a Sprint 5)
 
-## Sprint 4: Cidade viva
-- [ ] Muito mais NPCs: adultos andando pelas calçadas, gente nas lojas, no parque, na escola
-- [ ] Trânsito por toda a malha, respeitando semáforos e cruzamentos
-- [ ] Animais: cachorros e gatos passeando; pet do jogador
-- [ ] NPCs trabalhando: atendente no mercado, médico no hospital, policial na delegacia
+## Sprint 4: Cidade viva ✅
+- [x] 16 pedestres adultos andando pelas calçadas, que cumprimentam o jogador
+- [x] 14 atendentes trabalhando: mercado, lanchonete, padaria, sorveteria, pizzaria, hospital, delegacia, escola, bombeiros, hotel, pet shop, biblioteca, posto e parque
+- [x] Trânsito em todos os bairros (18 carros, ônibus, ambulância e viatura)
+- [x] Animais passeando (praça, parque, pet shop, quadra e parque de diversões) e o pet do jogador
+- [x] Otimização: ruas em uma malha só, peças dos carros/bonecos juntas e tudo que está longe fica escondido
+- [ ] Trânsito respeitando semáforos (Sprint 5)
 
 ## Sprint 5: Coisas para fazer + polimento para o tablet
 - [ ] Interações: comprar no mercado, pedir lanche, assistir filme no cinema, tomar banho, cozinhar
