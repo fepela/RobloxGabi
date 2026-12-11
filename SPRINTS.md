@@ -91,3 +91,4 @@ sem perder o desempenho no tablet.
 - [x] 12 presentes escondidos pelas calçadas (cada um tem de 2 a 5 moedas e volta a aparecer depois)
 - [x] Neve no lugar da chuva e crianças falando do Natal
 - [x] Missão "Ache 3 presentes" e botão nas Configurações para ligar/desligar
+- [x] Otimização: luzes da árvore e itens das costas juntos, carrossel e personagens longe ficam mais simples, e nos modos leves as coisas aparecem mais perto

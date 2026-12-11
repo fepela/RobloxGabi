@@ -891,10 +891,10 @@ const rides = [];
     const hc = ['#ffffff', '#ffb3d1', '#9ad0ff', '#fff3c0'][i % 4];
     box(0.6, 0.7, 1.6, hc, 0, 0, 0, hg); box(0.5, 0.8, 0.5, hc, 0, 0.6, 0.8, hg); box(0.1, 4.2, 0.1, '#ffd34a', 0, 1.6, 0, hg, false);
     for (const [lx, lz] of [[0.2, 0.6], [-0.2, 0.6], [0.2, -0.6], [-0.2, -0.6]]) box(0.15, 0.7, 0.15, hc, lx, -0.6, lz, hg, false);
-    horses.push(hg);
+    mergeChildren(hg); horses.push(hg);
   }
   circleColliders.push({ x: cxr, z: czr, r: 6.2 });
-  rides.push({ name: 'Carrossel', icon: '🎠', base: { x: cxr + 7.5, z: czr }, spin: (t) => { car.rotation.y = t * 0.6; horses.forEach((h, i) => { h.position.y = 1.4 + Math.sin(t * 2.4 + i) * 0.35; }); }, seats: horses, seatOff: new THREE.Vector3(0, 0.05, 0) });
+  rides.push({ name: 'Carrossel', icon: '🎠', group: car, base: { x: cxr + 7.5, z: czr }, spin: (t) => { car.rotation.y = t * 0.6; horses.forEach((h, i) => { h.position.y = 1.4 + Math.sin(t * 2.4 + i) * 0.35; }); }, seats: horses, seatOff: new THREE.Vector3(0, 0.05, 0) });
   // bilheteria e cerca de luzes
   box(3, 3, 3, '#b05aff', -96, 1.5, 124); box(3.4, 0.4, 3.4, '#ffd34a', -96, 3.2, 124); addCollider(-97.5, -94.5, 122.5, 125.5);
   mapRects.push({ x: -100, z: 108, w: 40, d: 26, color: '#ffd8f0' });
@@ -2407,13 +2407,26 @@ let cullTimer = 0;
 function cullFar(dt) {
   cullTimer -= dt; if (cullTimer > 0) return; cullTimer = 0.25;
   const cx = camera.position.x, cz = camera.position.z;
-  const far = (o, r = 95) => Math.hypot(o.x - cx, o.z - cz) > r;
+  const K = [1, 1, 0.8, 0.6][save.lightLevel] || 1;
+  const far = (o, r = 95) => Math.hypot(o.x - cx, o.z - cz) > r * K;
+  for (const r of rides) if (r.group) r.group.visible = (player.ride && player.ride.ride === r) || !far(r.base, 120);
   for (const p of peds) p.near = !far(p.pos, 75);
   for (const w of workers) { w.near = !far(w.pos, 55); w.rig.group.visible = w.near; }
   for (const k of kids) k.rig.group.visible = !far(k.pos, 85);
   for (const n of npcs) n.rig.group.visible = !isNight() && !far(n.pos, 85);
   for (const p of pets) if (!p.owner) p.rig.group.visible = !isNight() && !far(p.pos, 70);
   for (const v of vehicles) v.group.visible = player.vehicle === v || !far(v.pos, v.def.fly ? 220 : 100);
+  // nível de detalhe: de longe, some com sapatos, mãos e enfeites pequenos
+  const lod = (rig, pos) => {
+    const d = Math.hypot(pos.x - cx, pos.z - cz), low = d > 30;
+    if (rig.lowDetail === low || !rig.group.visible) return;
+    rig.lowDetail = low;
+    for (const part of [rig.legL, rig.legR, rig.armL, rig.armR, rig.torso]) for (const c of part.children) c.visible = !low;
+  };
+  for (const k of kids) lod(k.rig, k.pos);
+  for (const p of peds) if (p.near) lod(p.rig, p.pos);
+  for (const w of workers) lod(w.rig, w.pos);
+  for (const n of npcs) lod(n.rig, n.pos);
 }
 
 // ---------------------------------------------------------------------------
@@ -4009,4 +4022,4 @@ drawMinimapStatic();
 updateHUD();
 refreshMyPet();
 loop();
-window.vg = { renderer, player, houses, vehicles, teleport, enterVehicle, coins, save, workers, kids, weather, get task() { return task; }, buildingAtTest: buildingAt, roofTops, gifts, newTask: () => { clearTask(); task = newTask(); if (task) setBeaconIcon(task.icon); return !!task; }, get tag() { return tagGame; }, get action() { return currentAction; }, setCam(y, p, d) { camYaw = y; camPitch = p; camDist = d; camFreeLook = -999; } };
+window.vg = { renderer, player, houses, vehicles, teleport, enterVehicle, coins, save, workers, kids, weather, get task() { return task; }, buildingAtTest: buildingAt, roofTops, gifts, peds, workersList: workers, newTask: () => { clearTask(); task = newTask(); if (task) setBeaconIcon(task.icon); return !!task; }, get tag() { return tagGame; }, get action() { return currentAction; }, setCam(y, p, d) { camYaw = y; camPitch = p; camDist = d; camFreeLook = -999; } };
