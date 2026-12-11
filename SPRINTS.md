@@ -12,7 +12,7 @@ sem perder o desempenho no tablet.
 - [x] Novo bairro: 24 casas em lotes maiores (leste e oeste), ruas novas ligando o bairro (x=±160)
 - [x] Carros arredondados: carro, viatura, caminhonete, ambulância, bombeiros, ônibus e kart redesenhados
 - [x] Carro esportivo novo (aro dourado, aerofólio)
-- [ ] Colisão com grade espacial (movida para a Sprint 5)
+- [x] Colisão com grade espacial (cada passo só olha os obstáculos de perto) (movida para a Sprint 5)
 
 ## Sprint 2: Aeroporto, avião que voa e Pets ✅
 - [x] Avião detalhado (fuselagem arredondada, asas, motores, cauda, janelas, trem de pouso)
@@ -57,4 +57,4 @@ sem perder o desempenho no tablet.
 - [x] Semáforos com dois tempos (um para cada direção) e carros que param no vermelho
 - [ ] Decorar a casa e trocar cores
 - [x] Modo leve automático: se o tablet ficar lento, baixa a resolução, tira as sombras e encurta a distância de visão (com ➖/➕ nas Configurações)
-- [ ] Colisão com grade espacial
+- [x] Colisão com grade espacial (cada passo só olha os obstáculos de perto)

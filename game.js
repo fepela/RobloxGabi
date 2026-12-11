@@ -1365,9 +1365,38 @@ refreshPlayerLook();
 // ---------------------------------------------------------------------------
 // Collision
 // ---------------------------------------------------------------------------
+// grade espacial: cada célula guarda os obstáculos que a tocam (bem mais rápido no tablet)
+const GRID = 8, gridBox = new Map(), gridCirc = new Map();
+let gridN = -1, gridM = -1, gridStamp = 0;
+const gkey = (i, j) => i * 1000 + j;
+function gridAdd(map, o, minX, maxX, minZ, maxZ) {
+  for (let i = Math.floor(minX / GRID); i <= Math.floor(maxX / GRID); i++)
+    for (let j = Math.floor(minZ / GRID); j <= Math.floor(maxZ / GRID); j++) {
+      const k = gkey(i, j); let a = map.get(k); if (!a) map.set(k, a = []); a.push(o);
+    }
+}
+function gridSync() {
+  if (gridN === colliders.length && gridM === circleColliders.length) return;
+  gridBox.clear(); gridCirc.clear();
+  for (const c of colliders) { c._s = 0; gridAdd(gridBox, c, c.minX, c.maxX, c.minZ, c.maxZ); }
+  for (const c of circleColliders) { c._s = 0; gridAdd(gridCirc, c, c.x - c.r, c.x + c.r, c.z - c.r, c.z + c.r); }
+  gridN = colliders.length; gridM = circleColliders.length;
+}
+const _near = [], _nearC = [];
+function collidersNear(x, z, r) {
+  gridSync(); gridStamp++; _near.length = 0; _nearC.length = 0;
+  for (let i = Math.floor((x - r) / GRID); i <= Math.floor((x + r) / GRID); i++)
+    for (let j = Math.floor((z - r) / GRID); j <= Math.floor((z + r) / GRID); j++) {
+      const k = gkey(i, j);
+      const a = gridBox.get(k); if (a) for (const c of a) if (c._s !== gridStamp) { c._s = gridStamp; _near.push(c); }
+      const b = gridCirc.get(k); if (b) for (const c of b) if (c._s !== gridStamp) { c._s = gridStamp; _nearC.push(c); }
+    }
+  return _near;
+}
 function resolveCircle(p, r) {
   let hit = false;
-  for (const c of colliders) {
+  collidersNear(p.x, p.z, r + 0.5);
+  for (const c of _near) {
     const cx = clamp(p.x, c.minX, c.maxX), cz = clamp(p.z, c.minZ, c.maxZ);
     const dx = p.x - cx, dz = p.z - cz; const d2 = dx * dx + dz * dz;
     if (d2 < r * r) {
@@ -1381,7 +1410,7 @@ function resolveCircle(p, r) {
       }
     }
   }
-  for (const c of circleColliders) {
+  for (const c of _nearC) {
     const dx = p.x - c.x, dz = p.z - c.z, d = Math.hypot(dx, dz), m = c.r + r;
     if (d < m && d > 1e-6) { p.x += (dx / d) * (m - d); p.z += (dz / d) * (m - d); hit = true; }
   }
@@ -3078,7 +3107,7 @@ function updateCamera(dt) {
       const px = target.x + (want.x - target.x) * t, py = target.y + (want.y - target.y) * t, pz = target.z + (want.z - target.z) * t;
       if (py > 7.5) break;
       let blocked = false;
-      for (const c of colliders) {
+      for (const c of collidersNear(px, pz, 0.4)) {
         if (px > c.minX - 0.3 && px < c.maxX + 0.3 && pz > c.minZ - 0.3 && pz < c.maxZ + 0.3) { blocked = true; break; }
       }
       if (blocked) {
