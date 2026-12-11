@@ -2326,7 +2326,7 @@ function enterVehicle(v) {
   stopEmote();
   if (fishing) stopFishing();
   sfx('door'); mission('enter'); v.flew = false;
-  player.vehicle = v; player.rig.group.visible = false;
+  player.vehicle = v; player.rig.group.visible = v.type === 'kart';
   v.sirenOn = !!v.def.siren;
   if (v.def.fly === 'plane') toast('✈️ Joystick pra frente: acelera e decola! ⬆️ sobe  ⬇️ desce');
   else if (v.def.fly === 'heli') toast('🚁 ⬆️ sobe, ⬇️ desce, joystick pra voar');
@@ -3022,6 +3022,8 @@ const MISSIONS = [
   { id: 'plantar', icon: '🌱', text: 'Plante uma semente na Horta', ev: 'plant', goal: 1, reward: 2 },
   { id: 'regar', icon: '💧', text: 'Regue 3 plantinhas na Horta', ev: 'water', goal: 3, reward: 2 },
   { id: 'colher', icon: '🧺', text: 'Colha 2 plantas na Horta', ev: 'harvest', goal: 2, reward: 4 },
+  { id: 'corrida', icon: '🏁', text: 'Participe de uma corrida de kart', ev: 'race', goal: 1, reward: 3 },
+  { id: 'vitoria', icon: '🏆', text: 'Ganhe uma corrida de kart', ev: 'raceWin', goal: 1, reward: 6 },
 ];
 function newMission(except) {
   const busy = new Set(save.missions.map(m => m.id).concat(except || []));
@@ -3063,6 +3065,7 @@ const STICKERS = [
   ['sorvete', '🍦', 'Sorveteiro', 'eat:🍦', 5], ['tchau', '👋', 'Simpático', 'wave', 10], ['pulos', '🦘', 'Canguru', 'jump', 100],
   ['missao', '🎯', 'Missionário', 'mission', 10], ['natal', '🎅', 'Ajudante do Noel', 'gift', 10],
   ['horta1', '🌱', 'Jardineiro', 'harvest', 1], ['horta10', '🧑‍🌾', 'Fazendeiro', 'harvest', 10],
+  ['corrida', '🏎️', 'Piloto', 'race', 1], ['campeao', '🏆', 'Campeão', 'raceWin', 3],
 ];
 function levelNeed(l) { return 15 + l * 10; }
 function addXp(n) {
@@ -4274,6 +4277,139 @@ for (const [icon, label, fn] of [['🏃', 'Pega-pega', () => startTag()], ['🙈
 document.body.appendChild(gameMenu);
 function openGameMenu() { gameMenu.classList.toggle('hidden'); sfx('click'); }
 
+// ---- Corrida de Kart: 2 voltas pelas ruas em volta do centro ----------------
+const RACE_START = { x: -40, z: 72 };
+const RACE_WP = [[64, 72], [72, 64], [72, -64], [64, -72], [-64, -72], [-72, -64], [-72, 64], [-64, 72], [RACE_START.x, RACE_START.z]];
+const RACE_LAPS = 2;
+const KART_SEAT = { y: -0.12, z: -0.3 };
+function seatKart(rig, v) {
+  rig.group.visible = true;
+  rig.group.position.set(v.pos.x + Math.sin(v.heading) * KART_SEAT.z, KART_SEAT.y, v.pos.z + Math.cos(v.heading) * KART_SEAT.z);
+  rig.group.rotation.set(0, v.heading, 0);
+  rig.legL.rotation.x = -1.45; rig.legR.rotation.x = -1.45; rig.armL.rotation.x = -1.2; rig.armR.rotation.x = -1.2;
+  const s = clamp(v.steer || 0, -1, 1); rig.armL.rotation.z = s * 0.2; rig.armR.rotation.z = s * 0.2;
+}
+// pórtico de largada com faixa xadrez
+{
+  const g = new THREE.Group(); scene.add(g);
+  const { x, z } = RACE_START;
+  for (let i = -4; i < 4; i++) for (let j = 0; j < 2; j++) box(1.1, 0.03, 0.6, (i + j) % 2 ? '#ffffff' : '#222222', x + 0.3 - j * 0.6, 0.04, z + i * 1.1 + 0.55, g, false).rotation.y = Math.PI / 2;
+  for (const s of [-1, 1]) { box(0.4, 5.5, 0.4, '#e83030', x, 2.75, z + s * 5.4, g); box(0.6, 0.3, 0.6, '#ffffff', x, 0.15, z + s * 5.4, g); }
+  box(0.4, 1.2, 11.2, '#e83030', x, 5.6, z, g);
+  for (let i = 0; i < 10; i++) box(0.45, 0.4, 1.1, i % 2 ? '#fff' : '#222', x, 5.6, z - 5 + i * 1.1, g, false);
+  mergeChildren(g); g.userData.noBatch = true;
+  const t = textSprite('🏁 Corrida de Kart', '#ffd34a', 1.6); t.position.set(x, 7.1, z); scene.add(t);
+}
+const RIVAL_COLORS = ['#ff4a4a', '#3ad16a', '#ffb22a'];
+const rivals = RIVAL_COLORS.map((c, i) => {
+  const v = makeVehicle('kart', RACE_START.x - 6 - i * 3.4, RACE_START.z - 7, Math.PI / 2, c);
+  v.racer = true; v.home = { x: v.pos.x, z: v.pos.z, heading: v.heading };
+  const rig = makeRig(randomLook({ accessory: 'nenhum' })); rig.group.scale.setScalar(0.85); scene.add(rig.group);
+  return { v, rig, name: ['Lia', 'Theo', 'Nina'][i], lane: (i - 1) * 2.2, wp: 0, lap: 0, done: 0, base: [22.5, 21, 19.5][i] };
+});
+const raceKart = makeVehicle('kart', RACE_START.x - 6, RACE_START.z + 7, Math.PI / 2, '#b05aff');
+let race = null;
+function raceAction() {
+  if (race) return null;
+  const d = Math.hypot(player.pos.x - RACE_START.x, player.pos.z - RACE_START.z);
+  if (player.vehicle && player.vehicle.type === 'kart' && d < 14) return { icon: '🏁', label: 'Correr!', run: startRace };
+  if (!player.vehicle && d < 7.5) return { icon: '🏁', label: 'Corrida de Kart', run: startRace };
+  return null;
+}
+function raceProgress(lap, wp, x, z) {
+  const [tx, tz] = RACE_WP[wp], [px, pz] = RACE_WP[(wp + RACE_WP.length - 1) % RACE_WP.length];
+  const seg = Math.hypot(tx - px, tz - pz) || 1, left = Math.hypot(tx - x, tz - z);
+  return lap * RACE_WP.length + wp + clamp(1 - left / seg, 0, 1);
+}
+function startRace() {
+  if (isNight() && save.zombies) { toast('🌙 De noite a pista fecha! Volte de dia'); return; }
+  if (!player.vehicle || player.vehicle.type !== 'kart') { if (player.vehicle) exitVehicle(); enterVehicle(raceKart); }
+  const v = player.vehicle;
+  v.pos.set(RACE_START.x - 4, 0, RACE_START.z); v.heading = Math.PI / 2; v.speed = 0;
+  const grid = [[-4, -2.8], [-4, 2.8], [-8.5, 0]];
+  rivals.forEach((r, i) => { r.v.pos.set(RACE_START.x + grid[i][0], 0, RACE_START.z + grid[i][1]); r.v.heading = Math.PI / 2; r.v.speed = 0; r.wp = 0; r.lap = 0; r.done = 0; });
+  camYaw = -Math.PI / 2;
+  race = { phase: 'count', t: 3.5, time: 0, wp: 0, lap: 0, finish: [], grid: v.pos.clone() };
+  sfx('click');
+}
+function endRace(msg) {
+  race = null; countOverlay.style.display = 'none'; tagHud.style.display = 'none'; if (raceArrow) raceArrow.visible = false;
+  for (const r of rivals) { r.v.speed = 0; r.v.pos.set(r.v.home.x, 0, r.v.home.z); r.v.heading = r.v.home.heading; }
+  if (msg) toast(msg);
+}
+const raceArrow = new THREE.Group(); raceArrow.visible = false; scene.add(raceArrow);
+{ const m = new THREE.MeshBasicMaterial({ color: '#ffd34a', transparent: true, opacity: 0.85 });
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(4.2, 0.35, 6, 24), m); ring.position.y = 3.2; raceArrow.add(ring); raceArrow.userData.ring = ring; }
+function updateRivalDrive(r, dt, go) {
+  const v = r.v;
+  if (r.done || !go) { v.speed *= Math.max(0, 1 - dt * 2); if (!go) v.speed = 0; }
+  else {
+    const [tx, tz] = RACE_WP[r.wp];
+    // faixa própria (desvio lateral) para não andarem em fila
+    const px = RACE_WP[(r.wp + RACE_WP.length - 1) % RACE_WP.length], sdx = tx - px[0], sdz = tz - px[1], sl = Math.hypot(sdx, sdz) || 1;
+    const gx = tx + (sdz / sl) * r.lane, gz = tz - (sdx / sl) * r.lane;
+    const dx = gx - v.pos.x, dz = gz - v.pos.z, d = Math.hypot(dx, dz);
+    if (d < 5) { r.wp++; if (r.wp >= RACE_WP.length) { r.wp = 0; r.lap++; if (r.lap >= RACE_LAPS) { r.done = race.time; race.finish.push(r.name); } } }
+    const want = Math.atan2(dx, dz), diff = Math.abs(((want - v.heading + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
+    v.heading = angLerp(v.heading, want, Math.min(1, dt * 3));
+    // ajuda quem está atrás e segura quem está muito na frente
+    const mine = raceProgress(r.lap, r.wp, v.pos.x, v.pos.z), pl = raceProgress(race.lap, race.wp, player.pos.x, player.pos.z);
+    const rubber = mine > pl + 1 ? 0.82 : mine < pl - 1 ? 1.12 : 1;
+    const target = r.base * rubber * (diff > 0.6 ? 0.55 : 1);
+    v.speed += (target - v.speed) * Math.min(1, dt * 1.2);
+  }
+  v.steer = 0;
+  if (player.vehicle) { const pv = player.vehicle, d = Math.hypot(v.pos.x - pv.pos.x, v.pos.z - pv.pos.z); if (d < 1.9 && d > 0.01) { v.pos.x += (v.pos.x - pv.pos.x) / d * (1.9 - d); v.pos.z += (v.pos.z - pv.pos.z) / d * (1.9 - d); } }
+  v.pos.x += Math.sin(v.heading) * v.speed * dt; v.pos.z += Math.cos(v.heading) * v.speed * dt;
+}
+function updateRace(dt) {
+  for (const r of rivals) {
+    if (r.v.group.visible) seatKart(r.rig, r.v); else r.rig.group.visible = false;
+  }
+  if (!race) return;
+  const R = race, v = player.vehicle;
+  if (!v || v.type !== 'kart') { endRace('🏁 Você saiu do kart. Corrida cancelada!'); return; }
+  if (isNight() && save.zombies && R.phase !== 'end') { endRace('🌙 Escureceu! A corrida acabou'); return; }
+  if (R.phase === 'count') {
+    R.t -= dt; v.pos.copy(R.grid); v.speed = 0; v.heading = Math.PI / 2;
+    const n = Math.ceil(R.t - 0.5);
+    countOverlay.style.display = 'flex'; countOverlay.style.background = 'transparent';
+    countOverlay.innerHTML = n > 0 ? `<div>${n}</div>` : '<div style="color:#5f5">VAI! 🏁</div>';
+    if (n !== R.lastN) { R.lastN = n; if (n > 0) tone(440, 0.2, 'square', 0.08); else tone(880, 0.4, 'square', 0.08); }
+    for (const r of rivals) updateRivalDrive(r, dt, false);
+    if (R.t <= 0) { R.phase = 'go'; countOverlay.style.display = 'none'; countOverlay.style.background = '#000a'; }
+    return;
+  }
+  R.time += dt;
+  for (const r of rivals) updateRivalDrive(r, dt, true);
+  if (R.phase === 'go') {
+    const [tx, tz] = RACE_WP[R.wp];
+    if (Math.hypot(player.pos.x - tx, player.pos.z - tz) < 9) {
+      R.wp++; sfx('click');
+      if (R.wp >= RACE_WP.length) {
+        R.wp = 0; R.lap++;
+        if (R.lap >= RACE_LAPS) {
+          R.finish.push('Você'); R.phase = 'end'; R.t = 4;
+          const pos = R.finish.indexOf('Você') + 1, prize = [10, 6, 4, 2][pos - 1];
+          save.coins += prize; persist(); updateHUD(); mission('race'); if (pos === 1) mission('raceWin');
+          sfx('yay'); poof(player.pos, '#ffd34a', 30); poof(player.pos, '#ff8af0', 20);
+          toast(pos === 1 ? `🏆 VOCÊ GANHOU A CORRIDA! +${prize} 🪙` : `🏁 Você chegou em ${pos}º lugar! +${prize} 🪙`);
+        } else { toast('🏁 Última volta!'); sfx('buy'); }
+      }
+    }
+    const [ax, az] = RACE_WP[R.wp]; raceArrow.visible = true; raceArrow.position.set(ax, 0, az);
+    const [bx, bz] = RACE_WP[(R.wp + RACE_WP.length - 1) % RACE_WP.length]; raceArrow.rotation.y = Math.atan2(ax - bx, az - bz);
+    raceArrow.userData.ring.scale.setScalar(1 + Math.sin(R.time * 5) * 0.06);
+    const mine = raceProgress(R.lap, R.wp, player.pos.x, player.pos.z);
+    const place = 1 + rivals.filter(r => r.done || raceProgress(r.lap, r.wp, r.v.pos.x, r.v.pos.z) > mine).length;
+    tagHud.style.display = 'block';
+    tagHud.textContent = `🏁 Volta ${Math.min(RACE_LAPS, R.lap + 1)}/${RACE_LAPS} • ${place}º lugar • ${Math.floor(R.time / 60)}:${String(Math.floor(R.time % 60)).padStart(2, '0')}`;
+  } else {
+    raceArrow.visible = false; R.t -= dt;
+    if (R.t <= 0) endRace();
+  }
+}
+
 // ---- Desafio da escola (perguntas para crianças) ----------------------------
 const QUIZ_FIXED = [
   ['Qual animal faz "miau"?', '🐱', ['🐶', '🐮']], ['"Au au" é o som do...', '🐶', ['🐱', '🐷']], ['Qual animal faz "muu"?', '🐮', ['🐴', '🐔']],
@@ -4355,6 +4491,7 @@ function findAction() {
   if (player.slide) return null;
   { const ja = jobAction(); if (ja) return ja; }
   { const ga = gardenAction(); if (ga) return ga; }
+  { const ra = raceAction(); if (ra) return ra; }
   if (!quiz && places.escola && Math.hypot(player.pos.x - places.escola.x, player.pos.z - places.escola.z) < 4) return { icon: '🧠', label: 'Desafio', run: startQuiz };
   if (!fishing && onDock(player.pos.x, player.pos.z) && player.pos.z > DOCK.z2 - 2.5) return { icon: '🎣', label: 'Pescar', run: startFishing };
   if (Math.hypot(player.pos.x - (slide.x - 4.2), player.pos.z - slide.z) < 2.2) return { icon: '🛝', label: 'Escorregar', run: startSlide };
@@ -4375,6 +4512,7 @@ function findAction() {
   if (!player.vehicle && player.pos.y < 2) for (const c of train.cars) if (c.seats && c.x !== undefined && Math.hypot(player.pos.x - c.x, player.pos.z - c.z) < 4.6) return { icon: '🚂', label: 'Embarcar', run: () => boardTrain(c) };
   let best = null, bd = 4.5;
   for (const v of vehicles) {
+    if (v.racer) continue;
     const d = v.pos.distanceTo(player.pos) - v.radius * 0.6;
     if (d < bd) { bd = d; best = v; }
   }
@@ -4941,6 +5079,7 @@ function updatePlayer(dt) {
     if (inLake(v.pos.x, v.pos.z, 0.5)) { v.pos.copy(prev); v.speed = -v.speed * 0.3; }
     player.pos.copy(v.pos);
     if (v.rider) { v.steer = steer; poseRider(v, dt); }
+    if (v.type === 'kart') { v.steer = steer; seatKart(player.rig, v); }
     // run over zombies
     if (Math.abs(v.speed) > 5) for (const z of [...zombies]) if (z.pos.distanceTo(v.pos) < v.radius + 0.5) killZombie(z);
     camYaw = angLerp(camYaw, v.heading + Math.PI, Math.min(1, dt * (joyId !== null || mag > 0 ? 2.5 : 0.8)));
@@ -5300,7 +5439,7 @@ function loop() {
     updateDecor(t);
     updateLake(dt, t);
     updateMusic(); tickBubble(player, dt);
-    updateTrain(dt); updateFireworks(dt); updateGarden(dt);
+    updateTrain(dt); updateFireworks(dt); updateGarden(dt); updateRace(dt);
     updateXmas(dt, t);
     updateWorkers(dt, t);
     cullFar(dt);
@@ -5339,4 +5478,4 @@ drawMinimapStatic();
 updateHUD();
 refreshMyPet();
 loop();
-window.vg = { camera, scene, THREE, GARDEN, plots, plant, waterPlot, harvest, plotStage, refreshPlot, addXp, STICKERS, startHide, get hideGame() { return hideGame; }, startQuiz, get quiz() { return quiz; }, petTrick, get myPet() { return myPet; }, BUS_STOPS, get taskObj() { return task; }, train, boardTrain, leaveTrain, startFireworks, fireworks, trackAt, STATIONS, startEmote, get emote() { return player.emote; }, kids2: kids, get swimming() { return swimming; }, get fishing() { return fishing; }, startFishing, DOCK, LAKE, renderer, colliders, roadSegs, rides, player, houses, vehicles, teleport, enterVehicle, coins, save, workers, kids, weather, get task() { return task; }, buildingAtTest: buildingAt, roofTops, gifts, peds, workersList: workers, newTask: () => { clearTask(); task = newTask(); if (task) setBeaconIcon(task.icon); return !!task; }, get tag() { return tagGame; }, get action() { return currentAction; }, setCam(y, p, d) { camYaw = y; camPitch = p; camDist = d; camFreeLook = -999; } };
+window.vg = { startRace, get race() { return race; }, rivals, raceKart, RACE_WP, camera, scene, THREE, GARDEN, plots, plant, waterPlot, harvest, plotStage, refreshPlot, addXp, STICKERS, startHide, get hideGame() { return hideGame; }, startQuiz, get quiz() { return quiz; }, petTrick, get myPet() { return myPet; }, BUS_STOPS, get taskObj() { return task; }, train, boardTrain, leaveTrain, startFireworks, fireworks, trackAt, STATIONS, startEmote, get emote() { return player.emote; }, kids2: kids, get swimming() { return swimming; }, get fishing() { return fishing; }, startFishing, DOCK, LAKE, renderer, colliders, roadSegs, rides, player, houses, vehicles, teleport, enterVehicle, coins, save, workers, kids, weather, get task() { return task; }, buildingAtTest: buildingAt, roofTops, gifts, peds, workersList: workers, newTask: () => { clearTask(); task = newTask(); if (task) setBeaconIcon(task.icon); return !!task; }, get tag() { return tagGame; }, get action() { return currentAction; }, setCam(y, p, d) { camYaw = y; camPitch = p; camDist = d; camFreeLook = -999; } };

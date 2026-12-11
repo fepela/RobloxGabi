@@ -147,3 +147,11 @@ sem perder o desempenho no tablet.
 - [x] Quando aparece 💧 é hora de regar: a água cai sobre o canteiro e a planta cresce mais rápido
 - [x] Colher dá moedas e um coraçãozinho; a coleção de colheitas aparece no painel de Missões
 - [x] Novas missões (plantar, regar, colher) e figurinhas Jardineiro 🌱 e Fazendeiro 🧑‍🌾
+
+## Sprint 17: Corrida de Kart 🏁🏎️
+- [x] Pórtico de largada xadrez na rua de cima (perto do cinema), com kart roxo esperando
+- [x] Aperte "🏁 Corrida de Kart" (ou "Correr!" já dentro de um kart): contagem 3, 2, 1, VAI!
+- [x] Três amigos (Lia, Theo e Nina) correm em seus karts; 2 voltas em volta do centro da cidade
+- [x] Anel amarelo mostra o próximo ponto da pista; placar com volta, posição e tempo
+- [x] Prêmios pela colocação (1º lugar ganha 10 🪙), confete e figurinhas Piloto 🏎️ e Campeão 🏆
+- [x] Agora dá pra ver o personagem pilotando o kart
