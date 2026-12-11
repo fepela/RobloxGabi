@@ -76,3 +76,10 @@ sem perder o desempenho no tablet.
 - [x] Professor(a): dar aula na Escola 📚
 - [x] Piloto: voar pelos 4 anéis no céu ⭕
 - [x] Botão para pausar os trabalhos e contador de trabalhos feitos
+
+## Sprint 8: Loja e poderes
+- [x] Loja no painel do Avatar para gastar moedas: mochila, capa de herói, asas de fada, asas de anjo e mochila a jato
+- [x] Capa: corre mais rápido e balança com o vento
+- [x] Asas: batem e deixam planar segurando o botão de pular
+- [x] Mochila a jato: segurando o pulo, voa pela cidade (com foguinho!)
+- [x] Algumas crianças da praça também usam capa, asas e mochila

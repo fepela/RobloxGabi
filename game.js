@@ -12,7 +12,7 @@ const defaultSave = {
   expr: 'feliz', shirtPattern: 'liso', shirt2: '#ffffff', accessory: 'nenhum', accColor: '#ff4a4a', shoes: '#ffffff',
   glasses: 'nenhum', glassesColor: '#ff4a4a', shoeStyle: 'tenis', shirtStyle: 'camiseta', pantsStyle: 'calca',
   home: -1, decor: {}, coins: 0, pet: 'cachorro', petColor: '#d9a066', petName: 'Bolinha',
-  zombies: true, zombieLevel: 'facil', shadows: true, autoLight: true, lightLevel: 0, sound: true, rain: true, missions: [], missionsDone: 0,
+  zombies: true, zombieLevel: 'facil', shadows: true, autoLight: true, lightLevel: 0, sound: true, rain: true, back: 'nenhum', owned: {}, missions: [], missionsDone: 0,
 };
 let save = { ...defaultSave };
 try { Object.assign(save, JSON.parse(localStorage.getItem(SAVE_KEY) || '{}')); } catch (e) { /* ignore */ }
@@ -1470,7 +1470,69 @@ const player = {
 scene.add(player.rig.group);
 let nameTag = textSprite(save.name || 'Jogador');
 nameTag.position.y = 3.4; player.rig.group.add(nameTag);
-function refreshPlayerLook() { dressRig(player.rig, save); }
+// ---- Itens de costas (loja): asas, capa, mochila e mochila a jato ---------
+const BACKS = [
+  ['nenhum', 'Nada', '🚫', 0], ['mochila', 'Mochila', '🎒', 10], ['capa', 'Capa de herói (corre mais!)', '🦸', 15],
+  ['asas', 'Asas de fada (plana!)', '🧚', 25], ['anjo', 'Asas de anjo (plana!)', '👼', 25], ['jato', 'Mochila a jato (voa!)', '🚀', 60],
+];
+function dressBack(rig, look) {
+  if (rig.backG) { rig.torso.remove(rig.backG); rig.backG = null; }
+  const kind = look.back || 'nenhum';
+  rig.backKind = kind;
+  if (kind === 'nenhum') return;
+  const g = new THREE.Group(); g.position.set(0, 0, -0.27); rig.torso.add(g); rig.backG = g;
+  const b = (w, h, d, c, x, y, z, p = g) => box(w, h, d, c, x, y, z, p, false);
+  rig.backParts = [];
+  if (kind === 'mochila') {
+    const c = look.accColor || '#ff4a4a';
+    b(0.8, 0.85, 0.38, c, 0, -0.05, -0.18); b(0.82, 0.3, 0.4, new THREE.Color(c).multiplyScalar(0.75).getStyle(), 0, 0.3, -0.18); b(0.5, 0.3, 0.06, '#ffffff', 0, -0.2, -0.39);
+    for (const sx of [-0.25, 0.25]) b(0.1, 0.9, 0.04, '#333', sx, 0.0, 0.54);
+  }
+  if (kind === 'capa') {
+    const pv = new THREE.Group(); pv.position.set(0, 0.48, -0.02); g.add(pv);
+    b(0.98, 1.7, 0.05, '#d62a3a', 0, -0.85, 0, pv); b(0.36, 0.36, 0.06, '#ffd34a', 0, -0.5, -0.03, pv);
+    b(1.0, 0.12, 0.3, '#d62a3a', 0, 0.02, 0.12, pv);
+    rig.backParts.push(pv);
+  }
+  if (kind === 'asas' || kind === 'anjo') {
+    const m1 = kind === 'asas' ? new THREE.MeshLambertMaterial({ color: '#ff9ad8', transparent: true, opacity: 0.8, emissive: '#5a2a5a' }) : mat('#ffffff');
+    const m2 = kind === 'asas' ? new THREE.MeshLambertMaterial({ color: '#b08aff', transparent: true, opacity: 0.8, emissive: '#2a2a5a' }) : mat('#e8eef8');
+    for (const sx of [-1, 1]) {
+      const pv = new THREE.Group(); pv.position.set(sx * 0.12, 0.2, -0.05); g.add(pv);
+      if (kind === 'asas') {
+        const up = b(1.1, 0.9, 0.04, m1, sx * 0.6, 0.35, 0, pv); up.rotation.z = sx * 0.35;
+        const lo = b(0.75, 0.65, 0.04, m2, sx * 0.45, -0.35, 0, pv); lo.rotation.z = -sx * 0.4;
+      } else {
+        for (let k = 0; k < 4; k++) { const f = b(1.25 - k * 0.22, 0.24, 0.08, k % 2 ? m2 : m1, sx * (0.65 - k * 0.08), 0.4 - k * 0.24, 0, pv); f.rotation.z = sx * (0.3 - k * 0.1); }
+      }
+      pv.userData.side = sx; rig.backParts.push(pv);
+    }
+  }
+  if (kind === 'jato') {
+    for (const sx of [-0.22, 0.22]) {
+      const t = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.85, 12), mat('#c8ced8')); t.position.set(sx, 0, -0.2); g.add(t);
+      const cap = new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), mat('#ff4a4a')); cap.position.set(sx, 0.42, -0.2); g.add(cap);
+      const nz = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.16, 0.2, 10), mat('#444')); nz.position.set(sx, -0.52, -0.2); g.add(nz);
+    }
+    const fl = new THREE.Group(); fl.visible = false; g.add(fl);
+    for (const sx of [-0.22, 0.22]) {
+      const f1 = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.7, 8), new THREE.MeshBasicMaterial({ color: '#ffb42a' })); f1.rotation.x = Math.PI; f1.position.set(sx, -0.95, -0.2); fl.add(f1);
+      const f2 = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.45, 8), new THREE.MeshBasicMaterial({ color: '#fff3a0' })); f2.rotation.x = Math.PI; f2.position.set(sx, -0.85, -0.2); fl.add(f2);
+    }
+    rig.backFlame = fl;
+  }
+}
+function animateBack(rig, t, speed, mode) {
+  if (!rig.backG) return;
+  const k = rig.backKind;
+  if (k === 'capa') rig.backParts[0].rotation.x = -(0.08 + Math.min(1, speed / 9) * 0.9 + (mode === 'air' ? 0.5 : 0)) + Math.sin(t * 9) * 0.06 * (speed > 1 ? 1 : 0.3);
+  if (k === 'asas' || k === 'anjo') {
+    const fast = mode === 'glide' ? 16 : mode === 'air' ? 10 : 3;
+    for (const p of rig.backParts) p.rotation.y = p.userData.side * (0.35 + Math.sin(t * fast) * (mode === 'ground' ? 0.12 : 0.45));
+  }
+  if (k === 'jato' && rig.backFlame) { rig.backFlame.visible = mode === 'jet'; if (mode === 'jet') rig.backFlame.scale.y = 0.8 + Math.random() * 0.5; }
+}
+function refreshPlayerLook() { dressRig(player.rig, save); dressBack(player.rig, save); }
 const chute = new THREE.Group(); chute.visible = false; player.rig.group.add(chute);
 {
   const canopy = new THREE.Mesh(new THREE.SphereGeometry(2.4, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2.6), new THREE.MeshLambertMaterial({ color: '#ff5a8a', side: THREE.DoubleSide }));
@@ -1917,7 +1979,8 @@ for (let i = 0; i < KID_NAMES.length; i++) {
     accColor: ['#ff4a4a', '#ff4a4a', '#ff7ad9', '#2fbf5b', '#ffd34a', '#3aa0ff', '#b05aff', '#ff4a4a', '#ff4a4a', '#ffd34a'][i % 10],
     shoes: ['#ffffff', '#ff4a4a', '#ffffff', '#333333', '#ff7ad9', '#ffffff', '#ffffff', '#3aa0ff', '#ffffff', '#ffd34a'][i % 10],
   };
-  const rig = makeRig(look); rig.group.scale.setScalar(0.82); scene.add(rig.group);
+  look.back = ['nenhum', 'nenhum', 'capa', 'asas', 'mochila', 'nenhum', 'anjo', 'mochila', 'nenhum', 'capa'][i % 10];
+  const rig = makeRig(look); dressBack(rig, look); rig.group.scale.setScalar(0.82); scene.add(rig.group);
   const tag = textSprite(KID_NAMES[i], '#bfe6ff'); tag.position.y = 3.4 / 0.82; rig.group.add(tag);
   const placeList = Object.values(places);
   const start = placeList[i % placeList.length];
@@ -1933,7 +1996,7 @@ function pickKidTarget(k) {
   else { const p = list[Math.floor(Math.random() * list.length)]; k.target.set(p.x + rand(-4, 4), 0, p.z + rand(-4, 4)); }
 }
 // ---- Pega-pega com as crianças -------------------------------------------
-let tagGame = null;
+let tagGame = null, jetTime = 0, jetMission = false;
 const tagHud = document.createElement('div');
 tagHud.style.cssText = 'position:fixed;top:128px;left:50%;transform:translateX(-50%);background:#ff5a8ae6;color:#fff;font:bold 20px sans-serif;padding:6px 16px;border-radius:14px;z-index:6;display:none;box-shadow:0 3px 6px #0005';
 document.body.appendChild(tagHud);
@@ -2016,6 +2079,7 @@ function updateKids(dt) {
     if (k.bubbleT > 0) { k.bubbleT -= dt; if (k.bubbleT <= 0 && k.bubble) { k.rig.group.remove(k.bubble); k.bubble.material.map.dispose(); k.bubble = null; } }
     k.rig.group.position.copy(k.pos); k.rig.group.rotation.y = k.heading;
     animateRig(k.rig, k.pos.y > 0 ? 0 : speed, dt);
+    animateBack(k.rig, clock.elapsedTime, speed, k.pos.y > 0 ? 'air' : 'ground');
   }
 }
 
@@ -2081,6 +2145,7 @@ const MISSIONS = [
   { id: 'zumbis', icon: '🧟', text: 'Derrote 3 zumbis à noite', ev: 'zombie', goal: 3, reward: 5 },
   { id: 'trabalho', icon: '💼', text: 'Faça 2 trabalhos da sua profissão', ev: 'job', goal: 2, reward: 4 },
   { id: 'pega', icon: '🏃', text: 'Pegue 3 amigos no pega-pega', ev: 'tag', goal: 3, reward: 4 },
+  { id: 'jato', icon: '🚀', text: 'Voe com a mochila a jato', ev: 'jet', goal: 1, reward: 3 },
   { id: 'escorregar', icon: '🛝', text: 'Desça no escorregador do parque', ev: 'slide', goal: 1, reward: 2 },
   { id: 'balanco', icon: '🪁', text: 'Brinque no balanço do parque', ev: 'ride:Balanço', goal: 1, reward: 2 },
 ];
@@ -3210,6 +3275,23 @@ function renderPanel(name) {
     panelBody.appendChild(inp);
     const pick = (field, val, resetJob = false) => { save[field] = val; if (resetJob) save.job = 'cidadao'; persist(); refreshPlayerLook(); rerender(); };
     const grid = (list, field, resetJob = false) => { const g = el('<div class="grid"></div>'); for (const [id, label, icon] of list) g.appendChild(bigButton(icon, label, save[field] === id, () => pick(field, id, resetJob))); panelBody.appendChild(g); };
+    panelBody.appendChild(section(`🛍️ Loja: costas (você tem ${save.coins} 🪙)`));
+    {
+      const g = el('<div class="grid"></div>');
+      for (const [id, label, icon, price] of BACKS) {
+        const own = price === 0 || save.owned[id];
+        g.appendChild(bigButton(icon, own ? label : `${label} · ${price}🪙`, save.back === id, () => {
+          if (!own) {
+            if (save.coins < price) { toast(`Precisa de ${price} 🪙. Faça missões e trabalhos! 💪`); return; }
+            save.coins -= price; save.owned[id] = true; updateHUD(); sfx('yay'); toast(`🛍️ Você comprou: ${label}!`);
+          }
+          save.back = id; persist(); refreshPlayerLook(); rerender();
+          if (id === 'jato') toast('🚀 Segure o botão de pular para voar!');
+          if (id === 'asas' || id === 'anjo') toast('🧚 Pule e segure o botão para planar!');
+        }));
+      }
+      panelBody.appendChild(g);
+    }
     panelBody.appendChild(section('Rosto'));
     grid(EXPRESSIONS, 'expr');
     panelBody.appendChild(section('Pele'));
@@ -3443,7 +3525,7 @@ function updatePlayer(dt) {
   if (updateSleep(dt)) return;
   if (updateMovie(dt, mag)) return;
   if (updateSlide(dt)) return;
-  const speed = 8;
+  const speed = save.back === 'capa' ? 10.5 : 8;
   if (mag > 0.05) {
     const fx = -Math.sin(camYaw), fz = -Math.cos(camYaw);
     const rx = Math.cos(camYaw), rz = -Math.sin(camYaw);
@@ -3462,11 +3544,20 @@ function updatePlayer(dt) {
   // jump & gravity
   if (input.jump && player.onGround) { player.vy = 11; player.onGround = false; sfx('jump'); mission('jump'); }
   player.vy -= 32 * dt;
+  const holdUp = held.up || keys.Space;
+  let backMode = player.onGround ? 'ground' : 'air';
+  if (save.back === 'jato' && holdUp) {
+    if (player.pos.y < 45) player.vy = Math.min(player.vy + 70 * dt, 8); else player.vy = Math.min(player.vy, 0);
+    backMode = 'jet'; player.onGround = false; jetTime += dt;
+    if (jetTime > 3 && !jetMission) { jetMission = true; mission('jet'); }
+  }
+  if ((save.back === 'asas' || save.back === 'anjo') && holdUp && player.vy < 0 && !player.onGround) { player.vy = Math.max(player.vy, -2.2); backMode = 'glide'; }
   if (player.parachute) player.vy = Math.max(player.vy, -3.5);
   player.pos.y += player.vy * dt;
   if (player.pos.y <= 0) { player.pos.y = 0; player.vy = 0; player.onGround = true; player.parachute = false; }
   for (const tp of trampolines) if (player.onGround && Math.hypot(player.pos.x - tp.x, player.pos.z - tp.z) < 1.4) { player.vy = 17; player.onGround = false; sfx('boing'); }
   chute.visible = !!player.parachute;
+  animateBack(player.rig, clock.elapsedTime, player.onGround ? speed * mag : 6, backMode);
   resolveCircle(player.pos, 0.6);
   // collide with vehicles
   for (const v of vehicles) {
