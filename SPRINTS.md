@@ -24,13 +24,13 @@ sem perder o desempenho no tablet.
 - [x] Módulo de Pets: escolher bichinho (cachorro, gato, coelho, porquinho, dragão, unicórnio...), cor e nome; ele segue você, pula e recebe carinho
 - [x] Botão "Entrar" funcionando para todos os veículos, incluindo os voadores
 
-## Sprint 3: Cidade completa e ruas conectadas
-- [ ] Malha viária em grade: todas as ruas ligadas umas às outras, sem becos sem saída
-- [ ] Cruzamentos com faixas, semáforos e calçadas contínuas
-- [ ] Quarteirões novos: prédios de apartamentos, lojas, posto de gasolina, pizzaria,
-      sorveteria, hotel, academia, pet shop, padaria, biblioteca, quadra de esportes
-- [ ] Centro comercial perto da praça, com vitrines
-- [ ] Mais detalhes urbanos: pontos de ônibus, bancos, lixeiras, hidrantes, placas de rua
+## Sprint 3: Cidade completa e ruas conectadas ✅
+- [x] Malha viária: anel externo completo (x=±160, z=-140 e z=128) ligando todas as ruas
+- [x] Rua comercial ao sul: sorveteria, pet shop, padaria e pizzaria com toldos
+- [x] Posto de gasolina, hotel com piscina, biblioteca, prédios de apartamentos e quadra de basquete
+- [x] Parque de diversões: roda-gigante e carrossel em que dá para andar
+- [x] Postes, pontos de ônibus, hidrantes e lixeiras ao longo das ruas
+- [ ] Faixas e semáforos nos cruzamentos novos (fica para a Sprint 5)
 
 ## Sprint 4: Cidade viva
 - [ ] Muito mais NPCs: adultos andando pelas calçadas, gente nas lojas, no parque, na escola
