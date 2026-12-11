@@ -63,5 +63,5 @@ sem perder o desempenho no tablet.
 - [x] Sons feitos pelo próprio jogo (moeda, pulo, boing, compra, comer, vitória, porta, bolhas) com botão 🔊 nas Configurações
 - [x] Painel 🎯 Missões: três missões por vez (pegar moedas, tomar sorvete, ver filme, voar, dormir, brincar no parque...) que dão moedas
 - [x] Parquinho no parque: escorregador (sobe a escada e desce!) e balanço
-- [ ] Pega-pega com as crianças da praça
+- [x] Pega-pega com as crianças: elas fogem, você encosta para pegar (moeda por amigo e bônus se pegar todos)
 - [ ] Chuva de vez em quando e arco-íris

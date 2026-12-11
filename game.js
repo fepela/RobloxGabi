@@ -1864,6 +1864,37 @@ function pickKidTarget(k) {
   if (Math.random() < 0.35) k.target.set(rand(-19, 19), 0, rand(-19, 19));
   else { const p = list[Math.floor(Math.random() * list.length)]; k.target.set(p.x + rand(-4, 4), 0, p.z + rand(-4, 4)); }
 }
+// ---- Pega-pega com as crianças -------------------------------------------
+let tagGame = null;
+const tagHud = document.createElement('div');
+tagHud.style.cssText = 'position:fixed;top:128px;left:50%;transform:translateX(-50%);background:#ff5a8ae6;color:#fff;font:bold 20px sans-serif;padding:6px 16px;border-radius:14px;z-index:6;display:none;box-shadow:0 3px 6px #0005';
+document.body.appendChild(tagHud);
+function startTag() {
+  if (isNight() && save.zombies) { toast('🌙 De noite é melhor ficar na praça!'); return; }
+  const players = kids.filter(k => k.pos.distanceTo(player.pos) < 60);
+  if (!players.length) return;
+  for (const k of players) { k.tag = 'run'; k.follow = 0; k.wait = 0; kidSay(k, randOf(['Não me pega! 😝', 'Tenta me pegar! 🏃', 'Hehe, sou rápido! ⚡', 'Corre! 😆'])); }
+  tagGame = { t: 45, cx: player.pos.x, cz: player.pos.z, total: players.length, caught: 0 };
+  toast('🏃 Pega-pega! Encoste nos amigos antes do tempo acabar!'); sfx('buy');
+}
+function tagKid(k) {
+  k.tag = null; k.follow = 12; tagGame.caught++;
+  kidSay(k, randOf(['Ah, me pegou! 😆', 'Puxa, você é rápido! ⭐', 'Peguei não, pegou! 😂']));
+  save.coins += 1; persist(); updateHUD(); sfx('pop'); poof(k.pos, '#ffd34a', 10); mission('tag');
+}
+function updateTag(dt) {
+  if (!tagGame) { tagHud.style.display = 'none'; return; }
+  tagGame.t -= dt;
+  tagHud.style.display = 'block';
+  tagHud.textContent = `🏃 Pega-pega: ${tagGame.caught}/${tagGame.total} • ${Math.max(0, Math.ceil(tagGame.t))}s`;
+  if (tagGame.t <= 0 || tagGame.caught >= tagGame.total || (isNight() && save.zombies)) {
+    const all = tagGame.caught >= tagGame.total;
+    for (const k of kids) if (k.tag) { k.tag = null; kidSay(k, 'Ganhei! Ninguém me pegou! 😜'); }
+    if (all) { save.coins += 3; persist(); updateHUD(); sfx('yay'); toast(`🎉 Você pegou todo mundo! +3 🪙 de bônus`); }
+    else toast(`⏰ Acabou! Você pegou ${tagGame.caught} de ${tagGame.total} amigos`);
+    tagGame = null;
+  }
+}
 function updateKids(dt) {
   for (const k of kids) {
     const pdx = player.pos.x - k.pos.x, pdz = player.pos.z - k.pos.z, pd = Math.hypot(pdx, pdz);
@@ -1879,7 +1910,18 @@ function updateKids(dt) {
     }
     let speed = 0;
     let tx = k.target.x, tz = k.target.z, stopAt = 0.6, run = 3.2;
-    if (k.follow > 0 && !player.vehicle && !(isNight() && save.zombies)) {
+    if (k.tag === 'run' && tagGame) {
+      if (pd < 1.5 && !player.vehicle) tagKid(k);
+      else if (pd < 14) {
+        // foge do jogador, mas sem ir para longe da brincadeira
+        let ax = -pdx / pd, az = -pdz / pd;
+        const cx = tagGame.cx - k.pos.x, cz = tagGame.cz - k.pos.z, cd = Math.hypot(cx, cz);
+        if (cd > 28) { ax += cx / cd * 1.2; az += cz / cd * 1.2; }
+        if (k.stuck > 0.4) { const s = ax; ax = -az; az = s; } // encurralado: corre de lado
+        tx = k.pos.x + ax * 10; tz = k.pos.z + az * 10; stopAt = 0; run = 6.3;
+      } else { tx = k.pos.x; tz = k.pos.z; }
+      k.wait = 0;
+    } else if (k.follow > 0 && !player.vehicle && !(isNight() && save.zombies)) {
       k.follow -= dt; tx = player.pos.x; tz = player.pos.z; stopAt = 2.5; run = 7.5;
       if (pd > 40) k.follow = 0;
     }
@@ -1889,11 +1931,12 @@ function updateKids(dt) {
       const prev = k.pos.clone();
       k.pos.x += dx / d * run * dt; k.pos.z += dz / d * run * dt;
       resolveCircle(k.pos, 0.5);
-      if (k.pos.distanceTo(prev) < run * dt * 0.3) { k.stuck += dt; if (k.stuck > 1.5) { k.stuck = 0; k.follow = 0; pickKidTarget(k); } }
+      if (k.pos.distanceTo(prev) < run * dt * 0.3) { k.stuck += dt; if (k.stuck > 1.5 && !k.tag) { k.stuck = 0; k.follow = 0; pickKidTarget(k); } }
       else k.stuck = 0;
       k.heading = angLerp(k.heading, Math.atan2(dx, dz), Math.min(1, dt * 8));
       speed = run;
-    } else if (k.follow <= 0) { k.wait = rand(2, 7); pickKidTarget(k); }
+    } else if (k.tag) k.heading = angLerp(k.heading, Math.atan2(pdx, pdz), Math.min(1, dt * 6));
+    else if (k.follow <= 0) { k.wait = rand(2, 7); pickKidTarget(k); }
     else k.heading = angLerp(k.heading, Math.atan2(pdx, pdz), Math.min(1, dt * 6));
     // jumping for fun
     k.jumpCd -= dt;
@@ -1967,6 +2010,7 @@ const MISSIONS = [
   { id: 'tv', icon: '📺', text: 'Ligue a TV de uma casa', ev: 'tv', goal: 1, reward: 1 },
   { id: 'pulos', icon: '🦘', text: 'Pule 20 vezes', ev: 'jump', goal: 20, reward: 2 },
   { id: 'zumbis', icon: '🧟', text: 'Derrote 3 zumbis à noite', ev: 'zombie', goal: 3, reward: 5 },
+  { id: 'pega', icon: '🏃', text: 'Pegue 3 amigos no pega-pega', ev: 'tag', goal: 3, reward: 4 },
   { id: 'escorregar', icon: '🛝', text: 'Desça no escorregador do parque', ev: 'slide', goal: 1, reward: 2 },
   { id: 'balanco', icon: '🪁', text: 'Brinque no balanço do parque', ev: 'ride:Balanço', goal: 1, reward: 2 },
 ];
@@ -2617,6 +2661,7 @@ function findAction() {
     const dx = player.pos.x - h.b.door.x, dz = player.pos.z - h.b.door.z;
     if (dx * dx + dz * dz < 9) return { icon: '🏠', label: 'Morar', run: () => claimHouse(h.idx) };
   }
+  if (!tagGame) for (const k of kids) if (k.pos.distanceTo(player.pos) < 3) return { icon: '🏃', label: 'Pega-pega', run: startTag };
   return null;
 }
 const fadeEl = document.getElementById('fade');
@@ -3417,6 +3462,7 @@ function loop() {
     updateZombies(dt);
     updateNPCs(dt);
     updateKids(dt);
+    updateTag(dt);
     updatePets(dt, t);
     for (const r of rides) r.spin(t);
     updatePeds(dt);
@@ -3461,4 +3507,4 @@ drawMinimapStatic();
 updateHUD();
 refreshMyPet();
 loop();
-window.vg = { renderer, player, houses, vehicles, teleport, enterVehicle, coins, save, workers, get action() { return currentAction; }, setCam(y, p, d) { camYaw = y; camPitch = p; camDist = d; camFreeLook = -999; } };
+window.vg = { renderer, player, houses, vehicles, teleport, enterVehicle, coins, save, workers, kids, get tag() { return tagGame; }, get action() { return currentAction; }, setCam(y, p, d) { camYaw = y; camPitch = p; camDist = d; camFreeLook = -999; } };
