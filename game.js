@@ -10,11 +10,13 @@ const defaultSave = {
   skin: '#f1c27d', hair: 'curto', hairColor: '#3b2414',
   shirt: '#3aa0ff', pants: '#2b3a55', job: 'cidadao',
   expr: 'feliz', shirtPattern: 'liso', shirt2: '#ffffff', accessory: 'nenhum', accColor: '#ff4a4a', shoes: '#ffffff',
+  glasses: 'nenhum', glassesColor: '#ff4a4a', shoeStyle: 'tenis',
   home: -1, coins: 0,
   zombies: true, zombieLevel: 'facil', shadows: true,
 };
 let save = { ...defaultSave };
 try { Object.assign(save, JSON.parse(localStorage.getItem(SAVE_KEY) || '{}')); } catch (e) { /* ignore */ }
+if (save.accessory === 'oculos') { save.accessory = 'nenhum'; save.glasses = 'escuros'; }
 const persist = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) { /* ignore */ } };
 
 // ---------------------------------------------------------------------------
@@ -509,13 +511,15 @@ function house(x, z, facing, idx) {
   houseRoof(b, 11, 10, roof);
   // furniture
   box(2.2, 0.6, 3.4, '#7aa0d8', x - 3, 0.4, z - 2.5);
+  box(2.0, 0.2, 2.2, '#ff8fb0', x - 3, 0.8, z - 2.0);
+  box(1.7, 0.3, 0.8, '#ffffff', x - 3, 0.82, z - 3.7);
   box(2.4, 0.9, 1, '#9a6a3a', x + 3, 0.5, z - 3.5);
   box(1.6, 1, 1.6, '#c98a4a', x + 2.5, 0.5, z + 1);
   houseYard(b, x, z, facing, roof);
   // name tag
   const tag = textSprite(`Casa ${idx + 1}`, '#fff', 0.9); tag.material.depthTest = true;
   tag.position.set(b.door.x, 7.6, b.door.z); scene.add(tag);
-  const h = { idx, b, tag, color: wall, x, z };
+  const h = { idx, b, tag, color: wall, x, z, bed: { x: x - 3, z: z - 2.5 } };
   houses.push(h);
   return h;
 }
@@ -814,7 +818,10 @@ function shirtMaterial(c1, c2, pattern) {
   shirtCache.set(key, m);
   return m;
 }
-const ACCESSORIES = [['nenhum', 'Nenhum', '🚫'], ['oculos', 'Óculos', '🕶️'], ['bone', 'Boné', '🧢'], ['laco', 'Laço', '🎀'], ['fones', 'Fones', '🎧'], ['coroa', 'Coroa', '👑'], ['tiara', 'Tiara', '✨']];
+const GLASSES = [['nenhum', 'Nenhum', '🚫'], ['escuros', 'Escuros', '🕶️'], ['redondos', 'Redondos', '👓'], ['coracao', 'Coração', '💖'], ['nerd', 'Quadrados', '🤓'], ['estrela', 'Estrela', '🌟']];
+const SHOE_STYLES = [['tenis', 'Tênis', '👟'], ['luz', 'Tênis de luz', '✨'], ['bota', 'Bota', '🥾'], ['chinelo', 'Chinelo', '🩴'], ['patins', 'Patins', '🛼']];
+const ACCESSORIES = [['nenhum', 'Nenhum', '🚫'], ['bone', 'Boné', '🧢'], ['cartola', 'Cartola', '🎩'], ['cowboy', 'Cowboy', '🤠'], ['festa', 'Festa', '🥳'], ['gorro', 'Gorro', '🧶'], ['bruxa', 'Mágico', '🧙'], ['palha', 'Palha', '👒'], ['laco', 'Laço', '🎀'], ['fones', 'Fones', '🎧'], ['coroa', 'Coroa', '👑'], ['tiara', 'Tiara', '✨']];
+const HATS = new Set(['bone', 'cartola', 'cowboy', 'festa', 'gorro', 'bruxa', 'palha']);
 function makeRig(look, zombie = false) {
   const g = new THREE.Group();
   const skinM = mat(look.skin);
@@ -832,7 +839,7 @@ function makeRig(look, zombie = false) {
     for (const a of [armL, armR]) { const hnd = new THREE.Mesh(new THREE.BoxGeometry(0.41, 0.3, 0.41), skinM); hnd.position.y = -0.82; a.add(hnd); }
   }
   if (!zombie) {
-    for (const l of [legL, legR]) { const sh = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.22, 0.62), mat(look.shoes || '#ffffff')); sh.position.set(0, -0.97, 0.07); sh.castShadow = true; l.add(sh); }
+    for (const l of [legL, legR]) { const sh = new THREE.Group(); sh.position.set(0, -0.97, 0.07); l.add(sh); }
   }
   const faceM = new THREE.MeshLambertMaterial({ map: faceTexture(look.skin, look.expr || 'feliz', zombie) });
   const head = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.72, 0.72), [skinM, skinM, skinM, skinM, faceM, skinM]);
@@ -862,11 +869,21 @@ function dressRig(rig, look) {
   const armM = pattern === 'listras' ? rig.torso.material : mat(shirt);
   rig.armL.material = armM; rig.armR.material = armM;
   rig.legL.material = mat(pants); rig.legR.material = mat(pants);
-  for (const l of [rig.legL, rig.legR]) l.children.forEach(c => c.material = mat(look.shoes || '#ffffff'));
+  const shoeC = look.shoes || '#ffffff', shoeStyle = look.shoeStyle || 'tenis';
+  for (const l of [rig.legL, rig.legR]) {
+    const g = l.children[0]; if (!g) continue;
+    while (g.children.length) g.remove(g.children[0]);
+    const sb = (w, h, d, c, x, y, z) => box(w, h, d, c, x, y, z, g);
+    if (shoeStyle === 'tenis') { sb(0.52, 0.12, 0.62, '#ffffff', 0, -0.05, 0); sb(0.5, 0.14, 0.6, shoeC, 0, 0.08, 0); sb(0.3, 0.06, 0.2, '#ffffff', 0, 0.17, 0.08); }
+    if (shoeStyle === 'luz') { sb(0.52, 0.12, 0.62, '#ffffff', 0, -0.05, 0); sb(0.5, 0.14, 0.6, shoeC, 0, 0.08, 0); const gl = sb(0.54, 0.05, 0.64, new THREE.MeshLambertMaterial({ color: '#ffffff', emissive: shoeC, emissiveIntensity: 1.2 }), 0, -0.1, 0); gl.userData.glow = true; }
+    if (shoeStyle === 'bota') { sb(0.52, 0.12, 0.62, '#3a2a1a', 0, -0.05, 0); sb(0.5, 0.42, 0.56, shoeC, 0, 0.2, -0.02); sb(0.52, 0.06, 0.58, '#3a2a1a', 0, 0.42, -0.02); }
+    if (shoeStyle === 'chinelo') { sb(0.5, 0.08, 0.62, shoeC, 0, -0.06, 0); sb(0.44, 0.05, 0.08, '#ffffff', 0, 0.0, 0.16); }
+    if (shoeStyle === 'patins') { sb(0.5, 0.16, 0.6, shoeC, 0, 0.06, 0); sb(0.14, 0.14, 0.14, '#333', -0.16, -0.14, 0.18); sb(0.14, 0.14, 0.14, '#333', 0.16, -0.14, 0.18); sb(0.14, 0.14, 0.14, '#333', -0.16, -0.14, -0.18); sb(0.14, 0.14, 0.14, '#333', 0.16, -0.14, -0.18); }
+  }
   const add = (w, h, d, color, x, y, z) => { const m = box(w, h, d, color, x, y, z, rig.head); rig.accessories.push(m); return m; };
   const hair = look.hairColor;
   const acc = look.accessory || 'nenhum', accC = look.accColor || '#ff4a4a';
-  const hatOn = !!job.hat && job.hat !== 'medico' || acc === 'bone';
+  const hatOn = !!job.hat && job.hat !== 'medico' || HATS.has(acc);
   if (!hatOn) {
     const top = () => { add(0.82, 0.3, 0.82, hair, 0, 0.4, -0.02); add(0.84, 0.16, 0.2, hair, 0, 0.3, 0.33); };
     if (look.hair === 'curto') { top(); add(0.84, 0.5, 0.3, hair, 0, 0.12, -0.3); }
@@ -883,12 +900,24 @@ function dressRig(rig, look) {
   }
   if (!job.hat || job.hat === 'medico') {
     if (acc === 'bone') { add(0.84, 0.3, 0.84, accC, 0, 0.42, 0); add(0.84, 0.07, 0.44, accC, 0, 0.3, 0.6); add(0.3, 0.3, 0.06, '#ffffff', 0, 0.42, 0.44); }
+    if (acc === 'cartola') { add(1.0, 0.07, 1.0, '#222', 0, 0.38, 0); add(0.7, 0.8, 0.7, '#222', 0, 0.8, 0); add(0.74, 0.14, 0.74, accC, 0, 0.5, 0); }
+    if (acc === 'cowboy') { add(1.2, 0.07, 1.1, '#8a5a2b', 0, 0.38, 0); add(0.14, 0.2, 1.1, '#8a5a2b', -0.55, 0.48, 0); add(0.14, 0.2, 1.1, '#8a5a2b', 0.55, 0.48, 0); add(0.64, 0.42, 0.74, '#8a5a2b', 0, 0.6, 0); add(0.68, 0.1, 0.78, accC, 0, 0.44, 0); }
+    if (acc === 'festa') { add(0.6, 0.25, 0.6, accC, 0, 0.47, 0); add(0.42, 0.25, 0.42, '#ffd34a', 0, 0.72, 0); add(0.26, 0.25, 0.26, accC, 0, 0.97, 0); add(0.18, 0.18, 0.18, '#ffffff', 0, 1.16, 0); }
+    if (acc === 'gorro') { add(0.86, 0.42, 0.86, accC, 0, 0.4, 0); add(0.9, 0.16, 0.9, '#ffffff', 0, 0.22, 0); add(0.3, 0.3, 0.3, '#ffffff', 0, 0.72, 0); }
+    if (acc === 'bruxa') { add(1.3, 0.07, 1.3, '#2a1a4a', 0, 0.38, 0); add(0.7, 0.4, 0.7, '#2a1a4a', 0, 0.6, 0); add(0.5, 0.4, 0.5, '#2a1a4a', 0, 1.0, 0); add(0.3, 0.4, 0.3, '#2a1a4a', 0, 1.4, 0); add(0.74, 0.12, 0.74, accC, 0, 0.46, 0); add(0.16, 0.16, 0.05, '#ffd34a', 0, 0.9, 0.26); }
+    if (acc === 'palha') { add(1.3, 0.06, 1.3, '#ffe08a', 0, 0.38, 0); add(0.72, 0.36, 0.72, '#ffe08a', 0, 0.56, 0); add(0.76, 0.1, 0.76, accC, 0, 0.46, 0); }
     if (acc === 'laco') { add(0.26, 0.24, 0.2, accC, 0.24, 0.6, -0.05); add(0.26, 0.24, 0.2, accC, 0.52, 0.6, -0.05); add(0.1, 0.14, 0.22, '#ffffff', 0.38, 0.6, -0.05); }
     if (acc === 'fones') { add(0.9, 0.1, 0.32, '#333', 0, 0.44, 0); add(0.16, 0.34, 0.34, accC, -0.45, 0.04, 0); add(0.16, 0.34, 0.34, accC, 0.45, 0.04, 0); }
     if (acc === 'coroa') { add(0.84, 0.2, 0.84, '#ffd34a', 0, 0.58, 0); for (const [x, zz] of [[-0.3, 0.3], [0.3, 0.3], [-0.3, -0.3], [0.3, -0.3], [0, 0.4]]) add(0.14, 0.24, 0.14, '#ffd34a', x, 0.78, zz); add(0.12, 0.12, 0.12, accC, 0, 0.9, 0.4); }
     if (acc === 'tiara') { add(0.86, 0.1, 0.12, accC, 0, 0.46, 0.22); add(0.14, 0.2, 0.14, '#ffd34a', 0, 0.58, 0.22); }
   }
-  if (acc === 'oculos') { add(0.8, 0.2, 0.07, '#ffffff', 0, 0.06, 0.38); add(0.3, 0.14, 0.09, '#111', -0.2, 0.06, 0.4); add(0.3, 0.14, 0.09, '#111', 0.2, 0.06, 0.4); add(0.06, 0.06, 0.4, '#ffffff', -0.38, 0.08, 0.18); add(0.06, 0.06, 0.4, '#ffffff', 0.38, 0.08, 0.18); }
+  const gl = look.glasses || 'nenhum', gc = look.glassesColor || '#ff4a4a';
+  if (gl !== 'nenhum') { add(0.06, 0.06, 0.4, gl === 'escuros' ? '#ffffff' : gc, -0.38, 0.08, 0.18); add(0.06, 0.06, 0.4, gl === 'escuros' ? '#ffffff' : gc, 0.38, 0.08, 0.18); }
+  if (gl === 'escuros') { add(0.8, 0.2, 0.07, '#ffffff', 0, 0.06, 0.38); add(0.3, 0.14, 0.09, '#111', -0.2, 0.06, 0.4); add(0.3, 0.14, 0.09, '#111', 0.2, 0.06, 0.4); }
+  if (gl === 'redondos') { for (const x of [-0.2, 0.2]) { add(0.3, 0.3, 0.06, gc, x, 0.06, 0.38); add(0.2, 0.2, 0.09, '#cfe8ff', x, 0.06, 0.39); } add(0.12, 0.05, 0.06, gc, 0, 0.1, 0.38); }
+  if (gl === 'nerd') { for (const x of [-0.2, 0.2]) { add(0.34, 0.28, 0.08, gc, x, 0.06, 0.38); add(0.24, 0.18, 0.1, '#cfe8ff', x, 0.06, 0.39); } add(0.1, 0.06, 0.08, gc, 0, 0.1, 0.38); }
+  if (gl === 'coracao') { for (const x of [-0.2, 0.2]) { const d = add(0.22, 0.22, 0.08, gc, x, 0.03, 0.38); d.rotation.z = Math.PI / 4; add(0.12, 0.12, 0.08, gc, x - 0.07, 0.14, 0.38); add(0.12, 0.12, 0.08, gc, x + 0.07, 0.14, 0.38); } add(0.12, 0.05, 0.06, gc, 0, 0.08, 0.38); }
+  if (gl === 'estrela') { for (const x of [-0.2, 0.2]) { add(0.26, 0.26, 0.08, gc, x, 0.06, 0.38); const d = add(0.26, 0.26, 0.08, gc, x, 0.06, 0.38); d.rotation.z = Math.PI / 4; add(0.12, 0.12, 0.1, '#cfe8ff', x, 0.06, 0.4); } add(0.12, 0.05, 0.06, gc, 0, 0.1, 0.38); }
   if (job.hat === 'policial') { add(0.8, 0.25, 0.8, '#14254f', 0, 0.45, 0); add(0.8, 0.06, 0.35, '#111', 0, 0.34, 0.5); add(0.18, 0.18, 0.05, '#ffd34a', 0, 0.48, 0.41); }
   if (job.hat === 'bombeiro') { add(0.86, 0.32, 0.86, '#ffd34a', 0, 0.46, 0); add(0.9, 0.06, 1.0, '#ffd34a', 0, 0.32, 0.05); }
   if (job.hat === 'chef') { add(0.7, 0.6, 0.7, '#fff', 0, 0.64, 0); }
@@ -917,7 +946,7 @@ function animateRig(rig, speed, dt, zombie = false) {
 const player = {
   rig: makeRig(save),
   pos: new THREE.Vector3(0, 0, 12), vy: 0, heading: Math.PI, onGround: true,
-  hearts: 5, maxHearts: 5, invuln: 0, vehicle: null, inside: null,
+  hearts: 5, maxHearts: 5, invuln: 0, vehicle: null, inside: null, sleeping: 0,
 };
 scene.add(player.rig.group);
 let nameTag = textSprite(save.name || 'Jogador');
@@ -1111,7 +1140,10 @@ for (let i = 0; i < KID_NAMES.length; i++) {
     expr: ['feliz', 'sorriso', 'piscada', 'feliz', 'sapeca', 'surpreso', 'feliz', 'sorriso', 'feliz', 'piscada'][i % 10],
     shirtPattern: ['listras', 'liso', 'estrela', 'raio', 'coracao', 'bolinhas', 'liso', 'listras', 'estrela', 'liso'][i % 10],
     shirt2: ['#ffffff', '#ffffff', '#ffd34a', '#ffd34a', '#ff4a4a', '#ffffff', '#ffffff', '#333333', '#ffffff', '#ffffff'][i % 10],
-    accessory: ['oculos', 'nenhum', 'laco', 'bone', 'nenhum', 'fones', 'tiara', 'nenhum', 'bone', 'nenhum'][i % 10],
+    accessory: ['nenhum', 'cowboy', 'laco', 'bone', 'festa', 'fones', 'tiara', 'gorro', 'cartola', 'palha'][i % 10],
+    glasses: ['escuros', 'nenhum', 'coracao', 'nenhum', 'nenhum', 'redondos', 'nenhum', 'nerd', 'nenhum', 'estrela'][i % 10],
+    glassesColor: ['#ff4a4a', '#ff4a4a', '#ff7ad9', '#2fbf5b', '#ffd34a', '#3aa0ff', '#b05aff', '#333333', '#ff4a4a', '#ffd34a'][i % 10],
+    shoeStyle: ['tenis', 'bota', 'tenis', 'luz', 'chinelo', 'tenis', 'patins', 'tenis', 'bota', 'luz'][i % 10],
     accColor: ['#ff4a4a', '#ff4a4a', '#ff7ad9', '#2fbf5b', '#ffd34a', '#3aa0ff', '#b05aff', '#ff4a4a', '#ff4a4a', '#ffd34a'][i % 10],
     shoes: ['#ffffff', '#ff4a4a', '#ffffff', '#333333', '#ff7ad9', '#ffffff', '#ffffff', '#3aa0ff', '#ffffff', '#ffd34a'][i % 10],
   };
@@ -1326,7 +1358,11 @@ holdButton(document.getElementById('btnAction'), () => doAction());
 let currentAction = null;
 const btnAction = document.getElementById('btnAction');
 function findAction() {
+  if (player.sleeping > 0) return null;
   if (player.vehicle) return { icon: '🚪', label: 'Sair', run: exitVehicle };
+  for (const h of houses) {
+    if (Math.hypot(player.pos.x - h.bed.x, player.pos.z - h.bed.z) < 2.8) return { icon: '💤', label: 'Dormir', run: () => sleepIn(h) };
+  }
   let best = null, bd = 4.5;
   for (const v of vehicles) {
     const d = v.pos.distanceTo(player.pos) - v.radius * 0.6;
@@ -1339,6 +1375,41 @@ function findAction() {
     if (dx * dx + dz * dz < 9) return { icon: '🏠', label: 'Morar', run: () => claimHouse(h.idx) };
   }
   return null;
+}
+const fadeEl = document.getElementById('fade');
+let zzz = null;
+function sleepIn(h) {
+  if (player.sleeping > 0) return;
+  player.sleeping = 4.2; player.sleepBed = h.bed; player.sleepDone = false;
+  player.rig.attack = 0;
+  zzz = textSprite('💤 Zzz...', '#bfe6ff', 1.2); zzz.position.set(h.bed.x, 2.6, h.bed.z - 1.2); scene.add(zzz);
+  toast('💤 Boa noite!');
+}
+function updateSleep(dt) {
+  if (player.sleeping <= 0) return false;
+  player.sleeping -= dt;
+  const t = player.sleeping;
+  const bed = player.sleepBed;
+  player.pos.set(bed.x, 0, bed.z); player.vy = 0; player.onGround = true;
+  // lying on the bed, head on the pillow
+  player.rig.group.position.set(bed.x, 0.95, bed.z + 1.1);
+  player.rig.group.rotation.set(Math.PI / 2, 0, 0);
+  player.rig.legL.rotation.x = 0; player.rig.legR.rotation.x = 0; player.rig.armL.rotation.x = 0; player.rig.armR.rotation.x = 0;
+  if (zzz) { zzz.position.y = 2.6 + Math.sin(clock.elapsedTime * 3) * 0.2; zzz.visible = Math.floor(clock.elapsedTime * 2) % 2 === 0 || t > 3; }
+  fadeEl.style.opacity = t > 3.2 ? ((4.2 - t) / 1.0).toFixed(2) : (t < 1.2 ? (t / 1.2).toFixed(2) : 1);
+  if (t < 2.2 && !player.sleepDone) {
+    player.sleepDone = true;
+    timeOfDay = 0.26; player.hearts = player.maxHearts; updateHUD();
+    for (const z of zombies) z.burn = rand(0, 0.5);
+    toast('☀️ Bom dia! Você acordou cheio(a) de energia');
+  }
+  if (t <= 0) {
+    player.sleeping = 0; fadeEl.style.opacity = 0;
+    player.rig.group.rotation.set(0, player.heading, 0);
+    if (zzz) { scene.remove(zzz); zzz = null; }
+    player.pos.set(bed.x + 2.2, 0, bed.z);
+  }
+  return true;
 }
 function doAction() { if (currentAction) currentAction.run(); }
 function updateActionButton() {
@@ -1486,10 +1557,14 @@ function renderPanel(name) {
     panelBody.appendChild(g);
     panelBody.appendChild(section('Cor do cabelo'));
     panelBody.appendChild(swatches(HAIR_COLORS, save.hairColor, c => { save.hairColor = c; persist(); refreshPlayerLook(); rerender(); }));
-    panelBody.appendChild(section('Acessório'));
+    panelBody.appendChild(section('Chapéu e acessórios'));
     grid(ACCESSORIES, 'accessory');
     panelBody.appendChild(section('Cor do acessório'));
     panelBody.appendChild(swatches(COLORS, save.accColor, c => pick('accColor', c)));
+    panelBody.appendChild(section('Óculos'));
+    grid(GLASSES, 'glasses');
+    panelBody.appendChild(section('Cor dos óculos'));
+    panelBody.appendChild(swatches(COLORS, save.glassesColor, c => pick('glassesColor', c)));
     panelBody.appendChild(section('Camiseta'));
     panelBody.appendChild(swatches(COLORS, save.shirt, c => pick('shirt', c, true)));
     panelBody.appendChild(section('Estampa'));
@@ -1499,6 +1574,8 @@ function renderPanel(name) {
     panelBody.appendChild(section('Calça'));
     panelBody.appendChild(swatches(COLORS, save.pants, c => pick('pants', c, true)));
     panelBody.appendChild(section('Tênis'));
+    grid(SHOE_STYLES, 'shoeStyle');
+    panelBody.appendChild(section('Cor do tênis'));
     panelBody.appendChild(swatches(COLORS, save.shoes, c => pick('shoes', c)));
   }
   if (name === 'houses') {
@@ -1632,6 +1709,7 @@ function updatePlayer(dt) {
     return;
   }
 
+  if (updateSleep(dt)) return;
   const speed = 8;
   if (mag > 0.05) {
     const fx = -Math.sin(camYaw), fz = -Math.cos(camYaw);
@@ -1898,3 +1976,4 @@ document.getElementById('playBtn').addEventListener('click', () => {
 drawMinimapStatic();
 updateHUD();
 loop();
+window.vg = { player, houses, teleport, get action() { return currentAction; } };

@@ -13,6 +13,7 @@ button { font-family: inherit; cursor: pointer; }
 #minimap { position: absolute; top: 12px; right: 12px; width: 150px; height: 150px; border-radius: 16px; border: 4px solid #ffffffcc; box-shadow: 0 3px 8px #0007; background: #2a6; }
 #toast { position: absolute; top: 70px; left: 50%; transform: translateX(-50%); background: #000b; color: #fff; padding: 12px 22px; border-radius: 16px; font-size: 22px; font-weight: bold; opacity: 0; transition: opacity .3s; text-align: center; white-space: nowrap; }
 #toast.show { opacity: 1; }
+#fade { position: fixed; inset: 0; background: #000; opacity: 0; pointer-events: none; transition: opacity .25s; z-index: 8; }
 
 /* Side menu */
 #sideMenu { position: fixed; left: 10px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 10px; z-index: 5; }
