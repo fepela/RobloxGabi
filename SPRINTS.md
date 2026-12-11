@@ -92,3 +92,11 @@ sem perder o desempenho no tablet.
 - [x] Neve no lugar da chuva e crianças falando do Natal
 - [x] Missão "Ache 3 presentes" e botão nas Configurações para ligar/desligar
 - [x] Otimização: luzes da árvore e itens das costas juntos, carrossel e personagens longe ficam mais simples, e nos modos leves as coisas aparecem mais perto
+
+## Sprint 9: Praia do Lago 🏖️
+- [x] Lago grande com praia de areia no sul da cidade (aparece no mapa e no menu de lugares)
+- [x] Dá para nadar! E os zumbis não sabem nadar, então o lago é um lugar seguro à noite
+- [x] Píer de madeira com pescaria: 8 bichos para pescar e coleção no painel de Missões
+- [x] Barcos: lancha, jet ski e pedalinho de cisne (com espuma atrás e o personagem sentado)
+- [x] Patos nadando, peixe pulando, coqueiros, guarda-sóis, castelo de areia, posto do salva-vidas e bola de praia para chutar
+- [x] Novas missões: nadar, andar de barco e pescar 3 peixes

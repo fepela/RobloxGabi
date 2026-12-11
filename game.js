@@ -137,6 +137,11 @@ const places = {};         // name -> {x,z, label, icon}
 const lamps = [];
 const mapRects = [];       // for minimap: {x,z,w,d,color}
 const WORLD = 175;
+// lago com praia no sul da cidade
+const LAKE = { x: 0, z: 153, rx: 64, rz: 13.5 };
+const DOCK = { x: -24, z1: 135.5, z2: 150, top: 0.35 };
+function inLake(x, z, m = 0) { const a = (x - LAKE.x) / (LAKE.rx + m), b = (z - LAKE.z) / (LAKE.rz + m); return a * a + b * b < 1; }
+function onDock(x, z) { return Math.abs(x - DOCK.x) < 1.6 && z > DOCK.z1 && z < DOCK.z2 + 0.2; }
 
 function addCollider(minX, maxX, minZ, maxZ) { colliders.push({ minX, maxX, minZ, maxZ }); }
 
@@ -1021,6 +1026,7 @@ function isFreeSpot(x, z, margin = 2) {
   if (Math.abs(x) < 26 + margin && Math.abs(z) < 26 + margin) return false;
   for (const r of mapRects) if (Math.abs(x - r.x) < r.w / 2 + margin && Math.abs(z - r.z) < r.d / 2 + margin) return false;
   for (const c of circleColliders) if (Math.hypot(x - c.x, z - c.z) < c.r + margin) return false;
+  if (inLake(x, z, 9 + margin)) return false;
   return true;
 }
 {
@@ -1650,6 +1656,9 @@ const VEHICLES = {
   kart: { label: 'Kart', icon: '🛞', color: '#2a9aff', len: 2.6, wid: 1.6, hgt: 0.7, speed: 28 },
   aviao: { label: 'Avião', icon: '✈️', color: '#3aa0ff', len: 16, wid: 3, hgt: 3.5, speed: 58, fly: 'plane' },
   helicoptero: { label: 'Helicóptero', icon: '🚁', color: '#ff4a4a', len: 7, wid: 2.6, hgt: 3, speed: 26, fly: 'heli' },
+  lancha: { label: 'Lancha', icon: '🚤', color: '#ff4a4a', len: 5.4, wid: 2.2, hgt: 1.2, speed: 20, boat: true },
+  jetski: { label: 'Jet ski', icon: '🌊', color: '#ffd34a', len: 2.9, wid: 1.2, hgt: 1, speed: 24, boat: true },
+  cisne: { label: 'Pedalinho de cisne', icon: '🦢', color: '#ffffff', len: 3.2, wid: 2.1, hgt: 1.4, speed: 8, boat: true },
 };
 const vehicles = [];
 // Perfil lateral (comprimento u, altura v) extrudado na largura com bordas arredondadas
@@ -1674,6 +1683,7 @@ const glassCarMat = new THREE.MeshLambertMaterial({ color: '#28384a', emissive: 
 function makeVehicle(type, x, z, heading, color) {
   const def = VEHICLES[type];
   if (def.fly) return makeAircraft(type, x, z, heading, color);
+  if (def.boat) return makeBoat(type, x, z, heading, color);
   const g = new THREE.Group(); scene.add(g);
   const bodyM = mat(color || def.color);
   const L = def.len, W = def.wid, H = def.hgt, hl = L / 2;
@@ -1907,10 +1917,298 @@ makeVehicle('helicoptero', 46, -118, Math.PI, '#ff4a4a');
 for (const sp of garageSpots) makeVehicle(sp.type, sp.x, sp.z, sp.heading, sp.color);
 for (const v of vehicles) v.sirenOn = false;
 
+// ---------------------------------------------------------------------------
+// Praia do Lago: água, areia, píer, barcos, patos, peixes e pescaria
+// ---------------------------------------------------------------------------
+places.lago = { x: DOCK.x + 3, z: 134, label: 'Praia do Lago', icon: '🏖️' };
+const lakeG = new THREE.Group(); lakeG.userData.noBatch = true; scene.add(lakeG);
+const waterTex = canvasTex(128, 128, (g, w, h) => {
+  g.fillStyle = '#3fa8e8'; g.fillRect(0, 0, w, h);
+  g.strokeStyle = 'rgba(255,255,255,0.35)'; g.lineWidth = 3;
+  for (let i = 0; i < 14; i++) { const x = Math.random() * w, y = Math.random() * h, l = 10 + Math.random() * 18; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + l / 2, y - 4, x + l, y); g.stroke(); }
+});
+waterTex.wrapS = waterTex.wrapT = THREE.RepeatWrapping; waterTex.repeat.set(10, 2.2);
+{
+  const disc = new THREE.CircleGeometry(1, 56); disc.rotateX(-Math.PI / 2);
+  const sandTex = canvasTex(64, 64, (g, w, h) => {
+    g.fillStyle = '#f3dea0'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 120; i++) { g.fillStyle = Math.random() < .5 ? '#e8cf88' : '#fbe9b8'; g.fillRect(Math.random() * w, Math.random() * h, 2, 2); }
+  });
+  sandTex.wrapS = sandTex.wrapT = THREE.RepeatWrapping; sandTex.repeat.set(24, 7);
+  const sand = new THREE.Mesh(disc, new THREE.MeshLambertMaterial({ map: sandTex }));
+  sand.scale.set(LAKE.rx + 8, 1, LAKE.rz + 6.5); sand.position.set(LAKE.x, 0.025, LAKE.z); sand.receiveShadow = true; lakeG.add(sand);
+  const foam = new THREE.Mesh(disc, new THREE.MeshLambertMaterial({ color: '#e9f7ff' }));
+  foam.scale.set(LAKE.rx + 0.9, 1, LAKE.rz + 0.9); foam.position.set(LAKE.x, 0.04, LAKE.z); lakeG.add(foam);
+  const water = new THREE.Mesh(disc, new THREE.MeshLambertMaterial({ map: waterTex, color: '#ffffff', emissive: '#08304f', transparent: true, opacity: 0.9 }));
+  water.scale.set(LAKE.rx, 1, LAKE.rz); water.position.set(LAKE.x, 0.06, LAKE.z); water.receiveShadow = true; lakeG.add(water);
+  mapRects.push({ ellipse: true, x: LAKE.x, z: LAKE.z, w: (LAKE.rx + 8) * 2, d: (LAKE.rz + 6.5) * 2, color: '#f3dea0' });
+  mapRects.push({ ellipse: true, x: LAKE.x, z: LAKE.z, w: LAKE.rx * 2, d: LAKE.rz * 2, color: '#3fa8e8' });
+}
+// píer de madeira
+{
+  const wood = mat('#a8743f'), dark = mat('#7a5230');
+  const len = DOCK.z2 - DOCK.z1;
+  box(3, 0.16, len, wood, DOCK.x, DOCK.top - 0.08, (DOCK.z1 + DOCK.z2) / 2, scene);
+  for (let z = DOCK.z1 + 0.6; z < DOCK.z2; z += 2.4) for (const sx of [-1.35, 1.35]) box(0.26, 1.2, 0.26, dark, DOCK.x + sx, -0.2, z, scene);
+  for (let z = DOCK.z1 + 0.4; z < DOCK.z2; z += 0.6) box(3.02, 0.02, 0.06, dark, DOCK.x, DOCK.top + 0.005, z, scene, false);
+  for (const sx of [-1.3, 1.3]) { box(0.3, 0.5, 0.3, dark, DOCK.x + sx, DOCK.top + 0.25, DOCK.z2 - 0.3, scene); }
+  const sign = textSprite('🏖️ Praia do Lago', '#fff', 1.1); sign.position.set(DOCK.x + 3.4, 3.2, 131.5); scene.add(sign);
+  box(0.16, 2.6, 0.16, dark, DOCK.x + 3.4, 1.3, 131.6, scene);
+}
+// guarda-sóis, toalhas, castelo de areia, posto do salva-vidas e coqueiros
+{
+  const umbC = ['#ff5a8a', '#ffd34a', '#3aa0ff', '#2fbf5b', '#ff7a3a', '#b05aff'];
+  const umb = new THREE.ConeGeometry(1.9, 0.8, 10);
+  [[-56, 137], [-42, 135.5], [-6, 135.5], [12, 136], [30, 135.5], [50, 137]].forEach(([x, z], i) => {
+    box(0.12, 2.6, 0.12, '#f4f4f4', x, 1.3, z);
+    const c = new THREE.Mesh(umb, mat(umbC[i % umbC.length])); c.position.set(x, 2.75, z); c.castShadow = true; scene.add(c);
+    box(1.1, 0.04, 2.1, umbC[(i + 2) % umbC.length], x + 1.4, 0.06, z + 0.3, scene, false);
+    box(1.1, 0.045, 0.5, '#ffffff', x + 1.4, 0.07, z - 0.2, scene, false);
+  });
+  // castelo de areia
+  const sc = '#e3c27a'; const cx = 40, cz = 139.5;
+  box(2.4, 0.7, 2.4, sc, cx, 0.35, cz);
+  const tw = new THREE.ConeGeometry(0.45, 0.8, 8);
+  for (const [dx, dz] of [[-1.1, -1.1], [1.1, -1.1], [-1.1, 1.1], [1.1, 1.1]]) {
+    box(0.7, 1.1, 0.7, sc, cx + dx, 0.55, cz + dz);
+    const t = new THREE.Mesh(tw, mat('#d9b56a')); t.position.set(cx + dx, 1.5, cz + dz); scene.add(t);
+  }
+  box(0.04, 0.6, 0.04, '#7a5230', cx, 1.0, cz, scene, false); box(0.5, 0.3, 0.02, '#ff4a4a', cx + 0.26, 1.15, cz, scene, false);
+  // posto do salva-vidas
+  const lx = 2, lz = 136.5;
+  for (const [dx, dz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) box(0.18, 2.4, 0.18, '#f4f4f4', lx + dx, 1.2, lz + dz);
+  box(2.6, 0.2, 2.6, '#ffffff', lx, 2.45, lz); box(2.6, 0.6, 0.1, '#ff3a3a', lx, 2.85, lz + 1.25);
+  box(0.9, 0.9, 0.7, '#ff3a3a', lx, 3.0, lz - 0.4);
+  const roofL = new THREE.Mesh(new THREE.ConeGeometry(2.2, 1, 4), mat('#ff3a3a')); roofL.rotation.y = Math.PI / 4; roofL.position.set(lx, 4.7, lz); roofL.castShadow = true; scene.add(roofL);
+  for (const [dx, dz] of [[-1.1, -1.1], [1.1, -1.1], [-1.1, 1.1], [1.1, 1.1]]) box(0.1, 1.8, 0.1, '#f4f4f4', lx + dx, 3.4, lz + dz, scene, false);
+  for (let s = 0; s < 6; s++) box(0.8, 0.08, 0.25, '#f4f4f4', lx, 0.3 + s * 0.38, lz - 1.6 - s * 0.12, scene, false);
+  addCollider(lx - 1.2, lx + 1.2, lz - 1.2, lz + 1.2);
+  // coqueiros
+  const leafG = new THREE.BoxGeometry(0.5, 0.06, 2.6); leafG.translate(0, 0, 1.3);
+  [[-66, 140], [-62, 134], [-30, 133.5], [22, 133.5], [62, 134], [67, 141], [-14, 167.5], [24, 168]].forEach(([x, z], i) => {
+    const lean = (i % 2 ? 1 : -1) * 0.06;
+    for (let k = 0; k < 6; k++) { const s = box(0.42 - k * 0.03, 0.9, 0.42 - k * 0.03, k % 2 ? '#9a6a3a' : '#8a5a2a', x + lean * k * 3, 0.45 + k * 0.85, z); s.rotation.z = -lean * 2; }
+    const top = new THREE.Vector3(x + lean * 18, 5.4, z);
+    for (let k = 0; k < 7; k++) {
+      const l = new THREE.Mesh(leafG, mat(k % 2 ? '#2f9a3a' : '#3fbf4a')); l.position.copy(top);
+      l.rotation.set(0.45, k / 7 * Math.PI * 2, 0, 'YXZ'); l.castShadow = true; scene.add(l);
+    }
+    for (let k = 0; k < 3; k++) box(0.32, 0.32, 0.32, '#6a4a2a', top.x + Math.cos(k * 2.1) * 0.3, 5.1, top.z + Math.sin(k * 2.1) * 0.3, scene, false);
+    circleColliders.push({ x, z, r: 0.45 });
+  });
+}
+// bola de praia (dá para chutar)
+const beachBall = (() => {
+  const tex = canvasTex(64, 32, (g) => { const c = ['#ff4a4a', '#ffffff', '#3aa0ff', '#ffd34a', '#ffffff', '#2fbf5b']; c.forEach((col, i) => { g.fillStyle = col; g.fillRect(i * 64 / 6, 0, 64 / 6 + 1, 32); }); });
+  const m = new THREE.Mesh(new THREE.SphereGeometry(0.55, 16, 10), new THREE.MeshLambertMaterial({ map: tex }));
+  m.castShadow = true; m.userData.noBatch = true; scene.add(m);
+  return { m, pos: new THREE.Vector3(20, 0.55, 140), vel: new THREE.Vector3(), vy: 0 };
+})();
+// barcos
+const BOAT_SEAT = { lancha: [0.55, -0.5], jetski: [0.55, -0.2], cisne: [0.4, -0.3] };
+const hullCache = new Map();
+function hullGeo(L, W, H) {
+  const k = `${L},${W},${H}`; if (hullCache.has(k)) return hullCache.get(k);
+  const s = new THREE.Shape();
+  s.moveTo(-W / 2, L / 2); s.lineTo(W / 2, L / 2); s.lineTo(W / 2, -L * 0.05);
+  s.quadraticCurveTo(W / 2, -L / 2, 0, -L / 2); s.quadraticCurveTo(-W / 2, -L / 2, -W / 2, -L * 0.05); s.closePath();
+  const g = new THREE.ExtrudeGeometry(s, { depth: H, bevelEnabled: true, bevelThickness: 0.12, bevelSize: 0.12, bevelSegments: 2, curveSegments: 8 });
+  g.rotateX(-Math.PI / 2); g.computeVertexNormals(); hullCache.set(k, g); return g;
+}
+function makeBoat(type, x, z, heading, color) {
+  const def = VEHICLES[type];
+  const g = new THREE.Group(); scene.add(g);
+  const body = mat(color || def.color), white = mat('#ffffff'), dark = mat('#2a2d35');
+  const L = def.len, W = def.wid;
+  const hull = new THREE.Mesh(hullGeo(L, W, 0.75), body); hull.position.y = -0.45; hull.castShadow = true; g.add(hull);
+  const deck = new THREE.Mesh(hullGeo(L * 0.92, W * 0.86, 0.05), white); deck.position.set(0, 0.32, -0.05); g.add(deck);
+  if (type === 'lancha') {
+    box(W * 0.8, 0.5, 0.08, glassCarMat, 0, 0.62, 0.5, g, false).rotation.x = -0.5;
+    box(0.7, 0.35, 0.7, '#e8e8e8', 0.45, 0.55, -0.4, g); box(0.7, 0.35, 0.7, '#e8e8e8', -0.45, 0.55, -0.4, g);
+    box(0.7, 0.55, 0.12, '#e8e8e8', 0.45, 0.8, -0.78, g, false); box(0.7, 0.55, 0.12, '#e8e8e8', -0.45, 0.8, -0.78, g, false);
+    box(W * 0.85, 0.3, 0.8, '#e8e8e8', 0, 0.5, -L / 2 + 0.7, g);
+    box(0.5, 0.8, 0.5, dark, 0, 0.4, -L / 2 - 0.15, g); box(0.25, 0.25, 0.25, dark, 0.45, 0.85, 0.15, g, false);
+    box(W * 1.01, 0.12, L * 0.55, '#ffffff', 0, 0.05, 0.2, g, false);
+  } else if (type === 'jetski') {
+    box(0.5, 0.3, 1.2, dark, 0, 0.5, -0.25, g);
+    box(0.08, 0.5, 0.08, dark, 0, 0.7, 0.45, g, false); box(0.8, 0.08, 0.08, dark, 0, 0.95, 0.45, g, false);
+    box(W * 0.7, 0.25, 0.7, body, 0, 0.45, 0.65, g);
+  } else if (type === 'cisne') {
+    box(W * 0.75, 0.35, 0.6, '#ffb8d0', 0, 0.5, -0.3, g); box(W * 0.75, 0.6, 0.12, '#ffb8d0', 0, 0.75, -0.62, g);
+    for (const sx of [-1, 1]) { const wg = box(0.25, 0.7, L * 0.55, white, sx * (W / 2 - 0.05), 0.6, -0.25, g); wg.rotation.z = sx * -0.25; }
+    let y = 0.5, zz = L / 2 - 0.5;
+    for (let k = 0; k < 6; k++) { box(0.32, 0.4, 0.32, white, 0, y, zz, g); y += 0.32; zz += k < 3 ? 0.08 : -0.05; }
+    box(0.42, 0.38, 0.55, white, 0, y, zz + 0.12, g); box(0.18, 0.14, 0.35, '#ff8a1a', 0, y - 0.04, zz + 0.52, g, false);
+    for (const sx of [-1, 1]) box(0.06, 0.08, 0.08, '#111', sx * 0.21, y + 0.06, zz + 0.25, g, false);
+  }
+  mergeChildren(g);
+  const v = { type, def, group: g, pos: new THREE.Vector3(x, 0, z), heading, speed: 0, sirens: [], wheels: [], owned: false, radius: Math.max(W, L) * 0.42, sirenOn: false, boat: true, home: { x, z, heading } };
+  vehicles.push(v); return v;
+}
+makeVehicle('lancha', DOCK.x + 4.4, 146.5, 0, '#ff4a4a');
+makeVehicle('jetski', DOCK.x - 3.6, 146, 0.2, '#ffd34a');
+makeVehicle('cisne', DOCK.x - 8.5, 148, -0.3);
+// patos
+const ducks = [];
+for (let i = 0; i < 6; i++) {
+  const g = new THREE.Group(); g.userData.noBatch = true;
+  const c = i % 3 === 0 ? '#ffffff' : '#ffd34a';
+  box(0.55, 0.4, 0.8, c, 0, 0.15, 0, g, false); box(0.36, 0.36, 0.36, c, 0, 0.5, 0.35, g, false);
+  box(0.2, 0.08, 0.22, '#ff8a1a', 0, 0.46, 0.6, g, false); box(0.3, 0.2, 0.25, c, 0, 0.3, -0.42, g, false);
+  for (const sx of [-1, 1]) box(0.05, 0.07, 0.07, '#111', sx * 0.17, 0.56, 0.45, g, false);
+  mergeChildren(g); scene.add(g);
+  const cx = LAKE.x + rand(-40, 40), cz = LAKE.z + rand(-3, 3);
+  ducks.push({ g, cx, cz, r: rand(3, 6), a: rand(0, 6.28), w: rand(0.15, 0.3) * (i % 2 ? 1 : -1), baby: i >= 4 });
+  if (i >= 4) g.scale.setScalar(0.6);
+}
+// peixe que pula
+const jumpFish = (() => {
+  const g = new THREE.Group(); g.userData.noBatch = true;
+  box(0.25, 0.4, 0.8, '#ff8a3a', 0, 0, 0, g, false); box(0.06, 0.4, 0.35, '#ff8a3a', 0, 0, -0.55, g, false); box(0.06, 0.2, 0.3, '#ffd34a', 0, 0.25, 0, g, false);
+  mergeChildren(g); g.visible = false; scene.add(g); return { g, t: -1, wait: 3, x: 0, z: 0, h: 0 };
+})();
+// espuma atrás do barco
+const wake = (() => {
+  const N = 90, geo = new THREE.BufferGeometry(), pos = new Float32Array(N * 3).fill(-10), life = new Float32Array(N), vel = new Float32Array(N * 2);
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const m = new THREE.Points(geo, new THREE.PointsMaterial({ color: '#ffffff', size: 0.5, transparent: true, opacity: 0.8, depthWrite: false }));
+  m.frustumCulled = false; scene.add(m);
+  let next = 0, acc = 0;
+  return {
+    emit(v, dt) {
+      acc += dt * Math.min(40, Math.abs(v.speed) * 3);
+      while (acc > 1) {
+        acc -= 1; const i = next; next = (next + 1) % N;
+        const bx = v.pos.x - Math.sin(v.heading) * v.def.len * 0.5, bz = v.pos.z - Math.cos(v.heading) * v.def.len * 0.5, s = (Math.random() - 0.5) * 2;
+        pos[i * 3] = bx + Math.cos(v.heading) * s * 0.4; pos[i * 3 + 1] = 0.12; pos[i * 3 + 2] = bz - Math.sin(v.heading) * s * 0.4;
+        vel[i * 2] = Math.cos(v.heading) * s * 1.5; vel[i * 2 + 1] = -Math.sin(v.heading) * s * 1.5; life[i] = 1.4;
+      }
+    },
+    update(dt) {
+      let any = false;
+      for (let i = 0; i < N; i++) if (life[i] > 0) {
+        any = true; life[i] -= dt; pos[i * 3] += vel[i * 2] * dt; pos[i * 3 + 2] += vel[i * 2 + 1] * dt;
+        if (life[i] <= 0) pos[i * 3 + 1] = -10;
+      }
+      if (any) geo.attributes.position.needsUpdate = true;
+    },
+  };
+})();
+// pescaria
+const FISH = [
+  { icon: '🐟', name: 'Peixinho azul', coins: 1, w: 30 }, { icon: '🐠', name: 'Peixe-palhaço', coins: 2, w: 20 },
+  { icon: '🐡', name: 'Baiacu', coins: 2, w: 14 }, { icon: '🦀', name: 'Caranguejo', coins: 1, w: 12 },
+  { icon: '🦐', name: 'Camarão', coins: 1, w: 10 }, { icon: '👢', name: 'Bota velha', coins: 0, w: 7 },
+  { icon: '🐢', name: 'Tartaruguinha (você soltou ela de volta!)', coins: 3, w: 4 }, { icon: '🦈', name: 'Tubarãozinho', coins: 4, w: 3 },
+];
+let fishing = null;
+const rod = (() => {
+  const g = new THREE.Group();
+  const r = box(0.06, 0.06, 2.4, '#5a3a1a', 0, 0, 1.2, g, false); r.castShadow = false;
+  box(0.1, 0.1, 0.1, '#222', 0, 0, 0.3, g, false);
+  g.position.set(0, -1.0, 0.1); g.rotation.x = -0.9; g.visible = false; player.rig.armR.add(g);
+  const bob = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), mat('#ff3a3a')); bob.visible = false; scene.add(bob);
+  const lineGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
+  const line = new THREE.Line(lineGeo, new THREE.LineBasicMaterial({ color: '#ffffff' })); line.frustumCulled = false; line.visible = false; scene.add(line);
+  return { g, bob, line };
+})();
+function startFishing() {
+  if (player.vehicle) return;
+  fishing = { t: rand(2.5, 5), phase: 'wait', show: null };
+  player.heading = 0; camYaw = Math.PI; camFreeLook = 0;
+  rod.g.visible = true; rod.bob.visible = true; rod.line.visible = true;
+  rod.bob.position.set(player.pos.x + rand(-0.6, 0.6), 0.1, player.pos.z + 3.8);
+  toast('🎣 Esperando o peixe morder...'); sfx('pop');
+}
+function stopFishing() {
+  if (fishing && fishing.show) { scene.remove(fishing.show); fishing.show.material.map.dispose(); }
+  fishing = null; rod.g.visible = false; rod.bob.visible = false; rod.line.visible = false;
+}
+function pickFish() { let r = Math.random() * FISH.reduce((a, f) => a + f.w, 0); for (const f of FISH) { r -= f.w; if (r <= 0) return f; } return FISH[0]; }
+function updateFishing(dt, mag) {
+  if (!fishing) return false;
+  if (mag > 0.4 && fishing.phase !== 'show') { stopFishing(); toast('🎣 Você guardou a vara'); return false; }
+  fishing.t -= dt;
+  const t = clock.elapsedTime;
+  player.rig.group.position.copy(player.pos); player.rig.group.rotation.set(0, player.heading, 0);
+  animateRig(player.rig, 0, dt);
+  player.rig.armR.rotation.x = fishing.phase === 'bite' ? -2.2 : -1.0; player.rig.armL.rotation.x = -0.9;
+  if (fishing.phase === 'wait') {
+    rod.bob.position.y = 0.1 + Math.sin(t * 2.5) * 0.04;
+    if (fishing.t <= 0) { fishing.phase = 'bite'; fishing.t = 0.8; sfx('bubble'); poof(rod.bob.position, '#cfeeff', 6); }
+  } else if (fishing.phase === 'bite') {
+    rod.bob.position.y = -0.05 + Math.sin(t * 30) * 0.06;
+    if (fishing.t <= 0) {
+      const f = pickFish(); save.fishDex = save.fishDex || {};
+      const first = !save.fishDex[f.icon]; save.fishDex[f.icon] = (save.fishDex[f.icon] || 0) + 1;
+      save.coins += f.coins; persist(); updateHUD();
+      toast(`${f.icon} Você pescou: ${f.name}!${f.coins ? ` +${f.coins} 🪙` : ''}${first ? ' ✨ Novo na coleção!' : ''}`);
+      sfx(f.coins ? 'yay' : 'pop'); poof(rod.bob.position, '#cfeeff', 12); mission('fish');
+      const s = textSprite(f.icon, '#fff', 1.6); s.position.set(player.pos.x, player.pos.y + 4, player.pos.z); scene.add(s);
+      fishing.phase = 'show'; fishing.t = 1.6; fishing.show = s; rod.bob.visible = false; rod.line.visible = false;
+    }
+  } else if (fishing.phase === 'show') {
+    fishing.show.position.y += dt * 0.6;
+    if (fishing.t <= 0) stopFishing();
+  }
+  if (fishing && rod.line.visible) {
+    const a = rod.line.geometry.attributes.position, tip = new THREE.Vector3(0, 0, 2.4);
+    rod.g.localToWorld(tip); a.setXYZ(0, tip.x, tip.y, tip.z); a.setXYZ(1, rod.bob.position.x, rod.bob.position.y, rod.bob.position.z); a.needsUpdate = true;
+  }
+  return true;
+}
+let swimming = false, swimSaid = false;
+function updateLake(dt, t) {
+  const near = Math.hypot(player.pos.x - LAKE.x, player.pos.z - LAKE.z) < LAKE.rx + 70;
+  waterTex.offset.x = t * 0.012; waterTex.offset.y = Math.sin(t * 0.4) * 0.03;
+  wake.update(dt);
+  if (player.vehicle && player.vehicle.boat && Math.abs(player.vehicle.speed) > 2) wake.emit(player.vehicle, dt);
+  for (const d of ducks) {
+    d.g.visible = near;
+    if (!near) continue;
+    d.a += d.w * dt; const x = d.cx + Math.cos(d.a) * d.r * 1.6, z = d.cz + Math.sin(d.a) * d.r * 0.5;
+    d.g.position.set(x, 0.05 + Math.sin(t * 3 + d.cx) * 0.04, z); d.g.rotation.y = Math.atan2(-Math.sin(d.a) * d.r * 1.6 * Math.sign(d.w), Math.cos(d.a) * d.r * 0.5 * Math.sign(d.w));
+  }
+  // peixe pulando
+  const jf = jumpFish;
+  if (jf.t < 0) {
+    jf.wait -= dt;
+    if (jf.wait <= 0 && near) {
+      const a = rand(0, 6.28), r = Math.sqrt(Math.random()) * 0.8;
+      jf.x = LAKE.x + Math.cos(a) * LAKE.rx * r; jf.z = LAKE.z + Math.sin(a) * LAKE.rz * r; jf.h = rand(0, 6.28); jf.t = 0;
+      jf.g.visible = true; poof(new THREE.Vector3(jf.x, 0.1, jf.z), '#cfeeff', 6);
+    }
+  } else {
+    jf.t += dt / 1.1;
+    const u = Math.min(1, jf.t);
+    jf.g.position.set(jf.x + Math.sin(jf.h) * (u - 0.5) * 2.2, Math.sin(u * Math.PI) * 1.7 - 0.1, jf.z + Math.cos(jf.h) * (u - 0.5) * 2.2);
+    jf.g.rotation.set((u - 0.5) * 2.4, jf.h, 0);
+    if (u >= 1) { jf.t = -1; jf.wait = rand(3, 7); jf.g.visible = false; poof(new THREE.Vector3(jf.g.position.x, 0.1, jf.g.position.z), '#cfeeff', 8); }
+  }
+  // bola de praia
+  const b = beachBall;
+  if (near) {
+    const dx = b.pos.x - player.pos.x, dz = b.pos.z - player.pos.z, d = Math.hypot(dx, dz);
+    if (d < 1.15 && player.pos.y < 1.5 && !player.vehicle) { b.vel.set(dx / (d || 1) * 9, 0, dz / (d || 1) * 9); b.vy = 5; sfx('boing'); }
+    b.vy -= 18 * dt; b.pos.y += b.vy * dt;
+    const wet = inLake(b.pos.x, b.pos.z, -0.5), floor = wet ? 0.35 : 0.55;
+    if (b.pos.y < floor) { b.pos.y = floor; b.vy = Math.abs(b.vy) > 2 ? -b.vy * 0.45 : 0; }
+    b.pos.x += b.vel.x * dt; b.pos.z += b.vel.z * dt; b.vel.multiplyScalar(Math.max(0, 1 - dt * (wet ? 0.6 : 1.3)));
+    const ex = (b.pos.x - LAKE.x) / (LAKE.rx + 7), ez = (b.pos.z - LAKE.z) / (LAKE.rz + 5.5);
+    if (ex * ex + ez * ez > 1) { const k = 1 / Math.hypot(ex, ez); b.pos.x = LAKE.x + ex * k * (LAKE.rx + 7); b.pos.z = LAKE.z + ez * k * (LAKE.rz + 5.5); b.vel.multiplyScalar(-0.5); }
+    b.m.position.copy(b.pos); b.m.rotation.x += b.vel.z * dt / 0.55; b.m.rotation.z -= b.vel.x * dt / 0.55;
+  }
+  b.m.visible = near;
+}
+
 function spawnVehicle(type) {
   const old = vehicles.find(v => v.owned);
   if (player.vehicle) exitVehicle();
   if (old) { scene.remove(old.group); vehicles.splice(vehicles.indexOf(old), 1); }
+  if (VEHICLES[type].boat) {
+    teleport(DOCK.x, DOCK.z2 - 1.5);
+    const v = makeVehicle(type, DOCK.x + 4, 156, 0); v.owned = true; enterVehicle(v); return;
+  }
   if (type === 'aviao') {
     teleport(-60, -146);
     const v = makeVehicle(type, -60, -150, Math.PI / 2); v.owned = true; enterVehicle(v); return;
@@ -1927,11 +2225,13 @@ function spawnVehicle(type) {
   enterVehicle(v);
 }
 function enterVehicle(v) {
+  if (fishing) stopFishing();
   sfx('door'); mission('enter'); v.flew = false;
   player.vehicle = v; player.rig.group.visible = false;
   v.sirenOn = !!v.def.siren;
   if (v.def.fly === 'plane') toast('✈️ Joystick pra frente: acelera e decola! ⬆️ sobe  ⬇️ desce');
   else if (v.def.fly === 'heli') toast('🚁 ⬆️ sobe, ⬇️ desce, joystick pra voar');
+  else if (v.boat) { toast(`${v.def.icon} Navegando no lago!`); mission('boat'); }
   else toast(`${v.def.icon} Dirigindo!`);
 }
 function exitVehicle() {
@@ -1940,6 +2240,11 @@ function exitVehicle() {
   const side = new THREE.Vector3(Math.cos(v.heading), 0, -Math.sin(v.heading));
   player.pos.copy(v.pos).addScaledVector(side, v.def.wid / 2 + 1.2);
   resolveCircle(player.pos, 0.6);
+  if (v.boat) {
+    const dx = clamp(v.pos.x, DOCK.x - 1, DOCK.x + 1), dz = clamp(v.pos.z, DOCK.z1 + 0.5, DOCK.z2 - 0.3);
+    if (Math.hypot(v.pos.x - dx, v.pos.z - dz) < 6.5) player.pos.set(dx, DOCK.top, dz);
+    v.speed = 0;
+  }
   if (v.pos.y > 1.5) { player.pos.y = v.pos.y - 1; player.parachute = true; player.vy = 0; player.onGround = false; toast('🪂 Paraquedas aberto!'); }
   if (!v.def.fly || v.pos.y <= 0) v.speed = 0;
 }
@@ -2181,6 +2486,9 @@ const MISSIONS = [
   { id: 'presentes', icon: '🎁', text: 'Ache 3 presentes de Natal', ev: 'gift', goal: 3, reward: 4, xmas: true },
   { id: 'escorregar', icon: '🛝', text: 'Desça no escorregador do parque', ev: 'slide', goal: 1, reward: 2 },
   { id: 'balanco', icon: '🪁', text: 'Brinque no balanço do parque', ev: 'ride:Balanço', goal: 1, reward: 2 },
+  { id: 'nadar', icon: '🏊', text: 'Nade no lago', ev: 'swim', goal: 1, reward: 2 },
+  { id: 'barco', icon: '🚤', text: 'Ande de barco no lago', ev: 'boat', goal: 1, reward: 3 },
+  { id: 'peixe', icon: '🎣', text: 'Pesque 3 peixes no píer', ev: 'fish', goal: 3, reward: 4 },
 ];
 function newMission(except) {
   const busy = new Set(save.missions.map(m => m.id).concat(except || []));
@@ -3098,6 +3406,7 @@ function findAction() {
   if (player.movie) return { icon: '🚪', label: 'Sair do filme', run: stopMovie };
   if (player.slide) return null;
   { const ja = jobAction(); if (ja) return ja; }
+  if (!fishing && onDock(player.pos.x, player.pos.z) && player.pos.z > DOCK.z2 - 2.5) return { icon: '🎣', label: 'Pescar', run: startFishing };
   if (Math.hypot(player.pos.x - (slide.x - 4.2), player.pos.z - slide.z) < 2.2) return { icon: '🛝', label: 'Escorregar', run: startSlide };
   if (buildingAt(player.pos.x, player.pos.z) === cine) return { icon: '🍿', label: 'Ver filme', run: startMovie };
   for (const r of rides) if (Math.hypot(player.pos.x - r.base.x, player.pos.z - r.base.z) < 3.5) return { icon: r.icon, label: r.name, run: () => startRide(r) };
@@ -3289,6 +3598,7 @@ function claimHouse(idx) {
   drawMinimapStatic();
 }
 function teleport(x, z) {
+  if (fishing) stopFishing();
   if (player.vehicle) exitVehicle();
   if (player.ride) stopRide();
   if (player.movie) stopMovie();
@@ -3332,6 +3642,7 @@ function drawMinimapStatic() {
   g.fillStyle = '#5cbf4a'; g.fillRect(0, 0, 512, 512);
   for (const r of mapRects) {
     g.fillStyle = r.color;
+    if (r.ellipse) { g.beginPath(); g.ellipse((r.x + WORLD) * MM_SCALE, (r.z + WORLD) * MM_SCALE, r.w / 2 * MM_SCALE, r.d / 2 * MM_SCALE, 0, 0, 7); g.fill(); continue; }
     g.fillRect((r.x - r.w / 2 + WORLD) * MM_SCALE, (r.z - r.d / 2 + WORLD) * MM_SCALE, r.w * MM_SCALE, r.d * MM_SCALE);
   }
   g.font = 'bold 22px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -3475,6 +3786,7 @@ function renderPanel(name) {
       panelBody.appendChild(el(`<div class="row" style="flex-direction:column;align-items:stretch;gap:6px"><div style="display:flex;justify-content:space-between;gap:8px"><span>${d.icon} ${d.text}</span><b>+${d.reward} 🪙</b></div><div style="height:12px;border-radius:6px;background:#dde3ea;overflow:hidden"><div style="height:100%;width:${pct}%;background:linear-gradient(90deg,#2fbf5b,#8ae05a)"></div></div><small style="opacity:.7">${m.n} de ${d.goal}</small></div>`));
     }
     panelBody.appendChild(el(`<div class="row"><span>⭐ Missões cumpridas</span><b>${save.missionsDone || 0}</b></div>`));
+    { const dex = save.fishDex || {}; panelBody.appendChild(el(`<div class="row" style="flex-direction:column;align-items:stretch;gap:4px"><span>🎣 Coleção de pesca (${Object.keys(dex).length} de ${FISH.length})</span><span style="font-size:26px;letter-spacing:4px">${FISH.map(f => dex[f.icon] ? f.icon : '❔').join(' ')}</span></div>`)); }
   }
   if (name === 'houses') {
     panelTitle.textContent = '🏠 Casas';
@@ -3641,8 +3953,24 @@ function updatePlayer(dt) {
     const prev = v.pos.clone();
     v.pos.x += Math.sin(v.heading) * v.speed * dt;
     v.pos.z += Math.cos(v.heading) * v.speed * dt;
+    if (v.boat) {
+      if (!inLake(v.pos.x, v.pos.z, -v.def.wid * 0.6)) { v.pos.copy(prev); v.speed = -v.speed * 0.3; }
+      if (onDock(v.pos.x, v.pos.z) || Math.abs(v.pos.x - DOCK.x) < 1.5 + v.def.wid / 2 && v.pos.z < DOCK.z2 + 0.4) { v.pos.copy(prev); v.speed = -v.speed * 0.3; }
+      for (const o of vehicles) if (o !== v && o.boat) { const d = Math.hypot(o.pos.x - v.pos.x, o.pos.z - v.pos.z), m = (o.radius + v.radius) * 0.7; if (d < m && d > 0.01) { o.pos.x += (o.pos.x - v.pos.x) / d * (m - d); o.pos.z += (o.pos.z - v.pos.z) / d * (m - d); v.speed *= 0.8; } }
+      player.pos.copy(v.pos);
+      const sz = BOAT_SEAT[v.type] || [0.5, 0], bob = 0.05 + Math.sin(clock.elapsedTime * 2 + v.pos.x) * 0.06;
+      player.rig.group.visible = true;
+      player.rig.group.position.set(v.pos.x + Math.sin(v.heading) * sz[1], bob + sz[0] - 0.55, v.pos.z + Math.cos(v.heading) * sz[1]);
+      player.rig.group.rotation.set(0, v.heading, 0);
+      player.rig.legL.rotation.x = -1.4; player.rig.legR.rotation.x = -1.4;
+      if (v.type === 'cisne') { const k = Math.sin(clock.elapsedTime * 8) * 0.5 * Math.min(1, Math.abs(v.speed) / 3); player.rig.legL.rotation.x = -1.2 + k; player.rig.legR.rotation.x = -1.2 - k; }
+      player.rig.armL.rotation.x = -1.1; player.rig.armR.rotation.x = -1.1;
+      camYaw = angLerp(camYaw, v.heading + Math.PI, Math.min(1, dt * (joyId !== null || mag > 0 ? 2.5 : 0.8)));
+      return;
+    }
     if (resolveCircle(v.pos, v.radius * 0.7)) v.speed *= 0.5;
     { const bb = buildingAt(v.pos.x, v.pos.z); if (bb && bb.kind !== 'garage') { v.pos.copy(prev); v.speed = -v.speed * 0.3; } }
+    if (inLake(v.pos.x, v.pos.z, 0.5)) { v.pos.copy(prev); v.speed = -v.speed * 0.3; }
     player.pos.copy(v.pos);
     // run over zombies
     if (Math.abs(v.speed) > 5) for (const z of [...zombies]) if (z.pos.distanceTo(v.pos) < v.radius + 0.5) killZombie(z);
@@ -3665,7 +3993,8 @@ function updatePlayer(dt) {
   if (updateSleep(dt)) return;
   if (updateMovie(dt, mag)) return;
   if (updateSlide(dt)) return;
-  const speed = save.back === 'capa' ? 10.5 : 8;
+  if (updateFishing(dt, mag)) return;
+  const speed = swimming ? 5 : save.back === 'capa' ? 10.5 : 8;
   if (mag > 0.05) {
     const fx = -Math.sin(camYaw), fz = -Math.cos(camYaw);
     const rx = Math.cos(camYaw), rz = -Math.sin(camYaw);
@@ -3682,7 +4011,7 @@ function updatePlayer(dt) {
   }
   camFreeLook += dt;
   // jump & gravity
-  if (input.jump && player.onGround) { player.vy = 11; player.onGround = false; sfx('jump'); mission('jump'); }
+  if (input.jump && player.onGround) { player.vy = swimming ? 7 : 11; player.onGround = false; sfx('jump'); mission('jump'); }
   player.vy -= 32 * dt;
   const holdUp = held.up || keys.Space;
   let backMode = player.onGround ? 'ground' : 'air';
@@ -3701,6 +4030,7 @@ function updatePlayer(dt) {
   if (Math.max(prevY, player.pos.y) > 1.2) for (const r of roofTops) {
     if (player.pos.x > r.minX && player.pos.x < r.maxX && player.pos.z > r.minZ && player.pos.z < r.maxZ && Math.max(prevY, player.pos.y) >= r.top - 0.3) floor = Math.max(floor, r.top);
   }
+  if (onDock(player.pos.x, player.pos.z) && Math.max(prevY, player.pos.y) >= DOCK.top - 0.45) floor = Math.max(floor, DOCK.top);
   if (player.pos.y <= floor) { player.pos.y = floor; player.vy = 0; player.onGround = true; player.parachute = false; }
   for (const tp of trampolines) if (player.onGround && Math.hypot(player.pos.x - tp.x, player.pos.z - tp.z) < 1.4) { player.vy = 17; player.onGround = false; sfx('boing'); }
   chute.visible = !!player.parachute;
@@ -3727,6 +4057,18 @@ function updatePlayer(dt) {
   player.rig.group.position.copy(player.pos);
   player.rig.group.rotation.y = player.heading;
   animateRig(player.rig, player.onGround ? speed * mag : 0, dt);
+  {
+    const nowSwim = player.pos.y < 0.4 && !onDock(player.pos.x, player.pos.z) && inLake(player.pos.x, player.pos.z, -0.6);
+    if (nowSwim !== swimming) {
+      swimming = nowSwim;
+      if (swimming) { poof(player.pos, '#cfeeff', 10); sfx('pop'); mission('swim'); if (!swimSaid) { swimSaid = true; toast('🏊 Nadando! Os zumbis não sabem nadar 😄'); } }
+    }
+    if (swimming) {
+      const t = clock.elapsedTime, s = mag > 0.05 ? 1 : 0.25;
+      player.rig.group.position.y = player.pos.y - 0.95 + Math.sin(t * 3) * 0.05;
+      player.rig.armL.rotation.x = Math.sin(t * 6) * 2.6 * s - 0.4; player.rig.armR.rotation.x = Math.sin(t * 6 + Math.PI) * 2.6 * s - 0.4;
+    }
+  }
   // blinking when hurt
   if (player.invuln > 0) { player.invuln -= dt; player.rig.group.visible = Math.floor(player.invuln * 10) % 2 === 0; }
   else player.rig.group.visible = true;
@@ -3769,7 +4111,7 @@ function updateZombies(dt) {
     z.pos.addScaledVector(z.knock, dt); z.knock.multiplyScalar(Math.max(0, 1 - dt * 6));
     resolveCircle(z.pos, 0.6);
     // safe zones: plaza and buildings
-    if (inPlaza(z.pos.x, z.pos.z) || buildingAt(z.pos.x, z.pos.z)) z.pos.copy(prev);
+    if (inPlaza(z.pos.x, z.pos.z) || buildingAt(z.pos.x, z.pos.z) || inLake(z.pos.x, z.pos.z, 0.5)) z.pos.copy(prev);
     z.heading = Math.atan2(dx, dz);
     z.rig.group.position.copy(z.pos); z.rig.group.rotation.y = z.heading;
     animateRig(z.rig, moving, dt, true);
@@ -3869,6 +4211,7 @@ function updateVehicles(dt, t) {
   for (const v of vehicles) {
     v.group.position.copy(v.pos); v.group.rotation.y = v.heading;
     if (v.def.fly) updateAircraftVisual(v, dt);
+    if (v.boat) { v.group.position.y = 0.05 + Math.sin(t * 2 + v.pos.x) * 0.06; v.group.rotation.z = Math.sin(t * 1.6 + v.pos.z) * 0.03; v.group.rotation.x = -Math.min(0.12, Math.abs(v.speed) * 0.006); if (player.vehicle !== v) v.speed *= 0.97; }
     for (const w of v.wheels) w.rotation.x += v.speed * dt / w.position.y;
     if (v.sirens.length) {
       const on = v.sirenOn && player.vehicle === v;
@@ -3984,6 +4327,7 @@ function loop() {
     updateFood(dt);
     updateTV(t);
     updateDecor(t);
+    updateLake(dt, t);
     updateXmas(dt, t);
     updateWorkers(dt, t);
     cullFar(dt);
@@ -4022,4 +4366,4 @@ drawMinimapStatic();
 updateHUD();
 refreshMyPet();
 loop();
-window.vg = { renderer, player, houses, vehicles, teleport, enterVehicle, coins, save, workers, kids, weather, get task() { return task; }, buildingAtTest: buildingAt, roofTops, gifts, peds, workersList: workers, newTask: () => { clearTask(); task = newTask(); if (task) setBeaconIcon(task.icon); return !!task; }, get tag() { return tagGame; }, get action() { return currentAction; }, setCam(y, p, d) { camYaw = y; camPitch = p; camDist = d; camFreeLook = -999; } };
+window.vg = { get swimming() { return swimming; }, get fishing() { return fishing; }, startFishing, DOCK, LAKE, renderer, colliders, roadSegs, rides, player, houses, vehicles, teleport, enterVehicle, coins, save, workers, kids, weather, get task() { return task; }, buildingAtTest: buildingAt, roofTops, gifts, peds, workersList: workers, newTask: () => { clearTask(); task = newTask(); if (task) setBeaconIcon(task.icon); return !!task; }, get tag() { return tagGame; }, get action() { return currentAction; }, setCam(y, p, d) { camYaw = y; camPitch = p; camDist = d; camFreeLook = -999; } };
