@@ -56,4 +56,5 @@ sem perder o desempenho no tablet.
 - [x] Faixas de pedestre e semáforos em 11 cruzamentos novos
 - [x] Semáforos com dois tempos (um para cada direção) e carros que param no vermelho
 - [ ] Decorar a casa e trocar cores
-- [ ] Ajustes de desempenho (níveis de detalhe, distância de desenho, modo leve automático)
+- [x] Modo leve automático: se o tablet ficar lento, baixa a resolução, tira as sombras e encurta a distância de visão (com ➖/➕ nas Configurações)
+- [ ] Colisão com grade espacial

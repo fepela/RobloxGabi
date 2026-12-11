@@ -12,7 +12,7 @@ const defaultSave = {
   expr: 'feliz', shirtPattern: 'liso', shirt2: '#ffffff', accessory: 'nenhum', accColor: '#ff4a4a', shoes: '#ffffff',
   glasses: 'nenhum', glassesColor: '#ff4a4a', shoeStyle: 'tenis', shirtStyle: 'camiseta', pantsStyle: 'calca',
   home: -1, coins: 0, pet: 'cachorro', petColor: '#d9a066', petName: 'Bolinha',
-  zombies: true, zombieLevel: 'facil', shadows: true,
+  zombies: true, zombieLevel: 'facil', shadows: true, autoLight: true, lightLevel: 0,
 };
 let save = { ...defaultSave };
 try { Object.assign(save, JSON.parse(localStorage.getItem(SAVE_KEY) || '{}')); } catch (e) { /* ignore */ }
@@ -51,7 +51,7 @@ sun.shadow.bias = -0.0008;
 scene.add(sun, sun.target);
 
 window.addEventListener('resize', () => {
-  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setSize(window.innerWidth, window.innerHeight); perfWait = 3;
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
 });
@@ -2777,11 +2777,17 @@ function renderPanel(name) {
       bs.append(d, n); r.appendChild(bs); panelBody.appendChild(r);
     }
     toggle('🌤️ Sombras (desligue se travar)', save.shadows, () => {
-      save.shadows = !save.shadows; persist();
-      renderer.shadowMap.enabled = save.shadows; sun.castShadow = save.shadows;
-      scene.traverse(o => { if (o.material) { (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => m.needsUpdate = true); } });
+      save.shadows = !save.shadows; persist(); applyLight();
       rerender();
     });
+    toggle('⚡ Modo leve automático', save.autoLight, () => { save.autoLight = !save.autoLight; persist(); rerender(); });
+    {
+      const r = el(`<div class="row"><span>🎨 Qualidade: ${LIGHT_NAMES[save.lightLevel]}</span></div>`);
+      const bs = el('<span style="display:flex;gap:6px"></span>');
+      const dn = el('<button class="pill">➖</button>'); dn.addEventListener('click', () => { save.lightLevel = Math.min(3, save.lightLevel + 1); persist(); applyLight(); rerender(); });
+      const up = el('<button class="pill">➕</button>'); up.addEventListener('click', () => { save.lightLevel = Math.max(0, save.lightLevel - 1); perfWait = 8; persist(); applyLight(); rerender(); });
+      bs.append(dn, up); r.appendChild(bs); panelBody.appendChild(r);
+    }
     const r = el('<div class="row"><span>🔄 Recomeçar do zero</span></div>');
     const b = el('<button class="pill red">Apagar</button>');
     b.addEventListener('click', () => { if (confirm('Apagar tudo e recomeçar?')) { localStorage.removeItem(SAVE_KEY); location.reload(); } });
@@ -3098,9 +3104,39 @@ function updateParticles(dt) {
 }
 
 let mmTimer = 0;
+// ---- Modo leve automático: se o tablet ficar lento, diminui a qualidade aos poucos
+const LIGHT_NAMES = ['Máxima', 'Boa', 'Leve', 'Super leve'];
+function applyLight() {
+  const lv = save.lightLevel;
+  renderer.setPixelRatio([Math.min(window.devicePixelRatio || 1, 1.5), 1, 1, 0.75][lv]);
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  const sh = save.shadows && lv < 2;
+  if (renderer.shadowMap.enabled !== sh) {
+    renderer.shadowMap.enabled = sh; sun.castShadow = sh;
+    scene.traverse(o => { if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => m.needsUpdate = true); });
+  }
+  camera.far = lv >= 3 ? 300 : 600; camera.updateProjectionMatrix();
+  scene.fog.near = lv >= 3 ? 70 : 120; scene.fog.far = lv >= 3 ? 280 : 420;
+}
+let perfAcc = 0, perfFrames = 0, perfWait = 6;
+function autoLight(raw) {
+  if (!save.autoLight || save.lightLevel >= 3 || document.hidden) return;
+  if (perfWait > 0) { perfWait -= raw; return; } // espera o jogo assentar
+  perfAcc += Math.min(raw, 0.5); perfFrames++;
+  if (perfAcc < 4) return;
+  const fps = perfFrames / perfAcc; perfAcc = 0; perfFrames = 0;
+  if (fps < 24) {
+    save.lightLevel++; persist(); applyLight(); perfWait = 3;
+    toast(`⚡ Modo leve: qualidade ${LIGHT_NAMES[save.lightLevel]} para o jogo ficar mais rápido`);
+  }
+}
+applyLight();
+
 function loop() {
   requestAnimationFrame(loop);
-  const dt = Math.min(0.05, clock.getDelta());
+  const raw = clock.getDelta();
+  const dt = Math.min(0.05, raw);
+  if (started) autoLight(raw);
   const t = clock.elapsedTime;
   if (started) {
     updatePlayer(dt);
