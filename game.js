@@ -4429,40 +4429,84 @@ let joyId = null, joyOrigin = { x: 0, y: 0 }, joyVec = { x: 0, y: 0 }, joyLast =
 const camTouches = new Map();
 let pinchDist = 0;
 
-canvas.addEventListener('pointerdown', e => {
-  canvas.setPointerCapture(e.pointerId);
-  if (e.pointerType !== 'mouse' && e.clientX < window.innerWidth * 0.42 && joyId === null) {
-    joyId = e.pointerId; joyOrigin = { x: e.clientX, y: e.clientY }; joyLast = { x: e.clientX, y: e.clientY }; joyVec = { x: 0, y: 0 };
-    joyBase.style.left = e.clientX + 'px'; joyBase.style.top = e.clientY + 'px';
-    joyBase.classList.remove('hidden'); joyKnob.style.transform = 'translate(-50%,-50%)';
-  } else {
-    camTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (camTouches.size === 2) { const [a, b] = [...camTouches.values()]; pinchDist = Math.hypot(a.x - b.x, a.y - b.y); }
+// Toque: usamos os eventos de "touch", que sempre trazem a lista de TODOS os dedos na tela.
+// Assim, se o navegador perder o "soltou" de um dedo, o joystick percebe e para o personagem.
+// Mouse e caneta continuam pelos eventos de ponteiro.
+const USE_TOUCH = 'ontouchstart' in window;
+function joyStart(id, x, y) {
+  joyId = id; joyOrigin = { x, y }; joyLast = { x, y }; joyVec = { x: 0, y: 0 };
+  joyBase.style.left = x + 'px'; joyBase.style.top = y + 'px';
+  joyBase.classList.remove('hidden'); joyKnob.style.transform = 'translate(-50%,-50%)';
+}
+function joyMove(x, y) {
+  joyLast = { x, y };
+  let dx = x - joyOrigin.x, dy = y - joyOrigin.y;
+  const d = Math.hypot(dx, dy), max = 55;
+  if (d > max) { dx *= max / d; dy *= max / d; }
+  joyVec = { x: dx / max, y: dy / max };
+  joyKnob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+}
+function camStart(id, x, y) {
+  camTouches.set(id, { x, y });
+  if (camTouches.size === 2) { const [a, b] = [...camTouches.values()]; pinchDist = Math.hypot(a.x - b.x, a.y - b.y); }
+}
+function camMove(id, x, y) {
+  const prev = camTouches.get(id);
+  camTouches.set(id, { x, y });
+  if (camTouches.size === 2) {
+    const [a, b] = [...camTouches.values()]; const nd = Math.hypot(a.x - b.x, a.y - b.y);
+    camDist = clamp(camDist - (nd - pinchDist) * 0.03, 5, 22); pinchDist = nd;
+    return;
   }
+  camYaw -= (x - prev.x) * 0.008; camFreeLook = 0;
+  camPitch = clamp(camPitch + (y - prev.y) * 0.005, 0.05, 1.3);
+}
+function resetJoystick() { joyId = null; joyVec = { x: 0, y: 0 }; joyBase.classList.add('hidden'); }
+// confere a lista de dedos que ainda estão na tela
+function syncTouches(list) {
+  const ids = new Set(); for (const t of list) ids.add('t' + t.identifier);
+  if (typeof joyId === 'string' && !ids.has(joyId)) resetJoystick();
+  for (const id of [...camTouches.keys()]) if (typeof id === 'string' && !ids.has(id)) camTouches.delete(id);
+}
+canvas.addEventListener('touchstart', e => {
+  syncTouches(e.touches);
+  for (const t of e.changedTouches) {
+    const id = 't' + t.identifier;
+    if (t.clientX < window.innerWidth * 0.42 && joyId === null) joyStart(id, t.clientX, t.clientY);
+    else camStart(id, t.clientX, t.clientY);
+  }
+}, { passive: true });
+window.addEventListener('touchstart', e => syncTouches(e.touches), { capture: true, passive: true });
+window.addEventListener('touchmove', e => {
+  syncTouches(e.touches);
+  for (const t of e.changedTouches) {
+    const id = 't' + t.identifier;
+    if (id === joyId) joyMove(t.clientX, t.clientY);
+    else if (camTouches.has(id)) camMove(id, t.clientX, t.clientY);
+  }
+}, { capture: true, passive: true });
+function touchEnd(e) {
+  for (const t of e.changedTouches) { const id = 't' + t.identifier; if (id === joyId) resetJoystick(); camTouches.delete(id); }
+  syncTouches(e.touches);
+}
+window.addEventListener('touchend', touchEnd, { capture: true, passive: true });
+window.addEventListener('touchcancel', touchEnd, { capture: true, passive: true });
+// mouse e caneta
+const skipPointer = (e) => USE_TOUCH && e.pointerType === 'touch';
+canvas.addEventListener('pointerdown', e => {
+  if (skipPointer(e)) return;
+  canvas.setPointerCapture(e.pointerId);
+  if (e.pointerType !== 'mouse' && e.clientX < window.innerWidth * 0.42 && joyId === null) joyStart(e.pointerId, e.clientX, e.clientY);
+  else camStart(e.pointerId, e.clientX, e.clientY);
 });
 canvas.addEventListener('pointermove', e => {
-  if (e.pointerId === joyId) {
-    joyLast = { x: e.clientX, y: e.clientY };
-    let dx = e.clientX - joyOrigin.x, dy = e.clientY - joyOrigin.y;
-    const d = Math.hypot(dx, dy), max = 55;
-    if (d > max) { dx *= max / d; dy *= max / d; }
-    joyVec = { x: dx / max, y: dy / max };
-    joyKnob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
-  } else if (camTouches.has(e.pointerId)) {
-    const prev = camTouches.get(e.pointerId);
-    if (camTouches.size === 2) {
-      camTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      const [a, b] = [...camTouches.values()]; const nd = Math.hypot(a.x - b.x, a.y - b.y);
-      camDist = clamp(camDist - (nd - pinchDist) * 0.03, 5, 22); pinchDist = nd;
-      return;
-    }
-    camYaw -= (e.clientX - prev.x) * 0.008; camFreeLook = 0;
-    camPitch = clamp(camPitch + (e.clientY - prev.y) * 0.005, 0.05, 1.3);
-    camTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  }
+  if (skipPointer(e)) return;
+  if (e.pointerId === joyId) joyMove(e.clientX, e.clientY);
+  else if (camTouches.has(e.pointerId)) camMove(e.pointerId, e.clientX, e.clientY);
 });
 function endPointer(e) {
-  if (e.pointerId === joyId) { joyId = null; joyVec = { x: 0, y: 0 }; joyBase.classList.add('hidden'); }
+  if (skipPointer(e)) return;
+  if (e.pointerId === joyId) resetJoystick();
   camTouches.delete(e.pointerId);
 }
 canvas.addEventListener('pointerup', endPointer);
@@ -4470,19 +4514,6 @@ canvas.addEventListener('pointercancel', endPointer);
 canvas.addEventListener('lostpointercapture', endPointer);
 window.addEventListener('pointerup', endPointer);
 window.addEventListener('pointercancel', endPointer);
-// segurança: às vezes, com dois dedos (andar + girar câmera), o navegador perde o "soltou".
-// Conferimos pela lista de dedos que ainda estão na tela.
-function resetJoystick() { joyId = null; joyVec = { x: 0, y: 0 }; joyBase.classList.add('hidden'); }
-function checkTouches(e) {
-  const list = [...e.touches];
-  if (!list.length) { resetJoystick(); camTouches.clear(); return; }
-  if (joyId !== null) {
-    if (!list.some(t => Math.hypot(t.clientX - joyLast.x, t.clientY - joyLast.y) < 120)) resetJoystick();
-  }
-  if (camTouches.size > list.length) camTouches.clear();
-}
-window.addEventListener('touchend', checkTouches, { capture: true, passive: true });
-window.addEventListener('touchcancel', checkTouches, { capture: true, passive: true });
 window.addEventListener('blur', () => { resetJoystick(); camTouches.clear(); for (const k in keys) keys[k] = false; });
 document.addEventListener('visibilitychange', () => { if (document.hidden) { resetJoystick(); camTouches.clear(); } });
 canvas.addEventListener('wheel', e => { camDist = clamp(camDist + e.deltaY * 0.01, 5, 22); }, { passive: true });
