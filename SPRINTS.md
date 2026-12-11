@@ -14,13 +14,15 @@ sem perder o desempenho no tablet.
 - [x] Carro esportivo novo (aro dourado, aerofólio)
 - [ ] Colisão com grade espacial (movida para a Sprint 5)
 
-## Sprint 2: Aeroporto, avião que voa e Pets
-- [ ] Avião detalhado (fuselagem arredondada, asas, motores, cauda, janelas, trem de pouso)
-- [ ] Mecânica de voo: acelerar na pista, decolar, subir/descer, curvas inclinando, pousar
-- [ ] Controles de voo no tablet (joystick + botões Subir/Descer)
-- [ ] Helicóptero (pousa em qualquer lugar)
-- [ ] Módulo de Pets: escolher bichinho (cachorro, gato, coelho, porquinho, dragão, unicórnio...), cor e nome; ele segue você, pula e recebe carinho
-- [ ] Botão "Entrar" funcionando para todos os veículos, incluindo os voadores
+## Sprint 2: Aeroporto, avião que voa e Pets ✅
+- [x] Avião detalhado (fuselagem arredondada, asas, motores, cauda, janelas, trem de pouso)
+- [x] Mecânica de voo: acelerar na pista, decolar, subir/descer, curvas inclinando, pousar
+- [x] Controles de voo no tablet (joystick + botões Subir/Descer)
+- [x] Helicóptero (pousa em qualquer lugar)
+- [x] Paraquedas ao sair do avião/helicóptero no ar
+- [x] Bichinhos da cidade passeando na praça e no parque
+- [x] Módulo de Pets: escolher bichinho (cachorro, gato, coelho, porquinho, dragão, unicórnio...), cor e nome; ele segue você, pula e recebe carinho
+- [x] Botão "Entrar" funcionando para todos os veículos, incluindo os voadores
 
 ## Sprint 3: Cidade completa e ruas conectadas
 - [ ] Malha viária em grade: todas as ruas ligadas umas às outras, sem becos sem saída

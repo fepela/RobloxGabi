@@ -11,7 +11,7 @@ const defaultSave = {
   shirt: '#3aa0ff', pants: '#2b3a55', job: 'cidadao',
   expr: 'feliz', shirtPattern: 'liso', shirt2: '#ffffff', accessory: 'nenhum', accColor: '#ff4a4a', shoes: '#ffffff',
   glasses: 'nenhum', glassesColor: '#ff4a4a', shoeStyle: 'tenis',
-  home: -1, coins: 0,
+  home: -1, coins: 0, pet: 'cachorro', petColor: '#d9a066', petName: 'Bolinha',
   zombies: true, zombieLevel: 'facil', shadows: true,
 };
 let save = { ...defaultSave };
@@ -428,22 +428,11 @@ for (const x of [30, 34, 38, 42]) { box(1.6, 1, 1.6, '#ff9a3a', x, 0.9, 92); }
   // torre
   box(3, 14, 3, '#cfe6f5', 22, 7, -122); box(5, 2.5, 5, '#7fc8f8', 22, 15, -122);
   addCollider(20.5, 23.5, -123.5, -120.5);
-  // avião (decorativo)
-  airplane(-30, -150);
+  // heliponto
+  { const pad = new THREE.Mesh(new THREE.CylinderGeometry(5, 5, 0.12, 24), mat('#555b63')); pad.position.set(46, 0.06, -118); pad.receiveShadow = true; scene.add(pad);
+    box(0.8, 0.05, 4, '#ffffff', 44.8, 0.14, -118, scene, false); box(0.8, 0.05, 4, '#ffffff', 47.2, 0.14, -118, scene, false); box(1.6, 0.05, 0.7, '#ffffff', 46, 0.14, -118, scene, false);
+    mapRects.push({ x: 46, z: -118, w: 10, d: 10, color: '#555b63' }); }
 }
-function airplane(x, z) {
-  const g = new THREE.Group(); g.position.set(x, 0, z); scene.add(g);
-  box(16, 2.6, 2.6, '#ffffff', 0, 2.6, 0, g);
-  box(2, 2, 2.2, '#7fc8f8', 8.6, 2.9, 0, g);
-  box(4, 0.3, 18, '#e8eef5', -1, 2.4, 0, g);
-  box(2.4, 3.4, 0.3, '#3aa0ff', -7.4, 4.8, 0, g);
-  box(2, 0.3, 6, '#e8eef5', -7.4, 3.2, 0, g);
-  for (let i = -5; i <= 5; i += 1.6) box(0.8, 0.6, 0.05, '#3a5a7a', i, 3, 1.32, g, false);
-  for (const [wx, wz] of [[5, 0], [-2, 1.8], [-2, -1.8]]) box(0.8, 1.3, 0.5, '#222', wx, 0.65, wz, g);
-  addCollider(x - 8, x + 9, z - 1.5, z + 1.5);
-  mapRects.push({ x, z, w: 17, d: 3, color: '#ffffff' });
-}
-
 // ---- Parques -------------------------------------------------------------
 {
   const pond = new THREE.Mesh(new THREE.CylinderGeometry(9, 9, 0.2, 24), new THREE.MeshLambertMaterial({ color: '#3a9be0' }));
@@ -1083,6 +1072,14 @@ scene.add(player.rig.group);
 let nameTag = textSprite(save.name || 'Jogador');
 nameTag.position.y = 3.4; player.rig.group.add(nameTag);
 function refreshPlayerLook() { dressRig(player.rig, save); }
+const chute = new THREE.Group(); chute.visible = false; player.rig.group.add(chute);
+{
+  const canopy = new THREE.Mesh(new THREE.SphereGeometry(2.4, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2.6), new THREE.MeshLambertMaterial({ color: '#ff5a8a', side: THREE.DoubleSide }));
+  canopy.scale.set(1, 0.6, 1); canopy.position.y = 5.2; chute.add(canopy);
+  const stripe = new THREE.Mesh(new THREE.SphereGeometry(2.42, 16, 8, 0, Math.PI * 2, 0.35, 0.25), new THREE.MeshLambertMaterial({ color: '#ffd34a', side: THREE.DoubleSide }));
+  stripe.scale.set(1, 0.6, 1); stripe.position.y = 5.2; chute.add(stripe);
+  for (const [x, z] of [[1.6, 1.6], [-1.6, 1.6], [1.6, -1.6], [-1.6, -1.6]]) { const l = box(0.04, 3.2, 0.04, '#eeeeee', x / 2, 3.9, z / 2, chute, false); l.rotation.set(z * 0.22, 0, -x * 0.22); }
+}
 refreshPlayerLook();
 
 // ---------------------------------------------------------------------------
@@ -1130,6 +1127,8 @@ const VEHICLES = {
   bombeiro: { label: 'Caminhão de Bombeiro', icon: '🚒', color: '#d63a2f', len: 7.4, wid: 2.6, hgt: 2.4, speed: 18, siren: ['#ff2a2a', '#ffffff'], stripe: '#fff' },
   onibus: { label: 'Ônibus', icon: '🚌', color: '#ffc21a', len: 9, wid: 2.7, hgt: 2.8, speed: 16 },
   kart: { label: 'Kart', icon: '🛞', color: '#2a9aff', len: 2.6, wid: 1.6, hgt: 0.7, speed: 28 },
+  aviao: { label: 'Avião', icon: '✈️', color: '#3aa0ff', len: 16, wid: 3, hgt: 3.5, speed: 58, fly: 'plane' },
+  helicoptero: { label: 'Helicóptero', icon: '🚁', color: '#ff4a4a', len: 7, wid: 2.6, hgt: 3, speed: 26, fly: 'heli' },
 };
 const vehicles = [];
 // Perfil lateral (comprimento u, altura v) extrudado na largura com bordas arredondadas
@@ -1153,6 +1152,7 @@ const rimGeo = new THREE.CylinderGeometry(1, 1, 1, 10); rimGeo.rotateZ(Math.PI /
 const glassCarMat = new THREE.MeshLambertMaterial({ color: '#28384a', emissive: '#0a1420' });
 function makeVehicle(type, x, z, heading, color) {
   const def = VEHICLES[type];
+  if (def.fly) return makeAircraft(type, x, z, heading, color);
   const g = new THREE.Group(); scene.add(g);
   const bodyM = mat(color || def.color);
   const L = def.len, W = def.wid, H = def.hgt, hl = L / 2;
@@ -1248,6 +1248,125 @@ function makeVehicle(type, x, z, heading, color) {
   vehicles.push(v);
   return v;
 }
+// ---------------------------------------------------------------------------
+// Aeronaves: avião e helicóptero que voam de verdade
+// ---------------------------------------------------------------------------
+const held = { up: false, down: false };
+function makeAircraft(type, x, z, heading, color) {
+  const def = VEHICLES[type];
+  const g = new THREE.Group(); g.rotation.order = 'YXZ'; g.userData.noBatch = true; scene.add(g);
+  const accent = mat(color || def.color), white = mat('#f6f8fb'), dark = mat('#1e2430'), glassM = glassCarMat;
+  const mesh = (geo, m, px, py, pz, parent = g) => { const o = new THREE.Mesh(geo, m); o.position.set(px, py, pz); o.castShadow = true; parent.add(o); return o; };
+  const gear = new THREE.Group(); g.add(gear);
+  const wheels = [];
+  const wheel = (px, pz, r) => {
+    const wg = new THREE.Group(); wg.position.set(px, r, pz); gear.add(wg);
+    const t = new THREE.Mesh(tireGeo, mat('#1a1a1a')); t.scale.set(0.3, r, r); wg.add(t); wheels.push(wg);
+  };
+  let rotor = null, tailRotor = null;
+  if (type === 'aviao') {
+    const fus = new THREE.CylinderGeometry(1.3, 1.3, 11, 18); fus.rotateX(Math.PI / 2);
+    mesh(fus, white, 0, 2.6, 0.5);
+    const nose = mesh(new THREE.SphereGeometry(1.3, 18, 12), white, 0, 2.6, 6); nose.scale.set(1, 1, 1.7);
+    const tail = new THREE.CylinderGeometry(1.3, 0.35, 4.6, 18); tail.rotateX(Math.PI / 2);
+    mesh(tail, white, 0, 2.95, -7.3).scale.set(1, 1, 1);
+    // cabine do piloto e janelas
+    const cock = mesh(new THREE.SphereGeometry(1.0, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2.4), glassM, 0, 2.95, 6.3); cock.scale.set(1.05, 0.7, 1.3);
+    for (let i = 0; i < 9; i++) for (const sx of [-1, 1]) box(0.06, 0.55, 0.45, glassM, sx * 1.29, 3.0, -4 + i * 1.0, g, false);
+    for (const sx of [-1, 1]) { box(0.06, 0.22, 11, accent, sx * 1.31, 2.35, 0.3, g, false); box(0.07, 1.6, 0.9, '#d8dde3', sx * 1.3, 2.5, 4.6, g, false); }
+    // asas, motores e cauda
+    const wing = box(17, 0.28, 3.0, white, 0, 2.0, 0.6, g); wing.rotation.y = 0;
+    box(0.25, 1.0, 1.2, accent, 8.5, 2.5, 0.2, g); box(0.25, 1.0, 1.2, accent, -8.5, 2.5, 0.2, g);
+    const eng = new THREE.CylinderGeometry(0.62, 0.55, 2.4, 14); eng.rotateX(Math.PI / 2);
+    for (const sx of [-1, 1]) {
+      mesh(eng, white, sx * 4.4, 1.35, 1.4); mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.1, 14).rotateX(Math.PI / 2), dark, sx * 4.4, 1.35, 2.62);
+      box(0.25, 0.6, 1.4, white, sx * 4.4, 1.8, 1.0, g, false);
+    }
+    box(0.28, 3.4, 2.6, accent, 0, 4.7, -8.1, g);
+    box(6.2, 0.22, 1.7, white, 0, 3.15, -8.5, g);
+    // trem de pouso
+    box(0.15, 1.2, 0.15, '#888', 0, 1.2, 4.6, gear, false); wheel(0, 4.6, 0.38);
+    for (const sx of [-1, 1]) { box(0.18, 1.3, 0.18, '#888', sx * 1.6, 1.2, -0.4, gear, false); wheel(sx * 1.6, -0.4, 0.5); }
+  } else {
+    // helicóptero
+    const cab = mesh(new THREE.SphereGeometry(1.4, 18, 12), accent, 0, 1.9, 0.4); cab.scale.set(1, 0.95, 1.45);
+    const bub = mesh(new THREE.SphereGeometry(1.15, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.62), glassM, 0, 1.95, 1.2); bub.scale.set(0.95, 0.9, 1.1); bub.rotation.x = 0.9;
+    const boom = new THREE.CylinderGeometry(0.45, 0.2, 4.6, 12); boom.rotateX(Math.PI / 2);
+    mesh(boom, accent, 0, 2.2, -3.2);
+    box(0.15, 1.3, 0.9, accent, 0, 2.75, -5.3, g); box(1.6, 0.12, 0.6, accent, 0, 2.2, -4.8, g);
+    box(0.4, 0.5, 0.4, dark, 0, 3.2, 0.2, g);
+    rotor = new THREE.Group(); rotor.position.set(0, 3.5, 0.2); g.add(rotor);
+    box(9, 0.07, 0.4, dark, 0, 0, 0, rotor, false); box(0.4, 0.07, 9, dark, 0, 0, 0, rotor, false); box(0.5, 0.2, 0.5, '#888', 0, 0, 0, rotor, false);
+    tailRotor = new THREE.Group(); tailRotor.position.set(0.15, 2.75, -5.4); g.add(tailRotor);
+    box(0.05, 1.6, 0.2, dark, 0, 0, 0, tailRotor, false); box(0.05, 0.2, 1.6, dark, 0, 0, 0, tailRotor, false);
+    for (const sx of [-1, 1]) { box(0.15, 0.12, 3.8, '#555', sx * 1.0, 0.12, 0.3, g); box(0.1, 0.6, 0.1, '#555', sx * 0.9, 0.45, 1.2, g, false); box(0.1, 0.6, 0.1, '#555', sx * 0.9, 0.45, -0.6, g, false); }
+    box(0.06, 0.3, 1.6, '#ffffff', 1.36, 1.9, 0.0, g, false); box(0.06, 0.3, 1.6, '#ffffff', -1.36, 1.9, 0.0, g, false);
+  }
+  const v = { type, def, group: g, pos: new THREE.Vector3(x, 0, z), heading, speed: 0, sirens: [], wheels, owned: false, radius: type === 'aviao' ? 6 : 3.2, sirenOn: false, gear, rotor, tailRotor, rotorSpin: 0, pitchV: 0, rollV: 0, vy: 0, home: { x, z, heading } };
+  g.position.copy(v.pos); g.rotation.y = heading;
+  vehicles.push(v);
+  return v;
+}
+function updateFlight(dt, mx, my) {
+  const v = player.vehicle, d = v.def;
+  const up = held.up || keys.Space, down = held.down || keys.KeyF || keys.ShiftLeft;
+  const air = v.pos.y > 0.05;
+  let vy = 0;
+  if (d.fly === 'plane') {
+    const throttle = -clamp(my, -1, 1);
+    let target;
+    if (throttle > 0.1) target = d.speed * throttle;
+    else if (throttle < -0.1) target = air ? 18 : -4;
+    else target = air ? Math.max(20, v.speed) : 0;
+    v.speed += (target - v.speed) * Math.min(1, dt * (air ? 0.6 : 0.9));
+    if (v.speed > 22) { if (up) vy = 10; else if (down) vy = -10; }
+    if (v.speed > 28 && throttle > 0.5 && v.pos.y < 14 && !down) vy = Math.max(vy, 7); // decola sozinho e sobe até uma altura segura
+    if (air && v.speed < 19) vy = Math.min(vy, -5);
+    if (air && (v.pos.y < 1.5 && down)) vy = -3; // pouso suave
+    v.heading -= clamp(mx, -1, 1) * dt * (air ? 0.9 : 0.6) * clamp(v.speed / 10, -1, 1);
+    v.pitchV = angLerp(v.pitchV, -vy / 10 * 0.28, Math.min(1, dt * 3));
+    v.rollV = angLerp(v.rollV, air ? clamp(mx, -1, 1) * 0.55 : 0, Math.min(1, dt * 3));
+  } else {
+    const fwd = -clamp(my, -1, 1);
+    v.speed += ((air ? fwd * d.speed : 0) - v.speed) * Math.min(1, dt * 1.5);
+    if (up) vy = 8; else if (down) vy = -8;
+    v.heading -= clamp(mx, -1, 1) * dt * 1.6 * (air || up ? 1 : 0);
+    v.pitchV = angLerp(v.pitchV, v.speed / d.speed * 0.22, Math.min(1, dt * 3));
+    v.rollV = angLerp(v.rollV, air ? clamp(mx, -1, 1) * 0.3 : 0, Math.min(1, dt * 3));
+  }
+  v.vy = vy;
+  const prev = v.pos.clone();
+  v.pos.y = clamp(v.pos.y + vy * dt, 0, 95);
+  v.pos.x += Math.sin(v.heading) * v.speed * dt;
+  v.pos.z += Math.cos(v.heading) * v.speed * dt;
+  if (v.pos.y < 9) {
+    const lim = WORLD - 2; v.pos.x = clamp(v.pos.x, -lim, lim); v.pos.z = clamp(v.pos.z, -lim, lim);
+    const y = v.pos.y; if (resolveCircle(v.pos, v.radius * 0.5)) v.speed *= 0.6; v.pos.y = y;
+    const bb = buildingAt(v.pos.x, v.pos.z); if (bb && v.pos.y < bb.h + 1 && bb.kind !== 'garage') { v.pos.x = prev.x; v.pos.z = prev.z; v.speed *= -0.3; }
+  } else {
+    const lim = WORLD + 120; v.pos.x = clamp(v.pos.x, -lim, lim); v.pos.z = clamp(v.pos.z, -lim, lim);
+  }
+  player.pos.copy(v.pos);
+  camYaw = angLerp(camYaw, v.heading + Math.PI, Math.min(1, dt * 1.8));
+}
+function updateAircraftVisual(v, dt) {
+  v.group.rotation.set(v.pitchV, v.heading, v.rollV);
+  v.gear.visible = v.pos.y < 3;
+  if (player.vehicle !== v && v.pos.y > 0) {
+    // sem piloto: plana até o chão
+    v.pos.y = Math.max(0, v.pos.y - 7 * dt);
+    if (v.def.fly === 'plane') { v.pos.x += Math.sin(v.heading) * v.speed * dt; v.pos.z += Math.cos(v.heading) * v.speed * dt; v.speed = Math.max(0, v.speed - dt * 2); }
+    else v.speed = 0;
+    v.pitchV *= 0.95; v.rollV *= 0.95;
+    if (v.pos.y === 0) v.speed = 0;
+  }
+  if (v.rotor) {
+    const want = player.vehicle === v ? (v.pos.y > 0.05 || held.up || keys.Space ? 30 : 14) : (v.pos.y > 0 ? 20 : 0);
+    v.rotorSpin += (want - v.rotorSpin) * Math.min(1, dt * 0.8);
+    v.rotor.rotation.y += v.rotorSpin * dt; v.tailRotor.rotation.x += v.rotorSpin * 1.5 * dt;
+  }
+}
+
 // parked vehicles around town
 makeVehicle('policia', 40, -36, Math.PI / 2);
 makeVehicle('policia', 40, -60, Math.PI / 2);
@@ -1257,6 +1376,8 @@ makeVehicle('carro', 96, -6, Math.PI / 2, '#ffb43a');
 makeVehicle('esportivo', -100, 6, -Math.PI / 2, '#b05aff');
 makeVehicle('onibus', 8, -60, Math.PI);
 makeVehicle('kart', -8, 40, 0);
+makeVehicle('aviao', -40, -150, Math.PI / 2, '#3aa0ff');
+makeVehicle('helicoptero', 46, -118, Math.PI, '#ff4a4a');
 for (const sp of garageSpots) makeVehicle(sp.type, sp.x, sp.z, sp.heading, sp.color);
 for (const v of vehicles) v.sirenOn = false;
 
@@ -1264,8 +1385,12 @@ function spawnVehicle(type) {
   const old = vehicles.find(v => v.owned);
   if (player.vehicle) exitVehicle();
   if (old) { scene.remove(old.group); vehicles.splice(vehicles.indexOf(old), 1); }
+  if (type === 'aviao') {
+    teleport(-60, -146);
+    const v = makeVehicle(type, -60, -150, Math.PI / 2); v.owned = true; enterVehicle(v); return;
+  }
   const f = new THREE.Vector3(Math.sin(player.heading), 0, Math.cos(player.heading));
-  const p = player.pos.clone().addScaledVector(f, 5);
+  const p = player.pos.clone().addScaledVector(f, type === 'helicoptero' ? 7 : 5);
   if (buildingAt(p.x, p.z) || inPlaza(p.x, p.z)) {
     // find a road spot near the plaza
     p.set(player.pos.x, 0, player.pos.z);
@@ -1278,7 +1403,9 @@ function spawnVehicle(type) {
 function enterVehicle(v) {
   player.vehicle = v; player.rig.group.visible = false;
   v.sirenOn = !!v.def.siren;
-  toast(`${v.def.icon} Dirigindo!`);
+  if (v.def.fly === 'plane') toast('✈️ Joystick pra frente: acelera e decola! ⬆️ sobe  ⬇️ desce');
+  else if (v.def.fly === 'heli') toast('🚁 ⬆️ sobe, ⬇️ desce, joystick pra voar');
+  else toast(`${v.def.icon} Dirigindo!`);
 }
 function exitVehicle() {
   const v = player.vehicle; if (!v) return;
@@ -1286,7 +1413,8 @@ function exitVehicle() {
   const side = new THREE.Vector3(Math.cos(v.heading), 0, -Math.sin(v.heading));
   player.pos.copy(v.pos).addScaledVector(side, v.def.wid / 2 + 1.2);
   resolveCircle(player.pos, 0.6);
-  v.speed = 0;
+  if (v.pos.y > 1.5) { player.pos.y = v.pos.y - 1; player.parachute = true; player.vy = 0; player.onGround = false; toast('🪂 Paraquedas aberto!'); }
+  if (!v.def.fly || v.pos.y <= 0) v.speed = 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -1407,6 +1535,175 @@ function updateKids(dt) {
     if (k.bubbleT > 0) { k.bubbleT -= dt; if (k.bubbleT <= 0 && k.bubble) { k.rig.group.remove(k.bubble); k.bubble.material.map.dispose(); k.bubble = null; } }
     k.rig.group.position.copy(k.pos); k.rig.group.rotation.y = k.heading;
     animateRig(k.rig, k.pos.y > 0 ? 0 : speed, dt);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Pets: bichinhos que seguem o jogador
+// ---------------------------------------------------------------------------
+const PET_TYPES = [
+  ['nenhum', 'Nenhum', '🚫'], ['cachorro', 'Cachorro', '🐶'], ['gato', 'Gato', '🐱'], ['coelho', 'Coelho', '🐰'],
+  ['porquinho', 'Porquinho', '🐷'], ['pinguim', 'Pinguim', '🐧'], ['pintinho', 'Pintinho', '🐥'],
+  ['dragao', 'Dragão', '🐲'], ['unicornio', 'Unicórnio', '🦄'], ['urso', 'Ursinho', '🧸'],
+];
+const PET_COLORS = ['#d9a066', '#8a5a2b', '#f4f4f4', '#333333', '#ff9a3a', '#ffb3d1', '#9ad0ff', '#b05aff', '#2fbf5b', '#ffd34a', '#ff6a5a', '#c0c0c8'];
+const PET_DEFAULT_COLOR = { cachorro: '#d9a066', gato: '#ff9a3a', coelho: '#f4f4f4', porquinho: '#ffb3d1', pinguim: '#333333', pintinho: '#ffd34a', dragao: '#ff6a5a', unicornio: '#f4f4f4', urso: '#8a5a2b' };
+const petFaceCache = new Map();
+function petFace(color, type) {
+  const key = color + type;
+  if (petFaceCache.has(key)) return petFaceCache.get(key);
+  const t = canvasTex(64, 64, (gx, w, h) => {
+    gx.fillStyle = color; gx.fillRect(0, 0, w, h);
+    if (type === 'pinguim') { gx.fillStyle = '#ffffff'; gx.fillRect(8, 14, 48, 50); }
+    for (const ex of [19, 45]) {
+      gx.fillStyle = '#1a1a2a'; gx.beginPath(); gx.ellipse(ex, 28, 8, 10, 0, 0, Math.PI * 2); gx.fill();
+      gx.fillStyle = '#ffffff'; gx.beginPath(); gx.arc(ex + 3, 24, 3.4, 0, Math.PI * 2); gx.fill();
+      gx.beginPath(); gx.arc(ex - 3, 32, 1.6, 0, Math.PI * 2); gx.fill();
+    }
+    gx.fillStyle = 'rgba(255,110,150,0.55)'; gx.beginPath(); gx.arc(10, 42, 5, 0, 7); gx.arc(54, 42, 5, 0, 7); gx.fill();
+    gx.strokeStyle = '#3a2020'; gx.lineWidth = 2.5; gx.beginPath(); gx.arc(32, 41, 5, 0.2, Math.PI - 0.2); gx.stroke();
+    if (type === 'cachorro' || type === 'urso' || type === 'gato' || type === 'coelho') { gx.fillStyle = '#3a2020'; gx.beginPath(); gx.ellipse(32, 38, 3.5, 2.5, 0, 0, 7); gx.fill(); }
+  });
+  t.magFilter = THREE.NearestFilter;
+  petFaceCache.set(key, t);
+  return t;
+}
+function makePet(type, color) {
+  const g = new THREE.Group(); scene.add(g);
+  const body = new THREE.Group(); g.add(body);
+  const c = color, cm = mat(c);
+  const light = mat(new THREE.Color(c).lerp(new THREE.Color('#ffffff'), 0.45).getStyle());
+  const P = (w, h, d, m, x, y, z, parent = body) => box(w, h, d, m, x, y, z, parent);
+  const legs = [], extras = { wings: [], tail: null };
+  const head = new THREE.Group(); body.add(head);
+  const biped = type === 'pinguim' || type === 'pintinho';
+  const faceM = new THREE.MeshLambertMaterial({ map: petFace(c, type) });
+  const headBox = (s, x, y, z) => { const m = new THREE.Mesh(boxGeo, [cm, cm, cm, cm, faceM, cm]); m.scale.set(s, s, s); m.position.set(x, y, z); m.castShadow = true; head.add(m); return m; };
+  if (biped) {
+    const s = type === 'pintinho' ? 0.55 : 0.75;
+    P(s, s * 1.1, s * 0.85, cm, 0, s * 0.75, 0);
+    if (type === 'pinguim') P(s * 0.7, s * 0.8, 0.05, mat('#ffffff'), 0, s * 0.7, s * 0.43);
+    head.position.set(0, s * 1.3 + s * 0.35, 0.02); headBox(s * 0.95, 0, 0, 0);
+    P(s * 0.3, s * 0.14, s * 0.3, mat('#ff9a3a'), 0, -0.04, s * 0.55, head);
+    for (const sx of [-1, 1]) {
+      const f = new THREE.Group(); f.position.set(sx * s * 0.22, s * 0.22, 0); body.add(f);
+      box(s * 0.3, s * 0.14, s * 0.42, mat('#ff9a3a'), 0, -s * 0.15, 0.06, f); legs.push(f);
+      const wing = new THREE.Group(); wing.position.set(sx * s * 0.52, s * 1.05, 0); body.add(wing);
+      box(0.08, s * 0.6, s * 0.45, cm, 0, -s * 0.25, 0, wing); extras.wings.push(wing);
+    }
+  } else {
+    const big = type === 'unicornio' ? 1.25 : type === 'dragao' ? 1.15 : 1;
+    const L = 0.95 * big, Wd = 0.62 * big, Hh = 0.5 * big, legH = 0.38 * big;
+    P(Wd, Hh, L, cm, 0, legH + Hh / 2, 0);
+    head.position.set(0, legH + Hh + 0.12 * big, L / 2 + 0.05);
+    headBox(0.62 * big, 0, 0, 0);
+    for (const [sx, sz] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
+      const lg = new THREE.Group(); lg.position.set(sx * Wd * 0.3, legH, sz * L * 0.33); body.add(lg);
+      box(0.2 * big, legH, 0.2 * big, type === 'unicornio' ? light : cm, 0, -legH / 2, 0, lg); legs.push(lg);
+    }
+    const tail = new THREE.Group(); tail.position.set(0, legH + Hh * 0.8, -L / 2); body.add(tail); extras.tail = tail;
+    const hs = 0.62 * big;
+    if (type === 'cachorro') { for (const sx of [-1, 1]) P(0.14, 0.38, 0.26, mat(new THREE.Color(c).multiplyScalar(0.6).getStyle()), sx * hs * 0.55, -0.02, -0.05, head); P(0.32, 0.2, 0.2, light, 0, -0.17, hs * 0.55, head); box(0.12, 0.12, 0.45, cm, 0, 0.15, -0.15, tail).rotation.x = -0.6; }
+    if (type === 'gato') { for (const sx of [-1, 1]) P(0.16, 0.2, 0.1, cm, sx * hs * 0.32, hs * 0.58, 0, head); box(0.1, 0.1, 0.7, cm, 0, 0.25, -0.25, tail).rotation.x = -0.9; }
+    if (type === 'coelho') { for (const sx of [-1, 1]) { P(0.13, 0.55, 0.08, cm, sx * hs * 0.22, hs * 0.75, 0, head); P(0.07, 0.4, 0.03, mat('#ffb3d1'), sx * hs * 0.22, hs * 0.75, 0.05, head); } P(0.24, 0.24, 0.2, mat('#ffffff'), 0, 0, -0.05, tail); }
+    if (type === 'porquinho') { P(0.3, 0.2, 0.12, mat('#ff8fb8'), 0, -0.1, hs * 0.55, head); for (const sx of [-1, 1]) P(0.16, 0.16, 0.08, cm, sx * hs * 0.32, hs * 0.55, 0, head); P(0.12, 0.12, 0.12, cm, 0, 0.05, -0.05, tail); }
+    if (type === 'urso') { for (const sx of [-1, 1]) P(0.2, 0.2, 0.1, cm, sx * hs * 0.4, hs * 0.55, 0, head); P(0.28, 0.2, 0.16, light, 0, -0.14, hs * 0.52, head); P(0.18, 0.18, 0.15, cm, 0, 0, -0.05, tail); }
+    if (type === 'unicornio') {
+      const horn = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.45, 8), mat('#ffd34a')); horn.position.set(0, hs * 0.72, hs * 0.2); horn.rotation.x = 0.3; head.add(horn);
+      const mane = ['#ff7ad9', '#b05aff', '#3aa0ff', '#2fdf5b', '#ffd34a'];
+      mane.forEach((mc, i) => { P(0.12, 0.22, 0.16, mat(mc), 0, hs * 0.55 - i * 0.12, -hs * 0.45 - i * 0.02, head); box(0.14, 0.14, 0.2, mat(mc), 0, -i * 0.1, -0.12 - i * 0.04, tail); });
+      for (const sx of [-1, 1]) P(0.12, 0.18, 0.08, cm, sx * hs * 0.3, hs * 0.58, -0.1, head);
+    }
+    if (type === 'dragao') {
+      for (const sx of [-1, 1]) { const hn = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.3, 6), mat('#fff3c0')); hn.position.set(sx * hs * 0.28, hs * 0.62, -0.08); hn.rotation.x = -0.4; head.add(hn); }
+      P(0.36, 0.22, 0.2, cm, 0, -0.12, hs * 0.55, head);
+      for (let i = 0; i < 3; i++) P(0.1, 0.16, 0.12, mat('#ffd34a'), 0, legH + Hh + 0.08, 0.3 - i * 0.3);
+      box(0.2, 0.2, 0.7, cm, 0, 0, -0.3, tail); box(0.1, 0.22, 0.12, mat('#ffd34a'), 0, 0.12, -0.6, tail);
+      for (const sx of [-1, 1]) {
+        const wing = new THREE.Group(); wing.position.set(sx * Wd * 0.45, legH + Hh, 0); body.add(wing);
+        box(0.9, 0.06, 0.6, mat('#ffd34a'), sx * 0.45, 0, 0, wing); box(0.9, 0.07, 0.15, cm, sx * 0.45, 0.02, 0.25, wing);
+        extras.wings.push(wing);
+      }
+    }
+  }
+  g.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  return { group: g, body, head, legs, extras, type, biped };
+}
+const pets = [];
+function createPet(type, color, name, owner) {
+  const rig = makePet(type, color);
+  const p = { rig, type, name, owner, pos: new THREE.Vector3(), heading: 0, phase: Math.random() * 6, hop: 0, vy: 0, y: 0, wait: 0, target: new THREE.Vector3(), happy: 0 };
+  if (name) { p.tag = textSprite(name, owner ? '#ffd34a' : '#fff', 0.7); p.tag.position.y = 2.0; rig.group.add(p.tag); }
+  pets.push(p);
+  return p;
+}
+let myPet = null;
+function refreshMyPet() {
+  if (myPet) { scene.remove(myPet.rig.group); pets.splice(pets.indexOf(myPet), 1); myPet = null; }
+  if (!save.pet || save.pet === 'nenhum') return;
+  myPet = createPet(save.pet, save.petColor || PET_DEFAULT_COLOR[save.pet], save.petName || 'Pet', true);
+  const b = tmpV.set(Math.sin(player.heading), 0, Math.cos(player.heading));
+  myPet.pos.set(player.pos.x - b.x * 2, 0, player.pos.z - b.z * 2);
+}
+// bichinhos da cidade (passeando na praça e no parque)
+const WILD_PETS = [['cachorro', '#8a5a2b', 'Totó', 0, 0], ['gato', '#333333', 'Mimi', 0, 0], ['coelho', '#f4f4f4', 'Floquinho', 108, -82], ['pintinho', '#ffd34a', 'Piu', 108, -82], ['porquinho', '#ffb3d1', 'Rosinha', 108, -82], ['cachorro', '#f4f4f4', 'Pipoca', 112, -8]];
+for (const [t, c, n, x, z] of WILD_PETS) { const p = createPet(t, c, n, false); p.home = { x, z }; p.pos.set(x + rand(-6, 6), 0, z + rand(-6, 6)); p.target.copy(p.pos); }
+const heartFx = [];
+function petHearts(p) {
+  for (let i = 0; i < 4; i++) {
+    const s = textSprite('❤️', '#fff', 0.8); s.position.set(p.pos.x + rand(-0.5, 0.5), 1.5 + i * 0.2, p.pos.z + rand(-0.5, 0.5)); scene.add(s);
+    heartFx.push({ s, life: 1.4 + i * 0.15 });
+  }
+}
+function petCuddle(p) {
+  p.happy = 2; p.vy = 6; petHearts(p);
+  toast(`${p.name} adorou o carinho! 💛`);
+}
+function updatePets(dt, t) {
+  for (const p of pets) {
+    const r = p.rig;
+    let speed = 0;
+    if (p.owner) {
+      const hidden = !!player.vehicle || player.sleeping > 0;
+      r.group.visible = !hidden;
+      if (hidden) { p.pos.set(player.pos.x - 2, 0, player.pos.z); continue; }
+      const back = tmpV.set(Math.sin(player.heading), 0, Math.cos(player.heading));
+      const tx = player.pos.x - back.x * 2.2 + back.z * 1.0, tz = player.pos.z - back.z * 2.2 - back.x * 1.0;
+      const pd = Math.hypot(player.pos.x - p.pos.x, player.pos.z - p.pos.z);
+      if (pd > 35) p.pos.set(tx, 0, tz);
+      const dx = tx - p.pos.x, dz = tz - p.pos.z, d = Math.hypot(dx, dz);
+      if (d > 1.0 && pd > 2.4) {
+        const run = Math.min(11, 3 + d * 1.6);
+        p.pos.x += dx / d * run * dt; p.pos.z += dz / d * run * dt; speed = run;
+        p.heading = angLerp(p.heading, Math.atan2(dx, dz), Math.min(1, dt * 8));
+      } else p.heading = angLerp(p.heading, Math.atan2(player.pos.x - p.pos.x, player.pos.z - p.pos.z), Math.min(1, dt * 4));
+    } else {
+      if (isNight()) { r.group.visible = false; continue; }
+      r.group.visible = true;
+      const dx = p.target.x - p.pos.x, dz = p.target.z - p.pos.z, d = Math.hypot(dx, dz);
+      if (p.wait > 0) p.wait -= dt;
+      else if (d < 0.5) { p.wait = rand(1, 5); p.target.set(p.home.x + rand(-12, 12), 0, p.home.z + rand(-12, 12)); }
+      else { p.pos.x += dx / d * 2.6 * dt; p.pos.z += dz / d * 2.6 * dt; speed = 2.6; p.heading = angLerp(p.heading, Math.atan2(dx, dz), Math.min(1, dt * 6)); }
+      if (Math.hypot(player.pos.x - p.pos.x, player.pos.z - p.pos.z) < 4 && p.wait <= 0 && Math.random() < dt * 0.3) { p.wait = 2; p.vy = 5; }
+    }
+    if (resolveCircle(p.pos, 0.4) && !p.owner) p.target.set(p.home.x + rand(-12, 12), 0, p.home.z + rand(-12, 12));
+    // pulinhos e animação
+    p.vy -= 22 * dt; p.y = Math.max(0, p.y + p.vy * dt); if (p.y === 0) p.vy = Math.max(0, p.vy);
+    p.phase += dt * (speed > 0 ? speed * 2.2 : 3);
+    const fly = p.type === 'dragao' ? 0.8 + Math.sin(t * 2.5) * 0.25 : 0;
+    const hop = speed > 0 && !p.rig.biped ? Math.abs(Math.sin(p.phase)) * 0.18 : (p.rig.biped && speed > 0 ? Math.abs(Math.sin(p.phase)) * 0.1 : 0);
+    r.group.position.set(p.pos.x, p.y + hop + fly, p.pos.z);
+    r.group.rotation.y = p.heading;
+    const sw = speed > 0 ? Math.sin(p.phase) * 0.7 : 0;
+    r.legs.forEach((l, i) => { l.rotation.x = (i % 2 ? -sw : sw) * (fly ? 0.2 : 1); });
+    if (r.extras.tail) r.extras.tail.rotation.y = Math.sin(t * (p.happy > 0 ? 18 : 7)) * 0.5;
+    r.extras.wings.forEach((w, i) => { w.rotation.z = (i ? -1 : 1) * (p.type === 'dragao' ? Math.sin(t * 9) * 0.5 : Math.sin(t * (speed > 0 ? 14 : 3)) * 0.4); });
+    r.head.rotation.x = speed > 0 ? 0 : Math.sin(t * 1.3 + p.phase) * 0.08;
+    if (p.happy > 0) { p.happy -= dt; r.group.rotation.y += Math.sin(p.happy * 10) * 0.4; }
+  }
+  for (const h of [...heartFx]) {
+    h.life -= dt; h.s.position.y += dt * 1.2; h.s.material.opacity = Math.min(1, h.life);
+    if (h.life <= 0) { scene.remove(h.s); h.s.material.map.dispose(); h.s.material.dispose(); heartFx.splice(heartFx.indexOf(h), 1); }
   }
 }
 
@@ -1554,6 +1851,11 @@ function holdButton(el, onDown) {
   el.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); onDown(); });
 }
 holdButton(document.getElementById('btnJump'), () => { input.jump = true; });
+for (const [id, k] of [['btnJump', 'up'], ['btnAttack', 'down']]) {
+  const b = document.getElementById(id);
+  b.addEventListener('pointerdown', () => { held[k] = true; });
+  for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(ev, () => { held[k] = false; });
+}
 holdButton(document.getElementById('btnAttack'), () => { input.attack = true; });
 holdButton(document.getElementById('btnAction'), () => doAction());
 
@@ -1567,6 +1869,9 @@ function findAction() {
   if (player.vehicle) return { icon: '🚪', label: 'Sair', run: exitVehicle };
   for (const h of houses) {
     if (Math.hypot(player.pos.x - h.bed.x, player.pos.z - h.bed.z) < 2.8) return { icon: '💤', label: 'Dormir', run: () => sleepIn(h) };
+  }
+  for (const p of pets) {
+    if (p.rig.group.visible && Math.hypot(player.pos.x - p.pos.x, player.pos.z - p.pos.z) < 1.9) return { icon: '💛', label: 'Carinho', run: () => petCuddle(p) };
   }
   let best = null, bd = 4.5;
   for (const v of vehicles) {
@@ -1630,7 +1935,10 @@ function updateActionButton() {
     else btnAction.classList.add('hidden');
   }
   currentAction = a;
+  const flying = !!(player.vehicle && player.vehicle.def.fly);
+  if (flying !== btnAttack.classList.contains('fly')) { btnAttack.classList.toggle('fly', flying); btnAttack.textContent = flying ? '⬇️' : '👊'; }
 }
+const btnAttack = document.getElementById('btnAttack');
 
 function claimHouse(idx) {
   save.home = idx; persist();
@@ -1655,6 +1963,7 @@ function teleport(x, z) {
   }
   if (best) { camYaw = Math.atan2(x - best.cx, z - best.cz); player.heading = camYaw + Math.PI; }
   camera.position.set(x + Math.sin(camYaw) * camDist, 6, z + Math.cos(camYaw) * camDist);
+  if (typeof myPet !== 'undefined' && myPet) myPet.pos.set(player.pos.x + 1.5, 0, player.pos.z + 1.5);
 }
 function goHome() {
   if (save.home < 0) { toast('Escolha uma casa primeiro! 🏠'); return; }
@@ -1827,6 +2136,25 @@ function renderPanel(name) {
       }));
     }
   }
+  if (name === 'pets') {
+    panelTitle.textContent = '🐾 Pets';
+    panelBody.appendChild(section('Escolha seu bichinho'));
+    const gr = el('<div class="grid"></div>');
+    for (const [id, label, icon] of PET_TYPES) gr.appendChild(bigButton(icon, label, (save.pet || 'nenhum') === id, () => {
+      save.pet = id; if (id !== 'nenhum') save.petColor = PET_DEFAULT_COLOR[id]; persist(); refreshMyPet(); rerender();
+      if (id !== 'nenhum') toast(`${icon} ${save.petName || 'Seu pet'} chegou!`);
+    }));
+    panelBody.appendChild(gr);
+    if (save.pet && save.pet !== 'nenhum') {
+      panelBody.appendChild(section('Nome do pet'));
+      const inp = el(`<input maxlength="12" value="${(save.petName || '').replace(/"/g, '')}">`);
+      inp.addEventListener('change', () => { save.petName = inp.value.trim() || 'Pet'; persist(); refreshMyPet(); });
+      panelBody.appendChild(inp);
+      panelBody.appendChild(section('Cor'));
+      panelBody.appendChild(swatches(PET_COLORS, save.petColor, c => { save.petColor = c; persist(); refreshMyPet(); rerender(); }));
+      panelBody.appendChild(el('<div class="section">Chegue pertinho do pet e aperte 💛 para fazer carinho!</div>'));
+    }
+  }
   if (name === 'jobs') {
     panelTitle.textContent = '💼 Profissões';
     const g = el('<div class="grid"></div>');
@@ -1900,6 +2228,7 @@ function updatePlayer(dt) {
   if (keys.KeyD || keys.ArrowRight) mx += 1;
   const mag = Math.min(1, Math.hypot(mx, my));
 
+  if (player.vehicle && player.vehicle.def.fly) { updateFlight(dt, mx, my); return; }
   if (player.vehicle) {
     const v = player.vehicle;
     const throttle = -clamp(my, -1, 1);
@@ -1939,8 +2268,10 @@ function updatePlayer(dt) {
   // jump & gravity
   if (input.jump && player.onGround) { player.vy = 11; player.onGround = false; }
   player.vy -= 32 * dt;
+  if (player.parachute) player.vy = Math.max(player.vy, -3.5);
   player.pos.y += player.vy * dt;
-  if (player.pos.y <= 0) { player.pos.y = 0; player.vy = 0; player.onGround = true; }
+  if (player.pos.y <= 0) { player.pos.y = 0; player.vy = 0; player.onGround = true; player.parachute = false; }
+  chute.visible = !!player.parachute;
   resolveCircle(player.pos, 0.6);
   // collide with vehicles
   for (const v of vehicles) {
@@ -2079,6 +2410,7 @@ function updateVehicles(dt, t) {
   spray.update(dt);
   for (const v of vehicles) {
     v.group.position.copy(v.pos); v.group.rotation.y = v.heading;
+    if (v.def.fly) updateAircraftVisual(v, dt);
     for (const w of v.wheels) w.rotation.x += v.speed * dt / w.position.y;
     if (v.sirens.length) {
       const on = v.sirenOn && player.vehicle === v;
@@ -2104,7 +2436,8 @@ function updateCamera(dt) {
     player.inside = inside;
   }
   const pitch = inside ? Math.max(camPitch, 1.2) : camPitch;
-  const dist = inside ? Math.min(camDist, 11) : camDist * (player.vehicle ? 1.25 : 1);
+  const fly = player.vehicle && player.vehicle.def.fly;
+  const dist = inside ? Math.min(camDist, 11) : camDist * (fly === 'plane' ? 2.4 : fly ? 1.7 : player.vehicle ? 1.25 : 1);
   const want = new THREE.Vector3(
     target.x + Math.sin(camYaw) * Math.cos(pitch) * dist,
     target.y + Math.sin(pitch) * dist,
@@ -2153,6 +2486,7 @@ function loop() {
     updateZombies(dt);
     updateNPCs(dt);
     updateKids(dt);
+    updatePets(dt, t);
     updateDayNight(dt);
     updateActionButton();
     mmTimer -= dt; if (mmTimer <= 0) { drawMinimap(); mmTimer = 0.1; }
@@ -2185,5 +2519,6 @@ document.getElementById('playBtn').addEventListener('click', () => {
 });
 drawMinimapStatic();
 updateHUD();
+refreshMyPet();
 loop();
 window.vg = { player, houses, vehicles, teleport, enterVehicle, get action() { return currentAction; }, setCam(y, p, d) { camYaw = y; camPitch = p; camDist = d; camFreeLook = -999; } };
