@@ -2225,6 +2225,7 @@ function spawnVehicle(type) {
   enterVehicle(v);
 }
 function enterVehicle(v) {
+  stopEmote();
   if (fishing) stopFishing();
   sfx('door'); mission('enter'); v.flew = false;
   player.vehicle = v; player.rig.group.visible = false;
@@ -2367,6 +2368,17 @@ function updateKids(dt) {
   for (const k of kids) {
     if (k.hurt) { k.rig.group.position.copy(k.pos); animateRig(k.rig, 0, dt); k.rig.legL.rotation.x = k.rig.legR.rotation.x = -1.2; k.rig.group.position.y = -0.5; if (k.bubbleT > 0) k.bubbleT = 3; continue; }
     const pdx = player.pos.x - k.pos.x, pdz = player.pos.z - k.pos.z, pd = Math.hypot(pdx, pdz);
+    if (k.emote) {
+      k.emote.t -= dt;
+      if (k.emote.t <= 0) { k.emote = null; k.rig.armL.rotation.z = 0; k.rig.armR.rotation.z = 0; k.rig.group.rotation.set(0, k.heading, 0); }
+      else {
+        k.heading = angLerp(k.heading, Math.atan2(pdx, pdz), Math.min(1, dt * 5)); k.pos.y = 0;
+        k.rig.group.position.copy(k.pos); animateRig(k.rig, 0, dt);
+        emotePose(k.rig, k.emote.id, clock.elapsedTime + k.emote.ph, k.heading, 0);
+        if (k.bubbleT > 0) { k.bubbleT -= dt; if (k.bubbleT <= 0 && k.bubble) { k.rig.group.remove(k.bubble); k.bubble.material.map.dispose(); k.bubble = null; } }
+        continue;
+      }
+    }
     // start following the player sometimes when close
     k.chatCd -= dt;
     if (pd < 9 && k.chatCd <= 0) {
@@ -2489,6 +2501,9 @@ const MISSIONS = [
   { id: 'nadar', icon: '🏊', text: 'Nade no lago', ev: 'swim', goal: 1, reward: 2 },
   { id: 'barco', icon: '🚤', text: 'Ande de barco no lago', ev: 'boat', goal: 1, reward: 3 },
   { id: 'peixe', icon: '🎣', text: 'Pesque 3 peixes no píer', ev: 'fish', goal: 3, reward: 4 },
+  { id: 'danca', icon: '💃', text: 'Dance com os amigos (botão 😀)', ev: 'dance', goal: 1, reward: 2 },
+  { id: 'tchau', icon: '👋', text: 'Dê tchau para os amigos 3 vezes', ev: 'wave', goal: 3, reward: 2 },
+  { id: 'foto', icon: '📷', text: 'Tire uma foto da cidade', ev: 'photo', goal: 1, reward: 1 },
 ];
 function newMission(except) {
   const busy = new Set(save.missions.map(m => m.id).concat(except || []));
@@ -3152,6 +3167,140 @@ holdButton(document.getElementById('btnAttack'), () => { input.attack = true; })
 holdButton(document.getElementById('btnAction'), () => doAction());
 
 // ---------------------------------------------------------------------------
+// Gestos (dançar, acenar...), musiquinha do rádio e foto
+// ---------------------------------------------------------------------------
+const EMOTES = [
+  { id: 'danca', icon: '💃', label: 'Dançar', dur: 0 },
+  { id: 'acenar', icon: '👋', label: 'Tchau', dur: 2.2 },
+  { id: 'palmas', icon: '👏', label: 'Palmas', dur: 2.5 },
+  { id: 'alegria', icon: '🎉', label: 'Eba!', dur: 2.6 },
+  { id: 'rir', icon: '😂', label: 'Rir', dur: 2.2 },
+  { id: 'sentar', icon: '🧘', label: 'Sentar', dur: 0 },
+];
+function emotePose(rig, id, t, heading, baseY) {
+  const g = rig.group;
+  g.rotation.set(0, heading, 0); g.position.y = baseY;
+  rig.armL.rotation.z = 0; rig.armR.rotation.z = 0;
+  if (id === 'danca') {
+    const s = Math.sin(t * 6);
+    g.position.y = baseY + Math.abs(s) * 0.22; g.rotation.y = heading + Math.sin(t * 3) * 0.45;
+    rig.armL.rotation.x = s * 1.4 - 1.5; rig.armR.rotation.x = -s * 1.4 - 1.5;
+    rig.legL.rotation.x = Math.max(0, s) * -0.6; rig.legR.rotation.x = Math.max(0, -s) * -0.6;
+  } else if (id === 'acenar') {
+    rig.armR.rotation.x = -2.8; rig.armR.rotation.z = Math.sin(t * 10) * 0.45;
+  } else if (id === 'palmas') {
+    const c = Math.abs(Math.sin(t * 7));
+    rig.armL.rotation.x = -1.4; rig.armR.rotation.x = -1.4; rig.armL.rotation.z = -0.15 - c * 0.35; rig.armR.rotation.z = 0.15 + c * 0.35;
+  } else if (id === 'alegria') {
+    g.position.y = baseY + Math.abs(Math.sin(t * 5)) * 1.1;
+    rig.armL.rotation.x = -2.9; rig.armR.rotation.x = -2.9; rig.armL.rotation.z = -0.3; rig.armR.rotation.z = 0.3;
+  } else if (id === 'rir') {
+    g.rotation.z = Math.sin(t * 22) * 0.07; g.rotation.x = -0.15;
+    rig.armL.rotation.x = -0.7; rig.armR.rotation.x = -0.7; rig.armL.rotation.z = 0.4; rig.armR.rotation.z = -0.4;
+  } else if (id === 'sentar') {
+    g.position.y = baseY - 0.62; rig.legL.rotation.x = -1.5; rig.legR.rotation.x = -1.5; rig.armL.rotation.x = -0.25; rig.armR.rotation.x = -0.25;
+  }
+}
+const DANCE_LINES = ['Eba! Vamos dançar! 💃', 'Olha meu passinho! 🕺', 'Que música boa! 🎶', 'Dança comigo! 😄'];
+function startEmote(id) {
+  const e = EMOTES.find(x => x.id === id); if (!e) return;
+  if (player.vehicle || player.ride || player.sleeping > 0 || player.movie || player.slide || fishing || swimming) { toast('Primeiro saia daí para fazer o gesto 🙂'); return; }
+  stopEmote();
+  const s = textSprite(e.icon, '#fff', 1.2); s.position.y = 4.3; player.rig.group.add(s);
+  player.emote = { id, t: 0, dur: e.dur, s };
+  audioOn(); sfx('pop');
+  if (id === 'alegria') poof(player.pos, '#ffd34a', 16);
+  if (id === 'rir') sayOver(player, 'Hahaha! 😂');
+  let joined = 0;
+  for (const k of kids) {
+    const d = Math.hypot(k.pos.x - player.pos.x, k.pos.z - player.pos.z);
+    if (k.hurt || d > 14) continue;
+    if (id === 'danca') { k.emote = { id: 'danca', t: rand(6, 10), ph: rand(0, 3) }; joined++; if (joined <= 2) kidSay(k, randOf(DANCE_LINES)); }
+    else if (id === 'acenar' && d < 11) { k.emote = { id: 'acenar', t: 2, ph: rand(0, 3) }; if (joined++ < 1) kidSay(k, 'Tchau! 👋'); }
+    else if (id === 'alegria' && d < 11) { k.emote = { id: 'alegria', t: 2.4, ph: rand(0, 3) }; }
+    else if (id === 'palmas' && d < 11) { k.emote = { id: 'palmas', t: 2.4, ph: rand(0, 3) }; }
+  }
+  if (id === 'danca' && joined) mission('dance');
+  if (id === 'acenar' && joined) mission('wave');
+}
+function stopEmote() {
+  const e = player.emote; if (!e) return;
+  player.rig.group.remove(e.s); e.s.material.map.dispose();
+  player.rig.armL.rotation.z = 0; player.rig.armR.rotation.z = 0; player.rig.group.rotation.set(0, player.heading, 0);
+  player.emote = null;
+}
+function updateEmote(dt, mag) {
+  const e = player.emote; if (!e) return false;
+  if (mag > 0.3 || input.jump) { stopEmote(); return false; }
+  e.t += dt;
+  if (e.dur && e.t > e.dur) { stopEmote(); return false; }
+  e.s.position.y = 4.3 + Math.sin(e.t * 3) * 0.12;
+  if (e.id === 'palmas' && Math.floor(e.t * 7 / Math.PI) !== Math.floor((e.t - dt) * 7 / Math.PI)) tone(1600 + Math.random() * 300, 0.04, 'square', 0.04);
+  player.rig.group.position.copy(player.pos);
+  animateRig(player.rig, 0, dt);
+  emotePose(player.rig, e.id, e.t, player.heading, player.pos.y);
+  camFreeLook += dt;
+  return true;
+}
+// menu de gestos
+{
+  const btn = document.createElement('button'); btn.id = 'btnEmote'; btn.textContent = '😀'; btn.title = 'Gestos';
+  document.getElementById('actionBtns').appendChild(btn);
+  const menu = document.createElement('div'); menu.id = 'emoteMenu'; menu.className = 'hidden';
+  for (const e of EMOTES) {
+    const b = document.createElement('button'); b.innerHTML = `${e.icon}<span>${e.label}</span>`;
+    b.addEventListener('pointerdown', ev => { ev.preventDefault(); ev.stopPropagation(); menu.classList.add('hidden'); startEmote(e.id); });
+    menu.appendChild(b);
+  }
+  document.body.appendChild(menu);
+  btn.addEventListener('pointerdown', ev => { ev.preventDefault(); ev.stopPropagation(); audioOn(); sfx('click'); menu.classList.toggle('hidden'); });
+  window.addEventListener('keydown', ev => { const n = +ev.key; if (n >= 1 && n <= EMOTES.length && document.activeElement.tagName !== 'INPUT') startEmote(EMOTES[n - 1].id); });
+}
+// musiquinha alegre feita na hora (carros, barcos e dança)
+const music = { next: 0, step: 0, mel: 0 };
+const midiF = (m) => 440 * Math.pow(2, (m - 69) / 12);
+const PROG = [0, 7, 9, 5], PENTA = [0, 2, 4, 7, 9, 12, 14, 16];
+function updateMusic() {
+  const want = actx && save.sound && save.radio !== false && (player.vehicle || (player.emote && player.emote.id === 'danca'));
+  if (!want) { music.next = 0; return; }
+  const now = actx.currentTime;
+  if (music.next < now) music.next = now + 0.05;
+  while (music.next < now + 0.35) {
+    const st = music.step, when = music.next - now, root = 48 + PROG[Math.floor(st / 8) % 4];
+    if (st % 4 === 0) tone(110, 0.14, 'sine', 0.11, when, -60);
+    if (st % 8 === 0 || st % 8 === 3) tone(midiF(root - 12), 0.32, 'triangle', 0.08, when);
+    if (st % 4 === 2) for (const iv of [12, 16, 19]) tone(midiF(root + iv - (PROG[Math.floor(st / 8) % 4] === 9 ? (iv === 16 ? 1 : 0) : 0)), 0.1, 'square', 0.018, when);
+    if (st % 2 === 1) tone(9000, 0.025, 'square', 0.008, when);
+    if (Math.random() < 0.55) { music.mel = clamp(music.mel + Math.floor(rand(-2, 3)), 0, PENTA.length - 1); tone(midiF(72 + PENTA[music.mel]), 0.18, 'triangle', 0.035, when); }
+    music.step++; music.next += 0.24;
+  }
+}
+// foto
+{
+  const btn = document.createElement('button'); btn.id = 'btnPhoto'; btn.textContent = '📷'; btn.title = 'Tirar foto';
+  document.body.appendChild(btn);
+  const flash = document.createElement('div'); flash.id = 'photoFlash'; document.body.appendChild(flash);
+  let shots = 0;
+  btn.addEventListener('pointerdown', ev => {
+    ev.preventDefault(); ev.stopPropagation(); audioOn();
+    for (const k of kids) if (!k.hurt && Math.hypot(k.pos.x - player.pos.x, k.pos.z - player.pos.z) < 14) { k.emote = { id: 'alegria', t: 1.6, ph: rand(0, 3) }; }
+    setTimeout(() => {
+      renderer.render(scene, camera);
+      canvas.toBlob(blob => {
+        if (!blob) return;
+        const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+        a.download = `vila-gabi-foto-${Date.now()}.png`; document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      }, 'image/png');
+      flash.style.transition = 'none'; flash.style.opacity = '0.9';
+      requestAnimationFrame(() => { flash.style.transition = 'opacity .5s'; flash.style.opacity = '0'; });
+      tone(1800, 0.05, 'square', 0.05); tone(900, 0.08, 'square', 0.05, 0.06);
+      shots++; toast(shots === 1 ? '📸 Xiiis! Foto salva nos Downloads' : '📸 Foto salva!'); mission('photo');
+    }, 350);
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Context action (enter car, move into house...)
 // ---------------------------------------------------------------------------
 let currentAction = null;
@@ -3598,6 +3747,7 @@ function claimHouse(idx) {
   drawMinimapStatic();
 }
 function teleport(x, z) {
+  stopEmote();
   if (fishing) stopFishing();
   if (player.vehicle) exitVehicle();
   if (player.ride) stopRide();
@@ -3904,6 +4054,7 @@ function renderPanel(name) {
     });
     toggle('🎄 Natal na Vila (neve, Papai Noel e presentes)', xmasOn(), () => { save.xmas = !xmasOn(); persist(); rerender(); });
     toggle('🌧️ Chuva de vez em quando', save.rain, () => { save.rain = !save.rain; persist(); rerender(); });
+    toggle('📻 Musiquinha nos carros e na dança', save.radio !== false, () => { save.radio = save.radio === false; persist(); rerender(); });
     toggle('🔊 Sons', save.sound, () => { save.sound = !save.sound; persist(); if (save.sound) { audioOn(); sfx('coin'); } rerender(); });
     toggle('⚡ Modo leve automático', save.autoLight, () => { save.autoLight = !save.autoLight; persist(); rerender(); });
     {
@@ -3994,6 +4145,7 @@ function updatePlayer(dt) {
   if (updateMovie(dt, mag)) return;
   if (updateSlide(dt)) return;
   if (updateFishing(dt, mag)) return;
+  if (updateEmote(dt, mag)) return;
   const speed = swimming ? 5 : save.back === 'capa' ? 10.5 : 8;
   if (mag > 0.05) {
     const fx = -Math.sin(camYaw), fz = -Math.cos(camYaw);
@@ -4328,6 +4480,7 @@ function loop() {
     updateTV(t);
     updateDecor(t);
     updateLake(dt, t);
+    updateMusic(); tickBubble(player, dt);
     updateXmas(dt, t);
     updateWorkers(dt, t);
     cullFar(dt);
@@ -4366,4 +4519,4 @@ drawMinimapStatic();
 updateHUD();
 refreshMyPet();
 loop();
-window.vg = { get swimming() { return swimming; }, get fishing() { return fishing; }, startFishing, DOCK, LAKE, renderer, colliders, roadSegs, rides, player, houses, vehicles, teleport, enterVehicle, coins, save, workers, kids, weather, get task() { return task; }, buildingAtTest: buildingAt, roofTops, gifts, peds, workersList: workers, newTask: () => { clearTask(); task = newTask(); if (task) setBeaconIcon(task.icon); return !!task; }, get tag() { return tagGame; }, get action() { return currentAction; }, setCam(y, p, d) { camYaw = y; camPitch = p; camDist = d; camFreeLook = -999; } };
+window.vg = { startEmote, get emote() { return player.emote; }, kids2: kids, get swimming() { return swimming; }, get fishing() { return fishing; }, startFishing, DOCK, LAKE, renderer, colliders, roadSegs, rides, player, houses, vehicles, teleport, enterVehicle, coins, save, workers, kids, weather, get task() { return task; }, buildingAtTest: buildingAt, roofTops, gifts, peds, workersList: workers, newTask: () => { clearTask(); task = newTask(); if (task) setBeaconIcon(task.icon); return !!task; }, get tag() { return tagGame; }, get action() { return currentAction; }, setCam(y, p, d) { camYaw = y; camPitch = p; camDist = d; camFreeLook = -999; } };

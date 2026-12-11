@@ -100,3 +100,10 @@ sem perder o desempenho no tablet.
 - [x] Barcos: lancha, jet ski e pedalinho de cisne (com espuma atrás e o personagem sentado)
 - [x] Patos nadando, peixe pulando, coqueiros, guarda-sóis, castelo de areia, posto do salva-vidas e bola de praia para chutar
 - [x] Novas missões: nadar, andar de barco e pescar 3 peixes
+
+## Sprint 10: Gestos, música e foto 😀
+- [x] Botão 😀 com 6 gestos: dançar, dar tchau, palmas, pular de alegria, rir e sentar (no teclado: teclas 1 a 6)
+- [x] As crianças perto dançam junto, dão tchau de volta e batem palmas
+- [x] Musiquinha alegre feita na hora tocando nos carros, barcos e na dança (dá para desligar nas Configurações)
+- [x] Botão 📷 para tirar foto da cidade (salva nos Downloads) e as crianças fazem pose
+- [x] Novas missões: dançar com os amigos, dar tchau e tirar foto
