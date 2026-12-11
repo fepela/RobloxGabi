@@ -11,7 +11,7 @@ const defaultSave = {
   shirt: '#3aa0ff', pants: '#2b3a55', job: 'cidadao',
   expr: 'feliz', shirtPattern: 'liso', shirt2: '#ffffff', accessory: 'nenhum', accColor: '#ff4a4a', shoes: '#ffffff',
   glasses: 'nenhum', glassesColor: '#ff4a4a', shoeStyle: 'tenis', shirtStyle: 'camiseta', pantsStyle: 'calca',
-  home: -1, coins: 0, pet: 'cachorro', petColor: '#d9a066', petName: 'Bolinha',
+  home: -1, decor: {}, coins: 0, pet: 'cachorro', petColor: '#d9a066', petName: 'Bolinha',
   zombies: true, zombieLevel: 'facil', shadows: true, autoLight: true, lightLevel: 0,
 };
 let save = { ...defaultSave };
@@ -720,7 +720,7 @@ function house(x, z, facing, idx) {
   const [bx, bz] = W(bc.x, bc.z), [wx, wz] = W(bc.x + 2.1, bc.z + 0.8);
   const bed = { x: bx, z: bz, dir: [-s, -c], wake: { x: wx, z: wz } };
   const P2 = (lx, lz) => { const [a, b2] = W(lx, lz); return { x: a, z: b2 }; };
-  const h = { idx, b, garage: gb, tag, color: wall, style: st.name, x, z, bed, tv, tvOn: false, spots: { tv: P2(-3, 3), bath: P2(3.2, -3.8), stove: P2(3.6, 4.4) } };
+  const h = { idx, b, garage: gb, tag, color: wall, style: st.name, x, z, bed, g, W, tv, tvOn: false, spots: { tv: P2(-3, 3), bath: P2(3.2, -3.8), stove: P2(3.6, 4.4) } };
   houses.push(h);
   if (idx % 2 === 0) { const [cx, cz] = W(8, 1.2); garageSpots.push({ x: cx, z: cz, heading: rot, type: idx % 4 === 0 ? 'carro' : (idx % 8 === 2 ? 'esportivo' : 'caminhonete'), color: ['#ff4a4a', '#3aa0ff', '#ffffff', '#2b2b30', '#ffd34a', '#2fbf5b', '#b05aff'][idx % 7] }); }
   return h;
@@ -2548,6 +2548,89 @@ function updateActionButton() {
 }
 const btnAttack = document.getElementById('btnAttack');
 
+// ---------------------------------------------------------------------------
+// Decorar a casa: itens que aparecem só na casa onde você mora
+// ---------------------------------------------------------------------------
+const DECOR = [
+  ['natal', '🎄', 'Árvore de Natal'], ['baloes', '🎈', 'Balões'], ['luzes', '💡', 'Luzinhas'],
+  ['piscina', '🏊', 'Piscina'], ['pula', '🤸', 'Cama elástica'], ['urso', '🧸', 'Ursão'],
+  ['quadros', '🖼️', 'Quadros'], ['flores', '🌻', 'Jardim florido'],
+];
+const lightMats = ['#ff4a4a', '#ffd34a', '#2fdf5b', '#3aa0ff'].map(c => new THREE.MeshLambertMaterial({ color: c, emissive: c, emissiveIntensity: 0.2 }));
+let trampolines = [];
+function buildDecor(h) {
+  const root = new THREE.Group(); root.userData.noBatch = true; h.g.add(root);
+  const items = {};
+  const item = (key, fn) => { const g = new THREE.Group(); fn(g); mergeChildren(g); g.visible = false; root.add(g); items[key] = g; };
+  item('natal', g => {
+    box(0.5, 0.5, 0.5, '#7a4a2a', -6.1, 0.3, 0.9, g);
+    for (let k = 0; k < 4; k++) { const cn = new THREE.Mesh(new THREE.ConeGeometry(1.15 - k * 0.24, 1.0, 8), mat('#1f8a3a')); cn.position.set(-6.1, 0.95 + k * 0.6, 0.9); cn.castShadow = true; g.add(cn); }
+    const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.28), new THREE.MeshBasicMaterial({ color: '#ffe04a' })); star.position.set(-6.1, 3.3, 0.9); star.userData.keep = true; g.add(star);
+    for (let k = 0; k < 10; k++) { const a = k * 2.4, y = 1 + (k % 4) * 0.55, r = 0.95 - (k % 4) * 0.22; box(0.2, 0.2, 0.2, lightMats[k % 4], -6.1 + Math.cos(a) * r, y, 0.9 + Math.sin(a) * r, g, false); }
+    for (let k = 0; k < 3; k++) box(0.6, 0.45, 0.6, ['#ff5a8a', '#3aa0ff', '#ffd34a'][k], -5.2 + k * 0.1, 0.25, 0.1 + k * 0.75, g);
+  });
+  item('baloes', g => {
+    for (let k = 0; k < 5; k++) {
+      const bx = -4.9 + (k % 3) * 0.45, bz = 6.9 + Math.floor(k / 3) * 0.3, by = 2.6 + (k % 2) * 0.5;
+      const bl = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 8), mat(['#ff4a6a', '#3aa0ff', '#ffd34a', '#b05aff', '#2fbf5b'][k]));
+      bl.scale.y = 1.2; bl.position.set(bx, by, bz); g.add(bl);
+      box(0.02, by - 1.1, 0.02, '#ffffff', bx, (by + 1.1) / 2 - 0.3, bz, g, false);
+    }
+  });
+  item('luzes', g => {
+    for (let k = 0; k < 24; k++) box(0.18, 0.22, 0.18, lightMats[k % 4], -6.9 + k * 0.75, 4.05 - Math.abs(Math.sin(k * 0.65)) * 0.25, 6.3, g, false);
+  });
+  item('piscina', g => {
+    box(6.4, 0.4, 0.4, '#e8e4dc', -2.5, 0.2, -8.8, g); box(6.4, 0.4, 0.4, '#e8e4dc', -2.5, 0.2, -12.8, g);
+    box(0.4, 0.4, 4.4, '#e8e4dc', -5.5, 0.2, -10.8, g); box(0.4, 0.4, 4.4, '#e8e4dc', 0.5, 0.2, -10.8, g);
+    const w = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.1, 3.6), new THREE.MeshLambertMaterial({ color: '#3ac8ff', transparent: true, opacity: 0.85 })); w.position.set(-2.5, 0.22, -10.8); w.userData.keep = true; g.add(w);
+    box(0.5, 0.6, 0.5, '#ff5a8a', -1, 0.5, -10.2, g); // boia
+    box(1.8, 0.2, 0.8, '#ffffff', 2.2, 0.35, -9.6, g); box(1.8, 0.2, 0.8, '#3aa0ff', 2.2, 0.35, -11.4, g); // espreguiçadeiras
+  });
+  item('pula', g => {
+    const pad = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, 0.12, 20), mat('#222a3a')); pad.position.set(4.2, 0.75, -10.8); g.add(pad);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(1.55, 0.12, 6, 20), mat('#3aa0ff')); rim.rotation.x = Math.PI / 2; rim.position.set(4.2, 0.8, -10.8); g.add(rim);
+    for (let k = 0; k < 6; k++) { const a = k * Math.PI / 3; box(0.1, 0.75, 0.1, '#888', 4.2 + Math.cos(a) * 1.5, 0.37, -10.8 + Math.sin(a) * 1.5, g, false); }
+  });
+  item('urso', g => {
+    box(1.1, 1.0, 0.9, '#b8844a', -6.2, 0.6, -0.9, g); box(0.8, 0.75, 0.7, '#b8844a', -6.2, 1.45, -0.9, g);
+    box(0.25, 0.25, 0.15, '#b8844a', -6.5, 1.9, -0.9, g); box(0.25, 0.25, 0.15, '#b8844a', -5.9, 1.9, -0.9, g);
+    box(0.35, 0.25, 0.15, '#e8c89a', -6.2, 1.35, -0.5, g); box(0.1, 0.1, 0.05, '#111', -6.35, 1.6, -0.54, g); box(0.1, 0.1, 0.05, '#111', -6.05, 1.6, -0.54, g);
+    box(0.5, 0.15, 0.2, '#ff4a6a', -6.2, 1.12, -0.46, g); // laço
+  });
+  item('quadros', g => {
+    box(0.06, 1.0, 1.4, '#2a2a2a', -6.8, 2.3, 2.0, g, false); box(0.07, 0.8, 1.2, '#ffb43a', -6.79, 2.3, 2.0, g, false);
+    box(0.07, 0.3, 0.3, '#ff5a5a', -6.77, 2.4, 1.8, g, false);
+    box(0.06, 0.9, 0.9, '#2a2a2a', -6.8, 2.3, 4.0, g, false); box(0.07, 0.7, 0.7, '#5ad0ff', -6.79, 2.3, 4.0, g, false);
+    box(1.2, 0.8, 0.06, '#2a2a2a', -3.5, 2.4, -0.25, g, false); box(1.0, 0.6, 0.07, '#b05aff', -3.5, 2.4, -0.24, g, false);
+  });
+  item('flores', g => {
+    for (let k = 0; k < 14; k++) {
+      const fx = -8.2 + (k % 7) * 0.65, fz = 9.3 + Math.floor(k / 7) * 0.8;
+      box(0.06, 0.6, 0.06, '#2f8a3a', fx, 0.3, fz, g, false);
+      box(0.32, 0.32, 0.12, ['#ffd34a', '#ff5a8a', '#ff9a3a', '#ffffff', '#b05aff'][k % 5], fx, 0.65, fz, g, false);
+    }
+    box(0.9, 0.5, 0.9, '#a05a3a', 0.8, 0.25, 9.5, g); box(1.1, 0.8, 1.1, '#3fae45', 0.8, 0.85, 9.5, g);
+  });
+  const [tx, tz] = h.W(4.2, -10.8);
+  h.decor = { root, items, tramp: { x: tx, z: tz } };
+}
+function refreshDecor() {
+  trampolines = [];
+  for (const h of houses) {
+    const mine = h.idx === save.home;
+    if (!mine) { if (h.decor) h.decor.root.visible = false; continue; }
+    if (!h.decor) buildDecor(h);
+    h.decor.root.visible = true;
+    for (const [k] of DECOR) h.decor.items[k].visible = !!save.decor[k];
+    if (save.decor.pula) trampolines.push(h.decor.tramp);
+  }
+}
+function updateDecor(t) {
+  const night = isNight();
+  for (let i = 0; i < 4; i++) lightMats[i].emissiveIntensity = (night ? 0.9 : 0.35) * (0.4 + 0.6 * ((Math.floor(t * 2) + i) % 2));
+}
+
 function claimHouse(idx) {
   save.home = idx; persist();
   for (const h of houses) {
@@ -2555,6 +2638,7 @@ function claimHouse(idx) {
     const ns = textSprite(label, h.idx === idx ? '#ffd34a' : '#fff', 0.9); ns.material.depthTest = true;
     ns.position.copy(h.tag.position); scene.remove(h.tag); scene.add(ns); h.tag = ns;
   }
+  refreshDecor();
   toast(`🏠 Agora a Casa ${idx + 1} é sua!`);
   drawMinimapStatic();
 }
@@ -2715,6 +2799,12 @@ function renderPanel(name) {
       const r = el(`<div class="row"><span>⭐ Sua casa: Casa ${save.home + 1}</span></div>`);
       const b = el('<button class="pill green">Ir pra casa</button>'); b.addEventListener('click', () => { goHome(); closePanel(); });
       r.appendChild(b); panelBody.appendChild(r);
+    }
+    if (save.home >= 0) {
+      panelBody.appendChild(section('🎨 Decorar sua casa'));
+      const g = el('<div class="grid"></div>');
+      for (const [k, icon, label] of DECOR) g.appendChild(bigButton(icon, label, !!save.decor[k], () => { save.decor[k] = !save.decor[k]; persist(); refreshDecor(); rerender(); if (save.decor[k]) toast(`${icon} ${label} na sua casa!`); }));
+      panelBody.appendChild(g);
     }
     panelBody.appendChild(section('Escolha uma casa para morar'));
     for (const h of houses) {
@@ -2902,6 +2992,7 @@ function updatePlayer(dt) {
   if (player.parachute) player.vy = Math.max(player.vy, -3.5);
   player.pos.y += player.vy * dt;
   if (player.pos.y <= 0) { player.pos.y = 0; player.vy = 0; player.onGround = true; player.parachute = false; }
+  for (const tp of trampolines) if (player.onGround && Math.hypot(player.pos.x - tp.x, player.pos.z - tp.z) < 1.4) { player.vy = 17; player.onGround = false; }
   chute.visible = !!player.parachute;
   resolveCircle(player.pos, 0.6);
   // collide with vehicles
@@ -3178,6 +3269,7 @@ function loop() {
     updateCoins(dt, t);
     updateFood(dt);
     updateTV(t);
+    updateDecor(t);
     updateWorkers(dt, t);
     cullFar(dt);
     updateDayNight(dt);

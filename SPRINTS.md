@@ -55,6 +55,6 @@ sem perder o desempenho no tablet.
 - [x] Cinema: sentar com pipoca e assistir desenhos curtinhos (A Bola Fujona, Corrida na Estrada, Viagem até a Lua)
 - [x] Faixas de pedestre e semáforos em 11 cruzamentos novos
 - [x] Semáforos com dois tempos (um para cada direção) e carros que param no vermelho
-- [ ] Decorar a casa e trocar cores
+- [x] Decorar a sua casa: árvore de Natal, balões, luzinhas que piscam, piscina, cama elástica (pula alto!), ursão, quadros e jardim florido
 - [x] Modo leve automático: se o tablet ficar lento, baixa a resolução, tira as sombras e encurta a distância de visão (com ➖/➕ nas Configurações)
 - [x] Colisão com grade espacial (cada passo só olha os obstáculos de perto)
