@@ -175,3 +175,9 @@ sem perder o desempenho no tablet.
 - [x] "🥚 Pegar ovo": as galinhas botam ovos nos ninhos de tempos em tempos
 - [x] "🥛 Tirar leite" da vaca (dá um copo de leite) e "💛 Carinho" em todos os bichos
 - [x] Novas missões e figurinhas: Catador de ovos 🥚, Leiteiro 🥛 e Amigo dos bichos 🐄
+
+## Sprint 21: Lava-Rápido e Pintura 🫧🎨
+- [x] Lava-Rápido ao lado do posto: entre de carro, as escovas giram, saem bolhas e o carro sai brilhando (+1 🪙)
+- [x] Pátio de Pintura com chão de arco-íris: pare o carro em cima e aperte "🎨 Pintar carro" para escolher entre 12 cores
+- [x] Só o carro que você pintou muda de cor
+- [x] Novas missões e figurinhas: Carro brilhando 🫧 e Artista 🎨

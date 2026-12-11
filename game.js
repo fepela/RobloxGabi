@@ -1878,7 +1878,7 @@ function makeVehicle(type, x, z, heading, color) {
   for (const s of sirens) s.userData.keep = true;
   mergeChildren(g);
   for (const w of wheels) mergeChildren(w);
-  const v = { type, def, group: g, pos: new THREE.Vector3(x, 0, z), heading, speed: 0, sirens, wheels, owned: false, radius: Math.max(W, L) * 0.42, sirenOn: !!def.siren };
+  const v = { type, def, group: g, pos: new THREE.Vector3(x, 0, z), heading, speed: 0, sirens, wheels, owned: false, radius: Math.max(W, L) * 0.42, sirenOn: !!def.siren, bodyM };
   g.position.copy(v.pos); g.rotation.y = heading;
   g.userData.noBatch = true;
   vehicles.push(v);
@@ -2914,6 +2914,86 @@ function updateFarm(dt) {
   }
   for (const e of eggs) e.m.rotation.y = t;
 }
+// ---------------------------------------------------------------------------
+// Lava-rápido e pintura de carro (ao lado do posto)
+// ---------------------------------------------------------------------------
+const WASH = { x: 140, z1: -95, z2: -81, w: 5.4 };
+const PAINT = { x: 150, z: -88 };
+const washBrushes = [];
+{
+  const { x, z1, z2, w } = WASH, zc = (z1 + z2) / 2, len = z2 - z1;
+  box(w + 2, 0.06, len + 6, '#9aa0a8', x, 0.05, zc, scene, false);
+  for (let i = 0; i < 7; i++) box(0.5, 0.07, 0.5, '#3aa0ff', x, 0.07, z1 - 2 + i * ((len + 4) / 6), scene, false);
+  for (const s of [-1, 1]) {
+    box(0.4, 1.1, len, '#3a8ad8', x + s * (w / 2 + 0.2), 0.55, zc); addCollider(x + s * (w / 2 + 0.2) - 0.2, x + s * (w / 2 + 0.2) + 0.2, z1, z2);
+    for (const zz of [z1, z2]) box(0.45, 4.4, 0.45, '#3a8ad8', x + s * (w / 2 + 0.2), 2.2, zz);
+  }
+  for (const zz of [z1, z2]) { box(w + 1.3, 0.8, 0.45, '#ffd34a', x, 4.4, zz); for (let i = 0; i < 6; i++) box(0.1, 1.4, 0.06, ['#ff5a8a', '#5ad0ff', '#ffffff'][i % 3], x - w / 2 + 0.5 + i * (w - 1) / 5, 3.3, zz, scene, false); }
+  const t = textSprite('🫧 Lava-Rápido', '#bfe6ff', 1.6); t.position.set(x, 5.8, z1); scene.add(t);
+  // escovas giratórias
+  for (const [ox, oz] of [[-1.9, -4], [1.9, -4], [-1.9, 2], [1.9, 2]]) {
+    const g = new THREE.Group(); g.position.set(x + ox, 0, zc + oz); g.userData.noBatch = true; scene.add(g);
+    const brush = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 3.2, 10), mat(ox < 0 ? '#ff5a8a' : '#5ad0ff')); brush.position.y = 1.9; g.add(brush);
+    for (let k = 0; k < 6; k++) box(0.08, 3.0, 0.5, '#ffffff', Math.cos(k) * 0.5, 1.9, Math.sin(k) * 0.5, g, false).rotation.y = -k;
+    box(0.15, 0.15, 0.15, '#666', 0, 3.6, 0, g, false);
+    washBrushes.push(g);
+  }
+  // pátio de pintura colorido
+  const cols = ['#ff4a4a', '#ff9a2a', '#ffd34a', '#2fbf5b', '#3aa0ff', '#b05aff'];
+  cols.forEach((c, i) => box(6, 0.06, 1.4, c, PAINT.x, 0.06, PAINT.z - 3.5 + i * 1.4, scene, false));
+  box(0.3, 3.2, 0.3, '#555', PAINT.x + 3.6, 1.6, PAINT.z - 4); box(0.3, 3.2, 0.3, '#555', PAINT.x + 3.6, 1.6, PAINT.z + 4);
+  box(0.3, 0.3, 8.3, '#555', PAINT.x + 3.6, 3.2, PAINT.z);
+  for (let i = 0; i < 3; i++) box(0.4, 0.6, 0.4, cols[i * 2], PAINT.x + 3.6, 2.7, PAINT.z - 2 + i * 2);
+  addCollider(PAINT.x + 3.4, PAINT.x + 3.8, PAINT.z - 4.2, PAINT.z + 4.2);
+  const t2 = textSprite('🎨 Pintura', '#ffe0f4', 1.4); t2.position.set(PAINT.x, 4.6, PAINT.z); scene.add(t2);
+  mapRects.push({ x: WASH.x, z: zc, w: w + 2, d: len + 6, color: '#9aa0a8' }, { x: PAINT.x, z: PAINT.z, w: 6, d: 8.4, color: '#ff9a2a' });
+  places.lavarapido = { x: WASH.x, z: WASH.z1 - 5, label: 'Lava-Rápido', icon: '🫧' };
+}
+let washing = null;
+function carOk(v) { return v && !v.def.fly && !v.boat && !v.rider && v.bodyM; }
+function updateWash(dt) {
+  if (Math.abs(player.pos.x - WASH.x) > 80 || Math.abs(player.pos.z - WASH.z1) > 80) return;
+  const v = player.vehicle, inside = carOk(v) && Math.abs(v.pos.x - WASH.x) < WASH.w / 2 && v.pos.z > WASH.z1 && v.pos.z < WASH.z2;
+  const spin = washing ? 9 : 1.5;
+  for (const b of washBrushes) b.rotation.y += dt * spin;
+  if (inside) {
+    if (!washing) { washing = { t: 0, v, dir: v.speed }; toast('🫧 Lavando o carro... siga em frente devagar!'); }
+    washing.t += dt;
+    if (Math.random() < dt * 14) poof(new THREE.Vector3(v.pos.x + rand(-1.5, 1.5), 0, v.pos.z + rand(-1.5, 1.5)), randOf(['#ffffff', '#bfe6ff', '#ffc8f0']), 3);
+    if (Math.random() < dt * 3) tone(rand(500, 1100), 0.08, 'sine', 0.04, 0, 300);
+    v.speed = clamp(v.speed, -4, 4);
+  } else if (washing) {
+    if (washing.t > 1.2 && washing.v === v) {
+      for (let i = 0; i < 3; i++) poof(v.pos, '#ffe066', 12);
+      sfx('yay'); save.coins += 1; persist(); updateHUD(); toast('✨ Carro limpinho e brilhando! +1 🪙'); mission('wash');
+    }
+    washing = null;
+  }
+}
+function paintAction() {
+  const v = player.vehicle;
+  if (!carOk(v) || Math.abs(v.pos.x - PAINT.x) > 3.4 || Math.abs(v.pos.z - PAINT.z) > 4.2) return null;
+  return { icon: '🎨', label: 'Pintar carro', run: () => paintMenu.classList.toggle('hidden') };
+}
+const PAINT_COLORS = [['#ff4a4a', 'Vermelho'], ['#ff9a2a', 'Laranja'], ['#ffd34a', 'Amarelo'], ['#2fbf5b', 'Verde'], ['#3aa0ff', 'Azul'], ['#b05aff', 'Roxo'], ['#ff8ac8', 'Rosa'], ['#ffffff', 'Branco'], ['#2b2b30', 'Preto'], ['#7ae8e0', 'Turquesa'], ['#c0c0c8', 'Prata'], ['#ffcf3a', 'Dourado']];
+const paintMenu = document.createElement('div'); paintMenu.id = 'paintMenu'; paintMenu.className = 'hidden';
+for (const [c, name] of PAINT_COLORS) {
+  const b = document.createElement('button'); b.innerHTML = `<i style="display:block;width:38px;height:38px;border-radius:50%;background:${c};border:3px solid #0003"></i><span>${name}</span>`;
+  b.addEventListener('pointerdown', ev => { ev.preventDefault(); ev.stopPropagation(); paintMenu.classList.add('hidden'); paintCar(c); });
+  paintMenu.appendChild(b);
+}
+document.body.appendChild(paintMenu);
+function paintCar(c) {
+  const v = player.vehicle; if (!carOk(v)) return;
+  if (!v.ownPaint) {
+    const own = v.bodyM.clone(), old = v.bodyM;
+    v.group.traverse(o => { if (o.isMesh) { if (o.material === old) o.material = own; else if (Array.isArray(o.material)) o.material = o.material.map(m => m === old ? own : m); } });
+    v.bodyM = own; v.ownPaint = true;
+  }
+  v.bodyM.color.set(c);
+  for (let i = 0; i < 3; i++) poof(v.pos, c, 14);
+  tone(300, 0.5, 'sawtooth', 0.03, 0, 200); sfx('buy'); toast('🎨 Pintura nova! Ficou lindo!'); mission('paint');
+}
 // peças paradas do lago e das estações também viram instâncias
 batchStatic(scene.children.slice(lateStaticMark).filter(o => o.isMesh));
 // ---------------------------------------------------------------------------
@@ -3207,6 +3287,8 @@ const MISSIONS = [
   { id: 'festa', icon: '🎂', text: 'Faça uma festa na sua casa e sopre as velas', ev: 'candles', goal: 1, reward: 4 },
   { id: 'ovos', icon: '🥚', text: 'Pegue 3 ovos na Fazendinha', ev: 'egg', goal: 3, reward: 3 },
   { id: 'leite', icon: '🥛', text: 'Tire leite da vaca Mimosa', ev: 'milk', goal: 1, reward: 2 },
+  { id: 'lavar', icon: '🫧', text: 'Passe de carro no Lava-Rápido', ev: 'wash', goal: 1, reward: 2 },
+  { id: 'pintar', icon: '🎨', text: 'Pinte um carro de outra cor', ev: 'paint', goal: 1, reward: 2 },
   { id: 'bichos', icon: '🐑', text: 'Faça carinho em 3 bichos da Fazendinha', ev: 'farmpet', goal: 3, reward: 2 },
 ];
 function newMission(except) {
@@ -3253,6 +3335,7 @@ const STICKERS = [
   ['boneco', '⛄', 'Boneco de neve', 'snowman', 1], ['bolaneve', '❄️', 'Guerra de neve', 'snowball', 20],
   ['festa', '🥳', 'Festeiro', 'candles', 1], ['festa5', '🎂', 'Rei da festa', 'candles', 5],
   ['ovos', '🥚', 'Catador de ovos', 'egg', 10], ['leite', '🥛', 'Leiteiro', 'milk', 3], ['bichos', '🐄', 'Amigo dos bichos', 'farmpet', 15],
+  ['lavar', '🫧', 'Carro brilhando', 'wash', 3], ['pintar', '🎨', 'Artista', 'paint', 5],
 ];
 function levelNeed(l) { return 15 + l * 10; }
 function addXp(n) {
@@ -4874,6 +4957,7 @@ function applyTrick(p, dt) {
 function findAction() {
   if (player.sleeping > 0) return null;
   if (player.train) return { icon: '🚶', label: 'Descer', run: leaveTrain };
+  { const pa = paintAction(); if (pa) return pa; }
   if (player.vehicle) return { icon: '🚪', label: 'Sair', run: exitVehicle };
   if (player.ride) return { icon: '🚪', label: 'Descer', run: stopRide };
   if (player.movie) return { icon: '🚪', label: 'Sair do filme', run: stopMovie };
@@ -5832,7 +5916,7 @@ function loop() {
     updateDecor(t);
     updateLake(dt, t);
     updateMusic(); tickBubble(player, dt);
-    updateTrain(dt); updateFireworks(dt); updateGarden(dt); updateFarm(dt); updateRace(dt); updateParty(dt);
+    updateTrain(dt); updateFireworks(dt); updateGarden(dt); updateFarm(dt); updateWash(dt); updateRace(dt); updateParty(dt);
     updateXmas(dt, t); updateSnow(dt);
     updateWorkers(dt, t);
     cullFar(dt);
@@ -5871,4 +5955,4 @@ drawMinimapStatic();
 updateHUD();
 refreshMyPet();
 loop();
-window.vg = { FARM, farmAnimals, eggs, spawnEgg, isFreeSpot, startParty, blowCandles, get party() { return party; }, canBuildSnowman, snowmanAction, xmasOn, snowmen, snowballs, get snowCover() { return snowCover; }, buildSnowman, startRace, get race() { return race; }, rivals, raceKart, RACE_WP, camera, scene, THREE, GARDEN, plots, plant, waterPlot, harvest, plotStage, refreshPlot, addXp, STICKERS, startHide, get hideGame() { return hideGame; }, startQuiz, get quiz() { return quiz; }, petTrick, get myPet() { return myPet; }, BUS_STOPS, get taskObj() { return task; }, train, boardTrain, leaveTrain, startFireworks, fireworks, trackAt, STATIONS, startEmote, get emote() { return player.emote; }, kids2: kids, get swimming() { return swimming; }, get fishing() { return fishing; }, startFishing, DOCK, LAKE, renderer, colliders, roadSegs, rides, player, houses, vehicles, teleport, enterVehicle, coins, save, workers, kids, weather, get task() { return task; }, buildingAtTest: buildingAt, roofTops, gifts, peds, workersList: workers, newTask: () => { clearTask(); task = newTask(); if (task) setBeaconIcon(task.icon); return !!task; }, get tag() { return tagGame; }, get action() { return currentAction; }, setCam(y, p, d) { camYaw = y; camPitch = p; camDist = d; camFreeLook = -999; } };
+window.vg = { WASH, PAINT, paintCar, get washing() { return washing; }, FARM, farmAnimals, eggs, spawnEgg, isFreeSpot, startParty, blowCandles, get party() { return party; }, canBuildSnowman, snowmanAction, xmasOn, snowmen, snowballs, get snowCover() { return snowCover; }, buildSnowman, startRace, get race() { return race; }, rivals, raceKart, RACE_WP, camera, scene, THREE, GARDEN, plots, plant, waterPlot, harvest, plotStage, refreshPlot, addXp, STICKERS, startHide, get hideGame() { return hideGame; }, startQuiz, get quiz() { return quiz; }, petTrick, get myPet() { return myPet; }, BUS_STOPS, get taskObj() { return task; }, train, boardTrain, leaveTrain, startFireworks, fireworks, trackAt, STATIONS, startEmote, get emote() { return player.emote; }, kids2: kids, get swimming() { return swimming; }, get fishing() { return fishing; }, startFishing, DOCK, LAKE, renderer, colliders, roadSegs, rides, player, houses, vehicles, teleport, enterVehicle, coins, save, workers, kids, weather, get task() { return task; }, buildingAtTest: buildingAt, roofTops, gifts, peds, workersList: workers, newTask: () => { clearTask(); task = newTask(); if (task) setBeaconIcon(task.icon); return !!task; }, get tag() { return tagGame; }, get action() { return currentAction; }, setCam(y, p, d) { camYaw = y; camPitch = p; camDist = d; camFreeLook = -999; } };
