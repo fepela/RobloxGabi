@@ -1965,6 +1965,7 @@ function updateTag(dt) {
 }
 function updateKids(dt) {
   for (const k of kids) {
+    if (k.hurt) { k.rig.group.position.copy(k.pos); animateRig(k.rig, 0, dt); k.rig.legL.rotation.x = k.rig.legR.rotation.x = -1.2; k.rig.group.position.y = -0.5; if (k.bubbleT > 0) k.bubbleT = 3; continue; }
     const pdx = player.pos.x - k.pos.x, pdz = player.pos.z - k.pos.z, pd = Math.hypot(pdx, pdz);
     // start following the player sometimes when close
     k.chatCd -= dt;
@@ -2078,6 +2079,7 @@ const MISSIONS = [
   { id: 'tv', icon: '📺', text: 'Ligue a TV de uma casa', ev: 'tv', goal: 1, reward: 1 },
   { id: 'pulos', icon: '🦘', text: 'Pule 20 vezes', ev: 'jump', goal: 20, reward: 2 },
   { id: 'zumbis', icon: '🧟', text: 'Derrote 3 zumbis à noite', ev: 'zombie', goal: 3, reward: 5 },
+  { id: 'trabalho', icon: '💼', text: 'Faça 2 trabalhos da sua profissão', ev: 'job', goal: 2, reward: 4 },
   { id: 'pega', icon: '🏃', text: 'Pegue 3 amigos no pega-pega', ev: 'tag', goal: 3, reward: 4 },
   { id: 'escorregar', icon: '🛝', text: 'Desça no escorregador do parque', ev: 'slide', goal: 1, reward: 2 },
   { id: 'balanco', icon: '🪁', text: 'Brinque no balanço do parque', ev: 'ride:Balanço', goal: 1, reward: 2 },
@@ -2439,7 +2441,7 @@ function updatePets(dt, t) {
   for (const p of pets) {
     const r = p.rig;
     let speed = 0;
-    if (p.owner) {
+    if (p.owner || p.follow) {
       const hidden = !!player.vehicle || player.sleeping > 0;
       r.group.visible = !hidden;
       if (hidden) { p.pos.set(player.pos.x - 2, 0, player.pos.z); continue; }
@@ -2642,6 +2644,192 @@ holdButton(document.getElementById('btnAction'), () => doAction());
 // ---------------------------------------------------------------------------
 let currentAction = null;
 const btnAction = document.getElementById('btnAction');
+// ---------------------------------------------------------------------------
+// Trabalhos das profissões: cada profissão tem uma tarefa com alvo marcado
+// ---------------------------------------------------------------------------
+let task = null, taskCd = 3;
+const beacon = new THREE.Group(); beacon.userData.noBatch = true; beacon.visible = false; scene.add(beacon);
+{
+  const col = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 40, 12, 1, true), new THREE.MeshBasicMaterial({ color: '#ffe04a', transparent: true, opacity: 0.28, depthWrite: false, side: THREE.DoubleSide }));
+  col.position.y = 20; beacon.add(col);
+}
+let beaconIcon = null;
+const pointer = new THREE.Mesh(new THREE.ConeGeometry(0.35, 1.0, 4).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ffe04a' }));
+pointer.visible = false; pointer.userData.noBatch = true; scene.add(pointer);
+const jobHud = document.createElement('div');
+jobHud.style.cssText = 'position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#1d2b3ae6;color:#fff;font:bold 18px sans-serif;padding:8px 16px;border-radius:14px;z-index:6;display:none;max-width:52vw;text-align:center;border:3px solid #ffe04a';
+document.body.appendChild(jobHud);
+const FACTS = ['Hoje a aula foi sobre dinossauros! 🦕', 'Aprendemos que as abelhas fazem mel! 🐝', 'A aula foi sobre os planetas! 🪐', 'Hoje contamos até 100! 🔢', 'Aprendemos as cores do arco-íris! 🌈', 'A aula foi sobre o fundo do mar! 🐙', 'Hoje plantamos sementes! 🌱'];
+function sidewalkSpot(minD, maxD) {
+  for (let i = 0; i < 40; i++) {
+    const [x, z] = segPoint(randOf(roadSegs), rand(0.1, 0.9), Math.random() < 0.5 ? 1 : -1);
+    const d = Math.hypot(x - player.pos.x, z - player.pos.z);
+    if (d < minD || d > maxD || buildingAt(x, z)) continue;
+    const p = new THREE.Vector3(x, 0, z), q = p.clone(); resolveCircle(q, 0.6);
+    if (q.distanceTo(p) < 0.05) return p;
+  }
+  return new THREE.Vector3(player.pos.x + 20, 0, player.pos.z);
+}
+function setBeaconIcon(icon) {
+  if (beaconIcon) { beacon.remove(beaconIcon); beaconIcon.material.map.dispose(); }
+  beaconIcon = textSprite(icon, '#fff', 1.6); beaconIcon.position.y = 6; beacon.add(beaconIcon);
+}
+function makeFire() {
+  const g = new THREE.Group(); g.userData.noBatch = true;
+  const fm = [new THREE.MeshBasicMaterial({ color: '#ff5a1a' }), new THREE.MeshBasicMaterial({ color: '#ffb42a' }), new THREE.MeshBasicMaterial({ color: '#ffe45a' })];
+  g.userData.flames = [];
+  for (let i = 0; i < 7; i++) {
+    const f = new THREE.Mesh(new THREE.ConeGeometry(rand(0.4, 0.7), rand(1.4, 2.4), 6), fm[i % 3]);
+    f.position.set(rand(-1, 1), 1, rand(-0.6, 0.6)); g.add(f); g.userData.flames.push(f);
+  }
+  g.userData.smoke = [];
+  for (let i = 0; i < 5; i++) { const s = new THREE.Mesh(new THREE.SphereGeometry(0.6, 8, 6), new THREE.MeshBasicMaterial({ color: '#7a7a80', transparent: true, opacity: 0.5 })); s.position.y = 2 + i; g.add(s); g.userData.smoke.push(s); }
+  scene.add(g); return g;
+}
+function makeWorksite() {
+  const g = new THREE.Group(); g.userData.noBatch = true;
+  const hole = new THREE.Mesh(new THREE.CircleGeometry(1.0, 16), mat('#2a2622')); hole.rotation.x = -Math.PI / 2; hole.position.y = 0.09; g.add(hole);
+  for (const [x, z] of [[-1.5, 0], [1.5, 0], [0, 1.5]]) {
+    const c = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.8, 8), mat('#ff7a1a')); c.position.set(x, 0.4, z); g.add(c);
+    box(0.5, 0.1, 0.5, '#ffffff', x, 0.45, z, g, false);
+  }
+  scene.add(g); return g;
+}
+function newTask() {
+  const job = save.job;
+  if (save.jobTasks === false) return null;
+  if (job === 'cozinheiro') return { kind: 'pizza', stage: 0, icon: '🍕', reward: 3, text: 'Pegue a pizza na Pizzaria 🍕', target: () => places.pizzaria };
+  if (job === 'bombeiro') {
+    const list = buildings.filter(b => b.kind !== 'garage' && b.door && Math.hypot(b.door.x - player.pos.x, b.door.z - player.pos.z) > 25);
+    const b = randOf(list), fire = makeFire();
+    { const i = b.inner, cx = (i.minX + i.maxX) / 2, cz = (i.minZ + i.maxZ) / 2, dx = b.door.x - cx, dz = b.door.z - cz;
+      const ox = Math.abs(dx) * (i.maxZ - i.minZ) > Math.abs(dz) * (i.maxX - i.minX) ? Math.sign(dx) : 0, oz = ox ? 0 : Math.sign(dz);
+      fire.position.set(b.door.x + ox * 2.2, 0, b.door.z + oz * 2.2); }
+    return { kind: 'fogo', hp: 5, fire, icon: '🔥', reward: 4, text: `Fogo em ${b.name || 'uma casa'}! Corra para apagar 🚒`, target: () => fire.position };
+  }
+  if (job === 'medico') {
+    const k = randOf(kids.filter(k => !k.tag)); k.hurt = true; k.follow = 0; kidSay(k, 'Ai, machuquei o joelho! 🤕');
+    return { kind: 'dodoi', kid: k, icon: '🩹', reward: 3, text: `${k.name} se machucou! Vá cuidar 🩹`, target: () => k.pos };
+  }
+  if (job === 'policial') {
+    const p = sidewalkSpot(40, 120), cat = createPet('gato', randOf(['#ff9a3a', '#f4f4f4', '#555555', '#d9a066']), 'Gatinho perdido', false);
+    cat.home = p.clone(); cat.pos.copy(p); cat.target.copy(p); cat.lost = true;
+    return { kind: 'gato', stage: 0, cat, icon: '🐱', reward: 4, text: 'Um gatinho se perdeu! Ache ele 🐱', target: () => cat.pos };
+  }
+  if (job === 'construtor') {
+    const p = sidewalkSpot(30, 110), site = makeWorksite(); site.position.copy(p);
+    return { kind: 'obra', hp: 3, site, icon: '🚧', reward: 3, text: 'Tem um buraco na calçada! Vá consertar 🔨', target: () => site.position };
+  }
+  if (job === 'professor') return { kind: 'aula', icon: '📚', reward: 2, text: 'Hora de dar aula na Escola 🏫', target: () => places.escola };
+  if (job === 'piloto') {
+    const pts = [[60, 16, -150], [135, 22, -95], [110, 24, 0], [20, 22, 40]];
+    const rings = pts.map(([x, y, z], i) => {
+      const r = new THREE.Mesh(new THREE.TorusGeometry(6, 0.45, 8, 28), new THREE.MeshBasicMaterial({ color: i === 0 ? '#ffe04a' : '#ff7ad9' }));
+      r.position.set(x, y, z); r.userData.noBatch = true; scene.add(r); return r;
+    });
+    rings.forEach((r, i) => { const n = rings[i + 1] || rings[i - 1]; r.lookAt(n.position.x, r.position.y, n.position.z); });
+    return { kind: 'voo', ring: 0, rings, icon: '⭕', reward: 6, text: 'Voe pelos 4 anéis no céu! Pegue o avião ✈️', target: () => player.vehicle && player.vehicle.def.fly ? rings[task.ring].position : (vehicles.find(v => v.def.fly === 'plane') || { pos: places.aeroporto }).pos };
+  }
+  return null;
+}
+function clearTask() {
+  if (!task) return;
+  if (task.fire) scene.remove(task.fire);
+  if (task.site) scene.remove(task.site);
+  if (task.rings) task.rings.forEach(r => scene.remove(r));
+  if (task.cat) { scene.remove(task.cat.rig.group); pets.splice(pets.indexOf(task.cat), 1); }
+  if (task.kid) task.kid.hurt = false;
+  task = null; beacon.visible = false; pointer.visible = false; jobHud.style.display = 'none';
+}
+function finishTask(msg) {
+  const r = task.reward;
+  clearTask();
+  save.coins += r; save.jobsDone = (save.jobsDone || 0) + 1; persist(); updateHUD();
+  toast(`${msg} +${r} 🪙`); sfx('yay'); poof(player.pos, '#ffd34a', 16); mission('job');
+  taskCd = 5;
+}
+function jobAction() {
+  if (!task) return null;
+  const tg = task.target(), d = Math.hypot(player.pos.x - tg.x, player.pos.z - tg.z);
+  if (task.kind === 'pizza') {
+    if (task.stage === 0 && d < 4) return { icon: '🍕', label: 'Pegar pizza', run: () => {
+      task.stage = 1; holdFood('📦', 'Ops, era para entregar! 😋'); heldFood.t = 9999;
+      const h = randOf(houses.filter(h => h.idx !== save.home)); task.house = h;
+      task.text = `Entregue a pizza na Casa ${h.idx + 1} 🏠`; task.target = () => h.b.door; sfx('buy');
+    } };
+    if (task.stage === 1 && d < 3.5) return { icon: '📦', label: 'Entregar pizza', run: () => {
+      if (heldFood) { player.rig.armR.remove(heldFood.s); heldFood = null; }
+      finishTask('🍕 Pizza entregue quentinha!');
+    } };
+  }
+  if (task.kind === 'fogo' && d < 8) return { icon: '💦', label: 'Jogar água', run: () => {
+    task.hp--; player.rig.attack = 0.3;
+    for (let i = 1; i <= 4; i++) poof({ x: player.pos.x + (tg.x - player.pos.x) * i / 4, z: player.pos.z + (tg.z - player.pos.z) * i / 4 }, '#7fd0ff', 5);
+    sfx('bubble');
+    if (task.hp <= 0) finishTask('🚒 Fogo apagado! Você é um herói!');
+  } };
+  if (task.kind === 'dodoi' && d < 2.8) return { icon: '🩹', label: 'Cuidar', run: () => {
+    const k = task.kid; kidSay(k, 'Obrigado! Já sarou! 💖'); k.follow = 10;
+    finishTask(`🩹 Você cuidou de ${k.name}!`);
+  } };
+  if (task.kind === 'gato') {
+    if (task.stage === 0 && d < 2.5) return { icon: '🐱', label: 'Pegar gatinho', run: () => {
+      task.stage = 1; task.cat.follow = true; task.text = 'Leve o gatinho para o Pet Shop 🐾'; task.target = () => places.petshop; sfx('buy');
+    } };
+    if (task.stage === 1 && d < 4) return { icon: '🐾', label: 'Entregar gatinho', run: () => finishTask('🐱 O gatinho voltou para casa!') };
+  }
+  if (task.kind === 'obra' && d < 2.8) return { icon: '🔨', label: 'Consertar', run: () => {
+    task.hp--; player.rig.attack = 0.3; poof(tg, '#c8b89a', 8); sfx('click');
+    if (task.hp <= 0) finishTask('🔨 Calçada consertada!');
+  } };
+  if (task.kind === 'aula' && d < 4) return { icon: '📚', label: 'Dar aula', run: () => {
+    for (const k of kids) if (k.pos.distanceTo(player.pos) < 30) kidSay(k, 'Aprendi! 📚');
+    finishTask(randOf(FACTS));
+  } };
+  return null;
+}
+const _pq = new THREE.Vector3();
+function updateTask(dt, t) {
+  if (!task) {
+    if (save.job === 'cidadao' || save.jobTasks === false) return;
+    taskCd -= dt;
+    if (taskCd <= 0 && started) {
+      task = newTask(); taskCd = 5;
+      if (task) { setBeaconIcon(task.icon); toast(`${JOBS[save.job].icon} Novo trabalho: ${task.text}`); sfx('click'); }
+    }
+    return;
+  }
+  // pilotos: passar pelos anéis
+  if (task.kind === 'voo' && player.vehicle && player.vehicle.def.fly) {
+    task.text = `Voe pelos anéis no céu! ⭕ ${task.ring}/4`;
+    const r = task.rings[task.ring];
+    r.rotation.z += dt;
+    if (player.vehicle.pos.distanceTo(r.position) < 7.5) {
+      r.visible = false; task.ring++; sfx('coin');
+      if (task.ring >= 4) { finishTask('✈️ Voo perfeito pelos anéis!'); return; }
+      task.rings[task.ring].material.color.set('#ffe04a');
+    }
+  }
+  if (task.fire) {
+    const s = Math.max(0.25, task.hp / 5);
+    task.fire.userData.flames.forEach((f, i) => { f.scale.set(s, s * (0.8 + Math.sin(t * 12 + i * 2) * 0.25), s); });
+    task.fire.userData.smoke.forEach((m, i) => { m.position.y = 2 + ((t * 1.2 + i) % 5); m.material.opacity = 0.5 * (1 - ((t * 1.2 + i) % 5) / 5) * s; });
+  }
+  const tg = task.target();
+  const ty = task.kind === 'voo' && player.vehicle && player.vehicle.def.fly ? tg.y : 0;
+  beacon.visible = true; beacon.position.set(tg.x, ty ? ty - 20 : 0, tg.z);
+  if (beaconIcon) beaconIcon.position.y = (ty ? 20 : 6) + Math.sin(t * 3) * 0.4;
+  const d = Math.hypot(tg.x - player.pos.x, tg.z - player.pos.z);
+  pointer.visible = d > 9;
+  if (pointer.visible) {
+    const base = player.vehicle ? player.vehicle.pos : player.pos;
+    pointer.position.set(base.x, base.y + (player.vehicle ? 5 : 4.4), base.z);
+    pointer.lookAt(_pq.set(tg.x, pointer.position.y, tg.z));
+  }
+  jobHud.style.display = 'block';
+  jobHud.textContent = `${JOBS[save.job].icon} ${task.text} • ${Math.round(d)} m`;
+}
+
 // ---- Sessão de cinema: um desenho curtinho feito na hora --------------------
 const movieCanvas = document.createElement('canvas'); movieCanvas.width = 320; movieCanvas.height = 110;
 const movieTex = new THREE.CanvasTexture(movieCanvas); movieTex.colorSpace = THREE.SRGBColorSpace;
@@ -2705,6 +2893,7 @@ function findAction() {
   if (player.ride) return { icon: '🚪', label: 'Descer', run: stopRide };
   if (player.movie) return { icon: '🚪', label: 'Sair do filme', run: stopMovie };
   if (player.slide) return null;
+  { const ja = jobAction(); if (ja) return ja; }
   if (Math.hypot(player.pos.x - (slide.x - 4.2), player.pos.z - slide.z) < 2.2) return { icon: '🛝', label: 'Escorregar', run: startSlide };
   if (buildingAt(player.pos.x, player.pos.z) === cine) return { icon: '🍿', label: 'Ver filme', run: startMovie };
   for (const r of rides) if (Math.hypot(player.pos.x - r.base.x, player.pos.z - r.base.z) < 3.5) return { icon: r.icon, label: r.name, run: () => startRide(r) };
@@ -2957,6 +3146,13 @@ function drawMinimap() {
     const zx = ((z.pos.x + WORLD) * MM_SCALE - px) * k + S / 2, zy = ((z.pos.z + WORLD) * MM_SCALE - pz) * k + S / 2;
     if (zx > 0 && zx < S && zy > 0 && zy < S) { mctx.beginPath(); mctx.arc(zx, zy, 4, 0, 7); mctx.fill(); }
   }
+  if (task) {
+    const tg = task.target();
+    let tx = ((tg.x + WORLD) * MM_SCALE - px) * k + S / 2, ty = ((tg.z + WORLD) * MM_SCALE - pz) * k + S / 2;
+    const m = 8; tx = clamp(tx, m, S - m); ty = clamp(ty, m, S - m);
+    mctx.fillStyle = '#ffe04a'; mctx.strokeStyle = '#1d2b3a'; mctx.lineWidth = 2;
+    mctx.beginPath(); mctx.arc(tx, ty, 7, 0, 7); mctx.fill(); mctx.stroke();
+  }
   // player arrow
   const h = player.vehicle ? player.vehicle.heading : player.heading;
   mctx.save(); mctx.translate(S / 2, S / 2); mctx.rotate(-h + Math.PI);
@@ -3126,8 +3322,16 @@ function renderPanel(name) {
   if (name === 'jobs') {
     panelTitle.textContent = '💼 Profissões';
     const g = el('<div class="grid"></div>');
-    for (const [id, job] of Object.entries(JOBS)) g.appendChild(bigButton(job.icon, job.label, save.job === id, () => { save.job = id; persist(); refreshPlayerLook(); rerender(); toast(`${job.icon} Agora você é ${job.label}!`); }));
+    for (const [id, job] of Object.entries(JOBS)) g.appendChild(bigButton(job.icon, job.label, save.job === id, () => { save.job = id; persist(); refreshPlayerLook(); clearTask(); taskCd = 2; rerender(); toast(`${job.icon} Agora você é ${job.label}!`); }));
     panelBody.appendChild(g);
+    if (save.job !== 'cidadao') {
+      panelBody.appendChild(section('Trabalho'));
+      const r = el(`<div class="row"><span>${task ? task.text : (save.jobTasks === false ? 'Trabalhos pausados' : 'Esperando o próximo trabalho...')}</span></div>`);
+      const b = el(`<button class="pill ${save.jobTasks === false ? 'green' : 'gray'}">${save.jobTasks === false ? '▶️ Trabalhar' : '⏸️ Pausar'}</button>`);
+      b.addEventListener('click', () => { save.jobTasks = save.jobTasks === false; persist(); if (save.jobTasks === false) clearTask(); else taskCd = 1; rerender(); });
+      r.appendChild(b); panelBody.appendChild(r);
+      panelBody.appendChild(el(`<div class="row"><span>⭐ Trabalhos feitos</span><b>${save.jobsDone || 0}</b></div>`));
+    }
   }
   if (name === 'map') {
     panelTitle.textContent = '🗺️ Ir para...';
@@ -3533,6 +3737,7 @@ function loop() {
     updateNPCs(dt);
     updateKids(dt);
     updateTag(dt);
+    updateTask(dt, t);
     updatePets(dt, t);
     for (const r of rides) r.spin(t);
     updatePeds(dt);
@@ -3577,4 +3782,4 @@ drawMinimapStatic();
 updateHUD();
 refreshMyPet();
 loop();
-window.vg = { renderer, player, houses, vehicles, teleport, enterVehicle, coins, save, workers, kids, weather, get tag() { return tagGame; }, get action() { return currentAction; }, setCam(y, p, d) { camYaw = y; camPitch = p; camDist = d; camFreeLook = -999; } };
+window.vg = { renderer, player, houses, vehicles, teleport, enterVehicle, coins, save, workers, kids, weather, get task() { return task; }, buildingAtTest: buildingAt, newTask: () => { clearTask(); task = newTask(); if (task) setBeaconIcon(task.icon); return !!task; }, get tag() { return tagGame; }, get action() { return currentAction; }, setCam(y, p, d) { camYaw = y; camPitch = p; camDist = d; camFreeLook = -999; } };

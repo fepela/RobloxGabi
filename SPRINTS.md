@@ -65,3 +65,14 @@ sem perder o desempenho no tablet.
 - [x] Parquinho no parque: escorregador (sobe a escada e desce!) e balanço
 - [x] Pega-pega com as crianças: elas fogem, você encosta para pegar (moeda por amigo e bônus se pegar todos)
 - [x] Chuva de vez em quando (céu cinza, gotas caindo, crianças comentam) e arco-íris depois; dá para desligar nas Configurações
+
+## Sprint 7: Trabalhos das profissões
+- [x] Cada profissão ganha tarefas com alvo marcado (coluna de luz, seta em cima do personagem e ponto amarelo no minimapa)
+- [x] Bombeiro(a): apagar fogo jogando água 🔥💦
+- [x] Cozinheiro(a): pegar a pizza na Pizzaria e entregar numa casa 🍕
+- [x] Médico(a): cuidar de uma criança que se machucou 🩹
+- [x] Policial: achar o gatinho perdido e levar ao Pet Shop 🐱
+- [x] Construtor(a): consertar o buraco na calçada 🔨
+- [x] Professor(a): dar aula na Escola 📚
+- [x] Piloto: voar pelos 4 anéis no céu ⭕
+- [x] Botão para pausar os trabalhos e contador de trabalhos feitos
