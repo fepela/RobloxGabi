@@ -632,7 +632,7 @@ function house(x, z, facing, idx) {
   B(0.3, 0.3, 0.3, '#2fbf5b', -4.8, 0.72, 3.3, false, false);
   B(0.5, 0.6, 2.4, '#3a3a40', -1.5, 0.3, 3, true);            // rack
   B(0.12, 1.3, 2.3, '#111111', -1.55, 1.35, 3, false, false); // TV
-  B(0.05, 1.1, 2.1, '#2a6adf', -1.62, 1.35, 3, false, false);
+  const tv = B(0.05, 1.1, 2.1, '#2a6adf', -1.62, 1.35, 3, false, false); tv.userData.noBatch = true;
   B(0.6, 1.0, 0.6, '#c06a3a', -6.5, 0.5, 5.5, false, false); B(0.9, 1.3, 0.9, '#2f9a3a', -6.5, 1.6, 5.5, false, false); // planta
   // --- cozinha ---
   B(4, 1.0, 0.8, '#f4f4f4', 2.6, 0.5, 5.4, true); B(4.1, 0.1, 0.9, '#333333', 2.6, 1.05, 5.4, false, false);
@@ -716,7 +716,8 @@ function house(x, z, facing, idx) {
   tag.position.set(dx, 9.2, dz); scene.add(tag);
   const [bx, bz] = W(bc.x, bc.z), [wx, wz] = W(bc.x + 2.1, bc.z + 0.8);
   const bed = { x: bx, z: bz, dir: [-s, -c], wake: { x: wx, z: wz } };
-  const h = { idx, b, garage: gb, tag, color: wall, style: st.name, x, z, bed };
+  const P2 = (lx, lz) => { const [a, b2] = W(lx, lz); return { x: a, z: b2 }; };
+  const h = { idx, b, garage: gb, tag, color: wall, style: st.name, x, z, bed, tv, tvOn: false, spots: { tv: P2(-3, 3), bath: P2(3.2, -3.8), stove: P2(3.6, 4.4) } };
   houses.push(h);
   if (idx % 2 === 0) { const [cx, cz] = W(8, 1.2); garageSpots.push({ x: cx, z: cz, heading: rot, type: idx % 4 === 0 ? 'carro' : (idx % 8 === 2 ? 'esportivo' : 'caminhonete'), color: ['#ff4a4a', '#3aa0ff', '#ffffff', '#2b2b30', '#ffd34a', '#2fbf5b', '#b05aff'][idx % 7] }); }
   return h;
@@ -1935,6 +1936,95 @@ function cullFar(dt) {
 }
 
 // ---------------------------------------------------------------------------
+// Moedas pela cidade, compras nas lojas e coisas para fazer em casa
+// ---------------------------------------------------------------------------
+const COIN_N = 45;
+const coinMesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.45, 0.45, 0.12, 16).rotateX(Math.PI / 2), new THREE.MeshLambertMaterial({ color: '#ffd34a', emissive: '#7a5a00' }), COIN_N);
+coinMesh.castShadow = true; coinMesh.frustumCulled = false; scene.add(coinMesh);
+const coins = [];
+const _cm = new THREE.Matrix4(), _cq = new THREE.Quaternion(), _cs = new THREE.Vector3(), _cp = new THREE.Vector3(), _cy = new THREE.Vector3(0, 1, 0);
+function placeCoin(c) {
+  for (let tries = 0; tries < 30; tries++) {
+    const s = randOf(roadSegs);
+    const [x, z] = segPoint(s, rand(0.05, 0.95), Math.random() < 0.5 ? 1 : -1);
+    const tp = new THREE.Vector3(x + rand(-0.4, 0.4), 0, z + rand(-0.4, 0.4));
+    const before = tp.clone(); resolveCircle(tp, 0.5);
+    if (tp.distanceTo(before) < 0.01 && !buildingAt(tp.x, tp.z)) { c.x = tp.x; c.z = tp.z; c.on = true; return; }
+  }
+  c.on = false; c.respawn = 5;
+}
+for (let i = 0; i < COIN_N; i++) { const c = { x: 0, z: 0, on: false, respawn: 0, ph: Math.random() * 6 }; placeCoin(c); coins.push(c); }
+function updateCoins(dt, t) {
+  const v = player.vehicle, pr = v ? v.radius * 0.7 : 1.3;
+  for (let i = 0; i < COIN_N; i++) {
+    const c = coins[i];
+    if (!c.on) { c.respawn -= dt; if (c.respawn <= 0) placeCoin(c); _cs.set(0, 0, 0); }
+    else {
+      if (Math.hypot(player.pos.x - c.x, player.pos.z - c.z) < pr && player.pos.y < 3) {
+        c.on = false; c.respawn = rand(25, 45); save.coins += 1; persist(); updateHUD();
+        poof({ x: c.x, z: c.z }, '#ffd34a', 6);
+      }
+      _cs.set(1, 1, 1);
+    }
+    _cq.setFromAxisAngle(_cy, t * 2.5 + c.ph); _cp.set(c.x, 1.0 + Math.sin(t * 3 + c.ph) * 0.15, c.z);
+    _cm.compose(_cp, _cq, _cs); coinMesh.setMatrixAt(i, _cm);
+  }
+  coinMesh.instanceMatrix.needsUpdate = true;
+}
+// comida na mão
+let heldFood = null;
+function holdFood(icon, msg) {
+  if (heldFood) player.rig.armR.remove(heldFood.s);
+  const s = textSprite(icon, '#fff', 0.9); s.material.depthTest = true; s.position.set(0, -1.15, 0.35); player.rig.armR.add(s);
+  heldFood = { s, t: 2.6, msg };
+}
+function updateFood(dt) {
+  if (!heldFood) return;
+  heldFood.t -= dt;
+  player.rig.armR.rotation.x = -1.2 + Math.sin(heldFood.t * 8) * 0.25;
+  if (heldFood.t <= 0) {
+    player.rig.armR.remove(heldFood.s); heldFood.s.material.map.dispose();
+    player.hearts = Math.min(player.maxHearts, player.hearts + 1); updateHUD();
+    toast(heldFood.msg); heldFood = null;
+  }
+}
+const SHOP_ITEMS = {
+  0: { icon: '🍎', label: 'Comprar maçã', cost: 1, msg: 'Crocante! 🍎 +❤️' },
+  1: { icon: '🍔', label: 'Comprar lanche', cost: 3, msg: 'Que lanche gostoso! 🍔 +❤️' },
+  2: { icon: '🥐', label: 'Comprar pão', cost: 1, msg: 'Quentinho! 🥐 +❤️' },
+  3: { icon: '🍦', label: 'Comprar sorvete', cost: 2, msg: 'Geladinho! 🍦 +❤️' },
+  4: { icon: '🍕', label: 'Comprar pizza', cost: 3, msg: 'Hmm, pizza! 🍕 +❤️' },
+  5: { icon: '🩺', label: 'Ser curado', cost: 0, heal: true },
+  10: { icon: '🦴', label: 'Petisco pro pet', cost: 1, pet: true },
+};
+function buy(item) {
+  if (save.coins < item.cost) { toast(`Precisa de ${item.cost} 🪙. Pegue moedas pela cidade! ✨`); return; }
+  if (item.pet && !myPet) { toast('Escolha um pet primeiro! 🐾'); return; }
+  save.coins -= item.cost; persist(); updateHUD();
+  if (item.heal) { player.hearts = player.maxHearts; updateHUD(); toast('💖 Pronto, novinho(a) em folha!'); return; }
+  if (item.pet) { petCuddle(myPet); toast(`${myPet.name} amou o petisco! 🦴`); return; }
+  holdFood(item.icon, item.msg);
+}
+// TV ligada: tela colorida que muda de cor
+const tvOnMat = new THREE.MeshBasicMaterial({ color: '#ff7ad9' });
+function updateTV(t) { tvOnMat.color.setHSL((t * 0.15) % 1, 0.8, 0.6); }
+let bathFx = 0;
+function takeBath(h) {
+  bathFx = 2.5; toast('🛁 Banho de espuma! Que cheirinho bom ✨');
+  for (let i = 0; i < 3; i++) poof({ x: h.spots.bath.x + rand(-1, 1), z: h.spots.bath.z + rand(-0.5, 0.5) }, '#ffffff', 10);
+}
+function houseActions() {
+  for (const h of houses) {
+    const s = h.spots, px = player.pos.x, pz = player.pos.z;
+    if (Math.abs(px - h.x) > 14 || Math.abs(pz - h.z) > 14) continue;
+    if (Math.hypot(px - s.tv.x, pz - s.tv.z) < 3.2) return { icon: '📺', label: h.tvOn ? 'Desligar TV' : 'Ver TV', run: () => { h.tvOn = !h.tvOn; h.tv.material = h.tvOn ? tvOnMat : mat('#2a6adf'); if (h.tvOn) toast('📺 Passando desenho!'); } };
+    if (Math.hypot(px - s.bath.x, pz - s.bath.z) < 2.2) return { icon: '🛁', label: 'Tomar banho', run: () => takeBath(h) };
+    if (Math.hypot(px - s.stove.x, pz - s.stove.z) < 2.0) return { icon: '🍳', label: 'Cozinhar', run: () => holdFood('🍳', 'Ovo frito delicioso! 🍳 +❤️') };
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------
 // Pets: bichinhos que seguem o jogador
 // ---------------------------------------------------------------------------
 const PET_TYPES = [
@@ -2268,6 +2358,11 @@ function findAction() {
   for (const r of rides) if (Math.hypot(player.pos.x - r.base.x, player.pos.z - r.base.z) < 3.5) return { icon: r.icon, label: r.name, run: () => startRide(r) };
   for (const h of houses) {
     if (Math.hypot(player.pos.x - h.bed.x, player.pos.z - h.bed.z) < 2.8) return { icon: '💤', label: 'Dormir', run: () => sleepIn(h) };
+  }
+  { const ha = houseActions(); if (ha) return ha; }
+  for (let i = 0; i < workers.length; i++) {
+    const it = SHOP_ITEMS[i], w = workers[i];
+    if (it && Math.hypot(player.pos.x - w.pos.x, player.pos.z - w.pos.z) < 3.6) return { icon: it.icon, label: it.cost ? `${it.label} (${it.cost}🪙)` : it.label, run: () => buy(it) };
   }
   for (const p of pets) {
     if (p.rig.group.visible && Math.hypot(player.pos.x - p.pos.x, player.pos.z - p.pos.z) < 1.9) return { icon: '💛', label: 'Carinho', run: () => petCuddle(p) };
@@ -2924,6 +3019,9 @@ function loop() {
     updatePets(dt, t);
     for (const r of rides) r.spin(t);
     updatePeds(dt);
+    updateCoins(dt, t);
+    updateFood(dt);
+    updateTV(t);
     updateWorkers(dt, t);
     cullFar(dt);
     updateDayNight(dt);
@@ -2960,4 +3058,4 @@ drawMinimapStatic();
 updateHUD();
 refreshMyPet();
 loop();
-window.vg = { renderer, player, houses, vehicles, teleport, enterVehicle, get action() { return currentAction; }, setCam(y, p, d) { camYaw = y; camPitch = p; camDist = d; camFreeLook = -999; } };
+window.vg = { renderer, player, houses, vehicles, teleport, enterVehicle, coins, save, workers, get action() { return currentAction; }, setCam(y, p, d) { camYaw = y; camPitch = p; camDist = d; camFreeLook = -999; } };

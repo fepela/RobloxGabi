@@ -48,6 +48,10 @@ sem perder o desempenho no tablet.
 - [x] Crianças e pedestres usam as roupas novas
 
 ## Sprint 5: Coisas para fazer + polimento para o tablet
-- [ ] Interações: comprar no mercado, pedir lanche, assistir filme no cinema, tomar banho, cozinhar
+- [x] 45 moedas espalhadas pelas calçadas (brilham, giram e voltam a aparecer depois)
+- [x] Comprar com os atendentes: maçã, lanche, pão, sorvete e pizza (come e ganha ❤️)
+- [x] Hospital cura de graça; pet shop vende petisco para o pet
+- [x] Em casa: ligar/desligar TV, tomar banho de espuma, cozinhar no fogão
+- [ ] Assistir filme no cinema
 - [ ] Decorar a casa e trocar cores
 - [ ] Ajustes de desempenho (níveis de detalhe, distância de desenho, modo leve automático)
