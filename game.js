@@ -6080,6 +6080,12 @@ function renderPanel(name) {
       save.shadows = !save.shadows; persist(); applyLight();
       rerender();
     });
+    if (NET.on) {
+      const r = el(`<div class="row"><span>🌐 Sala online ${NET.code}</span></div>`);
+      const b = el('<button class="pill">🚪 Sair da sala</button>');
+      b.addEventListener('click', () => { netLeave(); toast('Você saiu da sala. Agora está jogando sozinho.'); rerender(); });
+      r.appendChild(b); panelBody.appendChild(r);
+    }
     toggle('🎥 Primeira pessoa dentro dos lugares', save.fpInside !== false, () => { save.fpInside = save.fpInside === false; persist(); rerender(); });
     toggle('🎄 Natal na Vila (neve, Papai Noel e presentes)', xmasOn(), () => { save.xmas = !xmasOn(); persist(); rerender(); });
     toggle('🌧️ Chuva de vez em quando', save.rain, () => { save.rain = !save.rain; persist(); rerender(); });
@@ -6566,7 +6572,7 @@ function loop() {
     updateDecor(t);
     updateLake(dt, t);
     updateMusic(); tickBubble(player, dt);
-    updateTrain(dt); updateFireworks(dt); updateGarden(dt); updateFarm(dt); updateWash(dt); updateRace(dt); updateParty(dt); updatePolice(dt, t);
+    updateTrain(dt); updateFireworks(dt); updateGarden(dt); updateFarm(dt); updateWash(dt); updateRace(dt); updateParty(dt); updatePolice(dt, t); updateNet(dt);
     updateXmas(dt, t); updateSnow(dt);
     updateWorkers(dt, t);
     cullFar(dt);
@@ -6589,6 +6595,202 @@ function loop() {
 // ---------------------------------------------------------------------------
 const nameInput = document.getElementById('nameInput');
 nameInput.value = save.name || '';
+// ---------------------------------------------------------------------------
+// Modo online: salas com código de 4 letras, no Firebase Realtime Database (REST + eventos).
+// Sem chat: cada um vê só o nome, o boneco, os veículos e os gestos do outro.
+// ---------------------------------------------------------------------------
+const ONLINE_DB = ''; // ex.: https://vila-gabi-default-rtdb.firebaseio.com
+const LOOK_KEYS = ['skin', 'hair', 'hairColor', 'shirt', 'pants', 'job', 'expr', 'shirtPattern', 'shirt2', 'accessory', 'accColor', 'shoes', 'glasses', 'glassesColor', 'shoeStyle', 'shirtStyle', 'pantsStyle', 'back'];
+const NET = {
+  db: (localStorage.getItem('vilaDb') || ONLINE_DB).replace(/\/+$/, ''),
+  on: false, code: null, host: false, id: Math.random().toString(36).slice(2, 10),
+  es: null, state: {}, remotes: new Map(), sendT: 0, busy: false, lookStr: '', sentLookAt: 0, badge: null, todSynced: false,
+};
+const CODE_ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+const netUrl = (p = '') => `${NET.db}/rooms/${NET.code}${p}.json`;
+function netReady() { return /^https:\/\/[a-z0-9.-]+\.(firebaseio\.com|firebasedatabase\.app)$/.test(NET.db) || /^http:\/\/localhost:\d+$/.test(NET.db); }
+async function netPeek(code) {
+  const r = await fetch(`${NET.db}/rooms/${code}/players.json?t=${Date.now()}`, { cache: 'no-store' });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return (await r.json()) || {};
+}
+function myLook() { const l = {}; for (const k of LOOK_KEYS) l[k] = save[k]; return l; }
+function netPayload() {
+  const v = player.vehicle, p = player.pos;
+  const o = {
+    n: (save.name || 'Jogador').slice(0, 14), x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2),
+    h: +(v ? v.heading : player.heading).toFixed(2), s: v ? +Math.abs(v.speed).toFixed(1) : (player.netSpeed || 0),
+    v: v ? v.type : '', c: v && v.bodyM ? '#' + v.bodyM.color.getHexString() : '', e: player.emote ? player.emote.id : '',
+    d: +timeOfDay.toFixed(3), t: Date.now(),
+  };
+  const ls = JSON.stringify(myLook());
+  if (ls !== NET.lookStr || Date.now() - NET.sentLookAt > 20000) { o.l = ls; NET.lookStr = ls; NET.sentLookAt = Date.now(); }
+  if (NET.host) o.host = 1;
+  return o;
+}
+async function netSend(keepalive = false) {
+  if (!NET.on || NET.busy) return;
+  NET.busy = true;
+  try { await fetch(netUrl('/players/' + NET.id), { method: 'PATCH', body: JSON.stringify(netPayload()), keepalive }); } catch (e) { /* sem internet: tenta de novo */ }
+  NET.busy = false;
+}
+// aplica um evento do Firebase ({path, data}) na cópia local
+function netApply(kind, msg) {
+  const parts = msg.path.split('/').filter(Boolean);
+  if (!parts.length) { NET.state = kind === 'put' ? (msg.data || {}) : Object.assign(NET.state, msg.data || {}); return; }
+  let o = NET.state;
+  for (let i = 0; i < parts.length - 1; i++) { if (typeof o[parts[i]] !== 'object' || o[parts[i]] === null) o[parts[i]] = {}; o = o[parts[i]]; }
+  const last = parts[parts.length - 1];
+  if (kind === 'put') { if (msg.data === null) delete o[last]; else o[last] = msg.data; }
+  else { if (typeof o[last] !== 'object' || o[last] === null) o[last] = {}; Object.assign(o[last], msg.data || {}); for (const k in msg.data || {}) if (msg.data[k] === null) delete o[last][k]; }
+  if (parts[0]) { const r = NET.remotes.get(parts[0]); if (r) r.seen = performance.now(); }
+}
+function netJoin(code, host) {
+  NET.code = code; NET.host = host; NET.on = true; NET.state = {}; NET.todSynced = host; NET.lookStr = '';
+  netSend();
+  try {
+    NET.es = new EventSource(netUrl('/players'));
+    for (const kind of ['put', 'patch']) NET.es.addEventListener(kind, e => { try { netApply(kind, JSON.parse(e.data)); } catch (err) { /* ignora */ } });
+  } catch (e) { toast('⚠️ Não consegui conectar na sala'); }
+  if (!NET.badge) {
+    NET.badge = document.createElement('div'); NET.badge.id = 'netBadge';
+    document.getElementById('hud').appendChild(NET.badge);
+  }
+  NET.badge.classList.remove('hidden');
+  window.addEventListener('pagehide', netLeave);
+}
+function netLeave() {
+  if (!NET.on) return;
+  try { fetch(netUrl('/players/' + NET.id), { method: 'DELETE', keepalive: true }); } catch (e) { /* ignora */ }
+  if (NET.es) NET.es.close();
+  NET.on = false; NET.es = null;
+  for (const r of NET.remotes.values()) netDrop(r);
+  NET.remotes.clear();
+  if (NET.badge) NET.badge.classList.add('hidden');
+}
+function netDrop(r) {
+  scene.remove(r.rig.group);
+  const i = nearTags.indexOf(r.tag); if (i >= 0) nearTags.splice(i, 1);
+  if (r.car) scene.remove(r.car.group);
+}
+function netCar(r, type, color) {
+  if (r.car && r.car.type === type && r.carColor === color) return;
+  if (r.car) { scene.remove(r.car.group); r.car = null; }
+  if (!type || !VEHICLES[type]) return;
+  const v = makeVehicle(type, r.pos.x, r.pos.z, r.heading, color || undefined);
+  vehicles.splice(vehicles.indexOf(v), 1); // só aparência: não entra no trânsito nem dá para pegar
+  r.car = v; r.carColor = color;
+}
+function netRig(r, lookStr) {
+  let look = {};
+  try { look = JSON.parse(lookStr); } catch (e) { /* aparência padrão */ }
+  look = Object.assign({}, defaultSave, look);
+  const old = r.rig;
+  r.rig = makeRig(look); dressBack(r.rig, look); scene.add(r.rig.group);
+  r.tag = textSprite(r.name, '#ffe066'); r.tag.position.y = 3.4; r.rig.group.add(r.tag); nearTags.push(r.tag);
+  if (old) { scene.remove(old.group); const i = nearTags.indexOf(old.tagS); if (i >= 0) nearTags.splice(i, 1); }
+  r.rig.tagS = r.tag; r.lookStr = lookStr;
+}
+let netPrevPos = null;
+function updateNet(dt) {
+  if (!NET.on) return;
+  // velocidade do meu boneco (para a animação de andar lá do outro lado)
+  if (netPrevPos) player.netSpeed = +Math.min(12, Math.hypot(player.pos.x - netPrevPos.x, player.pos.z - netPrevPos.z) / Math.max(dt, 1e-3)).toFixed(1);
+  netPrevPos = { x: player.pos.x, z: player.pos.z };
+  NET.sendT -= dt;
+  if (NET.sendT <= 0) { NET.sendT = 0.15; netSend(); }
+  const now = performance.now();
+  const players = NET.state || {};
+  // entra/sai
+  for (const [id, d] of Object.entries(players)) {
+    if (id === NET.id || !d || typeof d !== 'object' || d.x === undefined) continue;
+    let r = NET.remotes.get(id);
+    if (!r) {
+      r = { id, name: String(d.n || 'Amigo').slice(0, 14), pos: new THREE.Vector3(d.x, d.y || 0, d.z), heading: d.h || 0, seen: now, car: null, emoteT: 0 };
+      netRig(r, d.l || '{}');
+      NET.remotes.set(id, r);
+      toast(`👋 ${r.name} entrou na Vila!`); sfx('yay');
+      if (!NET.todSynced && d.host && typeof d.d === 'number') { timeOfDay = d.d; NET.todSynced = true; }
+    }
+    if (d.l && d.l !== r.lookStr) netRig(r, d.l);
+    r.d = d;
+  }
+  for (const [id, r] of NET.remotes) {
+    const gone = !players[id] || now - r.seen > 12000;
+    if (gone) { netDrop(r); NET.remotes.delete(id); toast(`👋 ${r.name} saiu da Vila`); continue; }
+    const d = r.d;
+    // movimento suave até a posição recebida
+    const k = Math.min(1, dt * 8);
+    if (Math.hypot(d.x - r.pos.x, d.z - r.pos.z) > 25) r.pos.set(d.x, d.y || 0, d.z);
+    r.pos.x += (d.x - r.pos.x) * k; r.pos.y += ((d.y || 0) - r.pos.y) * k; r.pos.z += (d.z - r.pos.z) * k;
+    r.heading = angLerp(r.heading, d.h || 0, k);
+    netCar(r, d.v, d.c);
+    const g = r.rig.group;
+    if (r.car) {
+      r.car.pos.copy(r.pos); r.car.heading = r.heading;
+      r.car.group.position.copy(r.pos); r.car.group.rotation.y = r.heading;
+      if (r.car.def.fly) r.car.group.rotation.set(0, r.heading, 0);
+      if (r.car.rotor) { r.car.rotor.rotation.y += dt * 25; r.car.tailRotor.rotation.x += dt * 30; }
+      for (const w of r.car.wheels || []) w.rotation.x += (d.s || 0) * dt / (w.position.y || 0.4);
+      if (r.car.rider) { g.visible = true; seatRemote(r); } else g.visible = false;
+      r.tag.visible = true;
+    } else {
+      g.visible = true;
+      g.position.copy(r.pos); g.rotation.set(0, r.heading, 0);
+      if (d.e) emotePose(r.rig, d.e, clock.elapsedTime, r.heading, r.pos.y);
+      else animateRig(r.rig, d.s || 0, dt);
+    }
+  }
+  NET.badge.innerHTML = `🌐 Sala <b>${NET.code}</b> · ${NET.remotes.size + 1} ${NET.remotes.size ? 'jogadores' : 'jogador'}`;
+}
+function seatRemote(r) {
+  const g = r.rig.group;
+  g.position.copy(r.pos); g.position.y += 0.3; g.rotation.set(0, r.heading, 0);
+  r.rig.legL.rotation.x = -1.3; r.rig.legR.rotation.x = -1.3;
+}
+// ---- tela inicial: jogar sozinho ou online
+function netStartUI() {
+  const box = document.getElementById('onlineBox'), msg = document.getElementById('onlineMsg');
+  const show = (html) => { msg.innerHTML = html; };
+  document.getElementById('onlineBtn').addEventListener('click', () => {
+    box.classList.toggle('hidden');
+    if (!netReady()) show('🛠️ O modo online ainda está sendo configurado. Por enquanto, jogue sozinho!');
+    else show('Crie uma sala e conte o código para o seu amigo, ou digite o código da sala dele.');
+  });
+  const enter = (code, host) => {
+    save.name = document.getElementById('nameInput').value.trim() || save.name || 'Jogador';
+    netJoin(code, host);
+    document.getElementById('playBtn').click();
+    toast(host ? `🌐 Sala ${code} criada! Conte o código para o seu amigo.` : `🌐 Você entrou na sala ${code}!`);
+  };
+  document.getElementById('createRoom').addEventListener('click', async () => {
+    if (!netReady()) return;
+    show('⏳ Criando a sala...');
+    try {
+      let code = '';
+      for (let tries = 0; tries < 5; tries++) {
+        code = ''; for (let i = 0; i < 4; i++) code += CODE_ABC[Math.floor(Math.random() * CODE_ABC.length)];
+        if (!Object.keys(await netPeek(code)).length) break; // código livre
+      }
+      enter(code, true);
+    }
+    catch (e) { show('⚠️ Sem internet ou o servidor não respondeu. Tente de novo.'); }
+  });
+  document.getElementById('joinRoom').addEventListener('click', async () => {
+    if (!netReady()) return;
+    const code = document.getElementById('roomInput').value.trim().toUpperCase();
+    if (!/^[A-Z]{4}$/.test(code)) { show('Digite o código de 4 letras da sala 🙂'); return; }
+    show('⏳ Procurando a sala...');
+    try {
+      const ps = await netPeek(code), n = Object.keys(ps).length;
+      if (!n) { show(`😕 Não achei a sala ${code}. Confira o código com o seu amigo.`); return; }
+      if (n >= 6) { show('😮 Essa sala já está cheia (6 jogadores).'); return; }
+      enter(code, false);
+    } catch (e) { show('⚠️ Sem internet ou o servidor não respondeu. Tente de novo.'); }
+  });
+}
+netStartUI();
+
 document.getElementById('playBtn').addEventListener('click', () => {
   audioOn(); ensureMissions();
   save.name = nameInput.value.trim() || save.name || 'Jogador';
@@ -6605,4 +6807,4 @@ drawMinimapStatic();
 updateHUD();
 refreshMyPet();
 loop();
-window.vg = { POL, policeAction, startDuct, lockCell, shootBall, startClimb, get fp() { return fpOn; }, places, WASH, PAINT, paintCar, get washing() { return washing; }, FARM, farmAnimals, eggs, spawnEgg, isFreeSpot, startParty, blowCandles, get party() { return party; }, canBuildSnowman, snowmanAction, xmasOn, snowmen, snowballs, get snowCover() { return snowCover; }, buildSnowman, startRace, get race() { return race; }, rivals, raceKart, RACE_WP, camera, scene, THREE, GARDEN, plots, plant, waterPlot, harvest, plotStage, refreshPlot, addXp, STICKERS, startHide, get hideGame() { return hideGame; }, startQuiz, get quiz() { return quiz; }, petTrick, get myPet() { return myPet; }, BUS_STOPS, get taskObj() { return task; }, train, boardTrain, leaveTrain, startFireworks, fireworks, trackAt, STATIONS, startEmote, get emote() { return player.emote; }, kids2: kids, get swimming() { return swimming; }, get fishing() { return fishing; }, startFishing, DOCK, LAKE, renderer, colliders, roadSegs, rides, player, houses, vehicles, teleport, enterVehicle, coins, save, workers, kids, weather, get task() { return task; }, buildingAtTest: buildingAt, roofTops, gifts, peds, workersList: workers, newTask: () => { clearTask(); task = newTask(); if (task) setBeaconIcon(task.icon); return !!task; }, get tag() { return tagGame; }, get action() { return currentAction; }, setCam(y, p, d) { camYaw = y; camPitch = p; camDist = d; camFreeLook = -999; } };
+window.vg = { NET, netLeave, POL, policeAction, startDuct, lockCell, shootBall, startClimb, get fp() { return fpOn; }, places, WASH, PAINT, paintCar, get washing() { return washing; }, FARM, farmAnimals, eggs, spawnEgg, isFreeSpot, startParty, blowCandles, get party() { return party; }, canBuildSnowman, snowmanAction, xmasOn, snowmen, snowballs, get snowCover() { return snowCover; }, buildSnowman, startRace, get race() { return race; }, rivals, raceKart, RACE_WP, camera, scene, THREE, GARDEN, plots, plant, waterPlot, harvest, plotStage, refreshPlot, addXp, STICKERS, startHide, get hideGame() { return hideGame; }, startQuiz, get quiz() { return quiz; }, petTrick, get myPet() { return myPet; }, BUS_STOPS, get taskObj() { return task; }, train, boardTrain, leaveTrain, startFireworks, fireworks, trackAt, STATIONS, startEmote, get emote() { return player.emote; }, kids2: kids, get swimming() { return swimming; }, get fishing() { return fishing; }, startFishing, DOCK, LAKE, renderer, colliders, roadSegs, rides, player, houses, vehicles, teleport, enterVehicle, coins, save, workers, kids, weather, get task() { return task; }, buildingAtTest: buildingAt, roofTops, gifts, peds, workersList: workers, newTask: () => { clearTask(); task = newTask(); if (task) setBeaconIcon(task.icon); return !!task; }, get tag() { return tagGame; }, get action() { return currentAction; }, setCam(y, p, d) { camYaw = y; camPitch = p; camDist = d; camFreeLook = -999; } };

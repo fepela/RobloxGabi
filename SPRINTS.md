@@ -208,3 +208,11 @@ sem perder o desempenho no tablet.
 - [x] APK para Android montado pelo GitHub Actions a cada entrega (link fixo: releases/download/apk-latest/VilaGabi.apk)
 - [x] Atualização automática: na tela inicial o jogo consulta o último commit no GitHub; se tiver versão nova aparece o botão "⬇️ Atualizar para a Versão N". No app ele baixa os arquivos novos e reabre o jogo, sem reinstalar o APK; no navegador limpa o cache e recarrega
 - [x] (Versão 48) Depois de atualizar, a tela inicial mostra "✅ Jogo atualizado para a Versão N!" com as novidades. O bump.sh recebe o texto das novidades: ./bump.sh "texto"
+
+## Sprint 25: Jogar online com amigos 🌐 (Versão 49)
+- [x] Tela inicial com "▶ Jogar sozinho" (desconectado, como antes) ou "🌐 Jogar online"
+- [x] Online: "🏠 Criar sala" gera um código de 4 letras; o amigo digita o código e entra (até 6 jogadores)
+- [x] Cada um vê o boneco do outro (com a roupa dele), andando, nos veículos e fazendo gestos; o horário do dia segue o de quem criou a sala
+- [x] Avisos "👋 fulano entrou/saiu da Vila" e etiqueta da sala no topo; "🚪 Sair da sala" nas Configurações
+- [x] Sem chat e sem lista de salas: só entra quem sabe o código
+- [x] Servidor: Firebase Realtime Database (falta o endereço do banco para ligar)

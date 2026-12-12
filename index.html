@@ -58,10 +58,16 @@
     <h1>🏙️ Vila Gabi</h1>
     <p>Qual é o seu nome?</p>
     <input id="nameInput" maxlength="14" placeholder="Seu nome" autocomplete="off">
-    <button id="playBtn">▶ JOGAR</button>
+    <button id="playBtn">▶ JOGAR SOZINHO</button>
+    <button id="onlineBtn">🌐 JOGAR ONLINE</button>
+    <div id="onlineBox" class="hidden">
+      <div id="onlineMsg"></div>
+      <button id="createRoom">🏠 Criar sala</button>
+      <div class="joinRow"><input id="roomInput" maxlength="4" placeholder="CÓDIGO" autocomplete="off" autocapitalize="characters"><button id="joinRoom">Entrar</button></div>
+    </div>
     <div id="updNews" class="hidden"></div>
     <button id="updateBtn" class="hidden">⬇️ Atualizar</button>
-    <div id="version">Versão 48 · 12/12/2026</div>
+    <div id="version">Versão 49 · 12/12/2026</div>
   </div>
 </div>
 
