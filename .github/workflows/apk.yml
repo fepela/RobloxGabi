@@ -52,7 +52,13 @@ jobs:
       - name: Montar o APK
         run: |
           set -o pipefail
-          cd android && gradle --no-daemon assembleRelease -PvCode=$V 2>&1 | tee ../build.log
+          cd android
+          # o Maven Central às vezes responde "muitos pedidos" (429): tenta de novo
+          for n in 1 2 3 4; do
+            if gradle --no-daemon assembleRelease -PvCode=$V 2>&1 | tee ../build.log; then exit 0; fi
+            echo "tentativa $n falhou, esperando..."; sleep $((n * 40))
+          done
+          exit 1
 
       - name: Publicar o APK (link fixo)
         env:
