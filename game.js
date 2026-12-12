@@ -5214,6 +5214,7 @@ const raceKart = makeVehicle('kart', RACE_START.x - 6, RACE_START.z + 7, Math.PI
 let race = null;
 function raceAction() {
   if (race) return null;
+  { const na = netRaceAction(); if (na !== undefined) return na; }
   const d = Math.hypot(player.pos.x - RACE_START.x, player.pos.z - RACE_START.z);
   if (player.vehicle && player.vehicle.type === 'kart' && d < 14) return { icon: '🏁', label: 'Correr!', run: startRace };
   if (!player.vehicle && d < 7.5) return { icon: '🏁', label: 'Corrida de Kart', run: startRace };
@@ -5237,7 +5238,7 @@ function startRace() {
 }
 function endRace(msg) {
   race = null; countOverlay.style.display = 'none'; tagHud.style.display = 'none'; if (raceArrow) raceArrow.visible = false;
-  for (const r of rivals) { r.v.speed = 0; r.v.pos.set(r.v.home.x, 0, r.v.home.z); r.v.heading = r.v.home.heading; }
+  for (const r of rivals) { if (r.v.netDriven || player.vehicle === r.v) continue; r.v.speed = 0; r.v.pos.set(r.v.home.x, 0, r.v.home.z); r.v.heading = r.v.home.heading; }
   if (msg) toast(msg);
 }
 const raceArrow = new THREE.Group(); raceArrow.visible = false; scene.add(raceArrow);
@@ -5267,7 +5268,7 @@ function updateRivalDrive(r, dt, go) {
 }
 function updateRace(dt) {
   for (const r of rivals) {
-    if (r.v.group.visible) seatKart(r.rig, r.v); else r.rig.group.visible = false;
+    if (r.v.group.visible && !r.v.netDriven && player.vehicle !== r.v) seatKart(r.rig, r.v); else r.rig.group.visible = false;
   }
   if (!race) return;
   const R = race, v = player.vehicle;
@@ -5279,12 +5280,12 @@ function updateRace(dt) {
     countOverlay.style.display = 'flex'; countOverlay.style.background = 'transparent';
     countOverlay.innerHTML = n > 0 ? `<div>${n}</div>` : '<div style="color:#5f5">VAI! 🏁</div>';
     if (n !== R.lastN) { R.lastN = n; if (n > 0) tone(440, 0.2, 'square', 0.08); else tone(880, 0.4, 'square', 0.08); }
-    for (const r of rivals) updateRivalDrive(r, dt, false);
+    if (!R.online) for (const r of rivals) updateRivalDrive(r, dt, false);
     if (R.t <= 0) { R.phase = 'go'; countOverlay.style.display = 'none'; countOverlay.style.background = '#000a'; }
     return;
   }
   R.time += dt;
-  for (const r of rivals) updateRivalDrive(r, dt, true);
+  if (!R.online) for (const r of rivals) updateRivalDrive(r, dt, true);
   if (R.phase === 'go') {
     const [tx, tz] = RACE_WP[R.wp];
     if (Math.hypot(player.pos.x - tx, player.pos.z - tz) < 9) {
@@ -5293,7 +5294,9 @@ function updateRace(dt) {
         R.wp = 0; R.lap++;
         if (R.lap >= RACE_LAPS) {
           R.finish.push('Você'); R.phase = 'end'; R.t = 4;
-          const pos = R.finish.indexOf('Você') + 1, prize = [10, 6, 4, 2][pos - 1];
+          let pos = R.finish.indexOf('Você') + 1;
+          if (R.online) { pos = 1 + netRaceRivals(R).filter(r => r.done).length; NET.rf = `${R.online}|${R.time.toFixed(2)}`; NET.sendT = 0; }
+          const prize = [10, 6, 4, 2][pos - 1] || 2;
           save.coins += prize; persist(); updateHUD(); mission('race'); if (pos === 1) mission('raceWin');
           sfx('yay'); poof(player.pos, '#ffd34a', 30); poof(player.pos, '#ff8af0', 20);
           toast(pos === 1 ? `🏆 VOCÊ GANHOU A CORRIDA! +${prize} 🪙` : `🏁 Você chegou em ${pos}º lugar! +${prize} 🪙`);
@@ -5304,7 +5307,8 @@ function updateRace(dt) {
     const [bx, bz] = RACE_WP[(R.wp + RACE_WP.length - 1) % RACE_WP.length]; raceArrow.rotation.y = Math.atan2(ax - bx, az - bz);
     raceArrow.userData.ring.scale.setScalar(1 + Math.sin(R.time * 5) * 0.06);
     const mine = raceProgress(R.lap, R.wp, player.pos.x, player.pos.z);
-    const place = 1 + rivals.filter(r => r.done || raceProgress(r.lap, r.wp, r.v.pos.x, r.v.pos.z) > mine).length;
+    const place = R.online ? 1 + netRaceRivals(R).filter(r => r.done || r.prog > mine).length : 1 + rivals.filter(r => r.done || raceProgress(r.lap, r.wp, r.v.pos.x, r.v.pos.z) > mine).length;
+    if (R.online) { NET.rp = +mine.toFixed(2); netRaceNews(R); }
     tagHud.style.display = 'block';
     tagHud.textContent = `🏁 Volta ${Math.min(RACE_LAPS, R.lap + 1)}/${RACE_LAPS} • ${place}º lugar • ${Math.floor(R.time / 60)}:${String(Math.floor(R.time % 60)).padStart(2, '0')}`;
   } else {
@@ -6691,7 +6695,7 @@ function netPayload() {
     d: +timeOfDay.toFixed(3), t: { '.sv': 'timestamp' },
     vi: v && !v.owned ? vehicles.indexOf(v) : -1, it: NET.it ? 1 : 0, tg: NET.tg || 0,
     a: NET.atk || 0, sw: swimming ? 1 : 0, f: heldFood ? heldFood.icon : '', sr: v && v.sirenOn ? 1 : 0, hn: player.hornN || 0,
-    pg: player.passenger ? player.passenger.id : '', bb: NET.bb || '', zh: NET.zh || '', cg: NET.cg || '', cl: NET.cl || '',
+    pg: player.passenger ? player.passenger.id : '', rc: NET.rc || '', rj: NET.rj || 0, rp: race && race.online ? NET.rp || 0 : 0, rf: NET.rf || '', bb: NET.bb || '', zh: NET.zh || '', cg: NET.cg || '', cl: NET.cl || '',
     pt: myPet && myPet.rig.group.visible && !v && !player.passenger ? `${save.pet}|${save.petColor || PET_DEFAULT_COLOR[save.pet]}|${(save.petName || 'Pet').slice(0, 12)}` : '',
   };
   if (NET.host) {
@@ -6734,6 +6738,7 @@ function netApply(kind, msg) {
 function netJoin(code, host) {
   NET.code = code; NET.host = host; NET.on = true; NET.state = {}; NET.todSynced = host; NET.lookStr = '';
   NET.bb = ''; NET.bTop = null; POL.ball.heldBy = null;
+  NET.rc = ''; NET.rj = 0; NET.rf = ''; NET.rp = 0;
   NET.zh = ''; NET.zhN = 0; NET.zhList = []; NET.zGone = new Set(); NET.cg = ''; NET.cgN = 0; NET.cgList = []; NET.coinVer = 1; NET.coinSent = 0; NET.coinsFromHost = false; NET.cl = ''; NET.clTop = null;
   NET.vBase = vehicles.length; NET.it = false; NET.tg = 0; NET.tagN = 0; NET.swept = {}; NET.srvT = 0;
   netSend();
@@ -6879,6 +6884,7 @@ function updateNet(dt) {
   }
   netWorld(dt);
   netTag(dt);
+  netRaceTick();
   netBallSync();
   netCellSync();
   if (NET.host) netHostEvents();
@@ -7127,6 +7133,76 @@ function netCellSync() {
   NET.clTop = { seq: best.seq, id: best.r.id };
   POL.cells.forEach((c, i) => { const on = best.bits[i] === '1'; if (c.locked !== on) lockCell(c, on, true); });
 }
+// ---- corrida de kart entre amigos
+const srvNow = () => NET.srvT ? NET.srvT + (performance.now() - NET.srvAt) : 0;
+function netRaceInvite() { // o convite mais novo (de qualquer um)
+  let best = null;
+  const consider = (str, by) => {
+    if (typeof str !== 'string' || !str) return;
+    const [seq, at] = str.split('|').map(Number);
+    if (!best || seq > best.seq) best = { seq, at, by };
+  };
+  consider(NET.rc, 'Você');
+  for (const r of NET.remotes.values()) if (r.d) consider(r.d.rc, r.name);
+  return best;
+}
+function netRaceAction() {
+  if (!NET.on || !NET.remotes.size || !NET.srvT) return undefined; // sozinho: corrida contra o computador
+  const inv = netRaceInvite(), now = srvNow();
+  const d = Math.hypot(player.pos.x - RACE_START.x, player.pos.z - RACE_START.z);
+  if (inv && inv.at > now) {
+    const secs = Math.ceil((inv.at - now) / 1000);
+    if (NET.rj === inv.seq) return null;
+    if (d > 14) return { icon: '🏁', label: `Ir para a corrida (${secs}s)`, run: () => { teleport(RACE_START.x - 10, RACE_START.z + 6); } };
+    return { icon: '🏁', label: `Entrar na corrida (${secs}s)`, run: () => { NET.rj = inv.seq; NET.sendT = 0; sfx('click'); toast('🏁 Você está na corrida! Espere a largada.'); } };
+  }
+  if (d < 7.5 || (player.vehicle && player.vehicle.type === 'kart' && d < 14)) return { icon: '🏁', label: 'Corrida com amigos', run: () => {
+    if (isNight() && save.zombies) { toast('🌙 De noite a pista fecha! Volte de dia'); return; }
+    const seq = (inv ? inv.seq : 0) + 1;
+    NET.rc = `${seq}|${Math.round(srvNow() + 15000)}`; NET.rj = seq; NET.rf = ''; NET.sendT = 0;
+    sfx('buy'); toast('🏁 Você chamou os amigos para a corrida! Começa em 15 segundos.');
+  } };
+  return null;
+}
+// quem está na corrida, em ordem: cada um ganha um kart diferente
+function netRaceRacers(seq) {
+  const ids = [];
+  if (NET.rj === seq) ids.push(NET.id);
+  for (const r of NET.remotes.values()) if (r.d && r.d.rj === seq) ids.push(r.id);
+  return ids.sort().slice(0, 4);
+}
+function netRaceRivals(R) {
+  const out = [];
+  for (const r of NET.remotes.values()) {
+    if (!r.d || r.d.rj !== R.online) continue;
+    const f = typeof r.d.rf === 'string' && r.d.rf.startsWith(R.online + '|');
+    out.push({ r, name: r.name, prog: +r.d.rp || 0, done: f, time: f ? +r.d.rf.split('|')[1] : 0 });
+  }
+  return out;
+}
+function netRaceNews(R) {
+  R.told = R.told || {};
+  for (const x of netRaceRivals(R)) if (x.done && !R.told[x.r.id]) { R.told[x.r.id] = 1; toast(`🏁 ${x.name} cruzou a linha de chegada!`); }
+}
+function netRaceTick() {
+  const inv = netRaceInvite();
+  if (!inv) return;
+  const now = srvNow();
+  if (inv.seq !== NET.raceSeenSeq) { NET.raceSeenSeq = inv.seq; if (inv.by !== 'Você' && inv.at > now) { toast(`🏁 ${inv.by} chamou todo mundo para uma corrida de kart!`); sfx('buy'); } }
+  if (NET.rj !== inv.seq || race || NET.raceStarted === inv.seq) return;
+  if (now < inv.at - 3500) return;
+  NET.raceStarted = inv.seq;
+  if (now > inv.at + 5000) return; // perdeu a largada
+  const ids = netRaceRacers(inv.seq), slot = Math.max(0, ids.indexOf(NET.id));
+  const karts = [raceKart, ...rivals.map(r => r.v)], kart = karts[slot];
+  if (player.passenger) netEndRide(true);
+  if (player.vehicle !== kart) { if (player.vehicle) exitVehicle(); enterVehicle(kart); }
+  const grid = [[-4, 0], [-4, -2.8], [-4, 2.8], [-8.5, 0]][slot];
+  kart.pos.set(RACE_START.x + grid[0], 0, RACE_START.z + grid[1]); kart.heading = Math.PI / 2; kart.speed = 0;
+  camYaw = -Math.PI / 2;
+  race = { phase: 'count', t: Math.max(0.5, (inv.at - now) / 1000), time: 0, wp: 0, lap: 0, finish: [], grid: kart.pos.clone(), online: inv.seq };
+  NET.rf = ''; sfx('click');
+}
 function netTag(dt) {
   if (NET.itFreeze > 0) NET.itFreeze -= dt;
   for (const r of NET.remotes.values()) {
@@ -7234,4 +7310,4 @@ drawMinimapStatic();
 updateHUD();
 refreshMyPet();
 loop();
-window.vg = { zombies, setNight() { timeOfDay = 0.85; }, lightState, get netXmas() { return netXmas; }, NET, netLeave, POL, policeAction, startDuct, lockCell, shootBall, startClimb, get fp() { return fpOn; }, places, WASH, PAINT, paintCar, get washing() { return washing; }, FARM, farmAnimals, eggs, spawnEgg, isFreeSpot, startParty, blowCandles, get party() { return party; }, canBuildSnowman, snowmanAction, xmasOn, snowmen, snowballs, get snowCover() { return snowCover; }, buildSnowman, startRace, get race() { return race; }, rivals, raceKart, RACE_WP, camera, scene, THREE, GARDEN, plots, plant, waterPlot, harvest, plotStage, refreshPlot, addXp, STICKERS, startHide, get hideGame() { return hideGame; }, startQuiz, get quiz() { return quiz; }, petTrick, get myPet() { return myPet; }, BUS_STOPS, get taskObj() { return task; }, train, boardTrain, leaveTrain, startFireworks, fireworks, trackAt, STATIONS, startEmote, get emote() { return player.emote; }, kids2: kids, get swimming() { return swimming; }, get fishing() { return fishing; }, startFishing, DOCK, LAKE, renderer, colliders, roadSegs, rides, player, houses, vehicles, teleport, enterVehicle, coins, save, workers, kids, weather, get task() { return task; }, buildingAtTest: buildingAt, roofTops, gifts, peds, workersList: workers, newTask: () => { clearTask(); task = newTask(); if (task) setBeaconIcon(task.icon); return !!task; }, get tag() { return tagGame; }, get action() { return currentAction; }, setCam(y, p, d) { camYaw = y; camPitch = p; camDist = d; camFreeLook = -999; } };
+window.vg = { get race() { return race; }, RACE_START, RACE_LAPS, zombies, setNight() { timeOfDay = 0.85; }, lightState, get netXmas() { return netXmas; }, NET, netLeave, POL, policeAction, startDuct, lockCell, shootBall, startClimb, get fp() { return fpOn; }, places, WASH, PAINT, paintCar, get washing() { return washing; }, FARM, farmAnimals, eggs, spawnEgg, isFreeSpot, startParty, blowCandles, get party() { return party; }, canBuildSnowman, snowmanAction, xmasOn, snowmen, snowballs, get snowCover() { return snowCover; }, buildSnowman, startRace, get race() { return race; }, rivals, raceKart, RACE_WP, camera, scene, THREE, GARDEN, plots, plant, waterPlot, harvest, plotStage, refreshPlot, addXp, STICKERS, startHide, get hideGame() { return hideGame; }, startQuiz, get quiz() { return quiz; }, petTrick, get myPet() { return myPet; }, BUS_STOPS, get taskObj() { return task; }, train, boardTrain, leaveTrain, startFireworks, fireworks, trackAt, STATIONS, startEmote, get emote() { return player.emote; }, kids2: kids, get swimming() { return swimming; }, get fishing() { return fishing; }, startFishing, DOCK, LAKE, renderer, colliders, roadSegs, rides, player, houses, vehicles, teleport, enterVehicle, coins, save, workers, kids, weather, get task() { return task; }, buildingAtTest: buildingAt, roofTops, gifts, peds, workersList: workers, newTask: () => { clearTask(); task = newTask(); if (task) setBeaconIcon(task.icon); return !!task; }, get tag() { return tagGame; }, get action() { return currentAction; }, setCam(y, p, d) { camYaw = y; camPitch = p; camDist = d; camFreeLook = -999; } };
