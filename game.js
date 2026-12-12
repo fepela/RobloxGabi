@@ -2358,7 +2358,7 @@ function updateAircraftVisual(v, dt) {
   v.group.rotation.set(v.pitchV, v.heading, v.rollV);
   const fl = flyFloor(v);
   v.gear.visible = v.pos.y < fl + 3;
-  if (player.vehicle !== v && v.pos.y > fl) {
+  if (player.vehicle !== v && !v.netDriven && v.pos.y > fl) {
     // sem piloto: plana até o chão (ou até o heliponto)
     v.pos.y = Math.max(fl, v.pos.y - 7 * dt);
     if (v.def.fly === 'plane') { v.pos.x += Math.sin(v.heading) * v.speed * dt; v.pos.z += Math.cos(v.heading) * v.speed * dt; v.speed = Math.max(0, v.speed - dt * 2); }
@@ -5560,6 +5560,7 @@ function findAction() {
   if (player.slide) return null;
   { const ja = jobAction(); if (ja) return ja; }
   { const pa = policeAction(); if (pa) return pa; }
+  { const na = netAction(); if (na) return na; }
   { const ga = gardenAction(); if (ga) return ga; }
   { const fa = farmAction(); if (fa) return fa; }
   { const ra = raceAction(); if (ra) return ra; }
@@ -5585,7 +5586,7 @@ function findAction() {
   if (!player.vehicle && player.pos.y < 2) for (const c of train.cars) if (c.seats && c.x !== undefined && Math.hypot(player.pos.x - c.x, player.pos.z - c.z) < 4.6) return { icon: '🚂', label: 'Embarcar', run: () => boardTrain(c) };
   let best = null, bd = 4.5;
   for (const v of vehicles) {
-    if (v.racer) continue;
+    if (v.racer || v.netDriven) continue;
     if (Math.abs(v.pos.y - player.pos.y) > 3) continue;
     const d = v.pos.distanceTo(player.pos) - v.radius * 0.6;
     if (d < bd) { bd = d; best = v; }
@@ -6376,6 +6377,8 @@ function updateTraffic(dt) {
   for (const v of vehicles) {
     if (!v.ai) continue;
     if (player.vehicle === v) { v.ai = null; continue; }
+    if (v.netFollow && NET.on && !NET.host && NET.traffic && performance.now() - NET.trAt < 4000) continue; // segue o trânsito de quem criou a sala
+    v.netFollow = false;
     const [tx, tz] = v.ai.loop[v.ai.idx];
     const dx = tx - v.pos.x, dz = tz - v.pos.z, d = Math.hypot(dx, dz);
     if (d < 2.5) { v.ai.idx = (v.ai.idx + 1) % v.ai.loop.length; continue; }
@@ -6412,7 +6415,7 @@ function updateVehicles(dt, t) {
   spray.update(dt);
   for (const v of vehicles) {
     // veículo largado longe: depois de um tempo volta para o lugar dele (e o carro do trânsito volta a rodar)
-    if (player.vehicle !== v && !v.racer && !v.owned && v.home) {
+    if (player.vehicle !== v && !v.racer && !v.owned && v.home && !NET.on && !v.netDriven) {
       const away = Math.hypot(v.pos.x - v.home.x, v.pos.z - v.home.z) > 4 || Math.abs(v.pos.y - (v.home.y || 0)) > 1;
       const farP = Math.hypot(v.pos.x - player.pos.x, v.pos.z - player.pos.z) > 45 && Math.hypot(v.home.x - player.pos.x, v.home.z - player.pos.z) > 45;
       if (away && !v.ai && farP) v.awayT = (v.awayT || 0) + dt; else v.awayT = 0;
@@ -6622,10 +6625,21 @@ function netPayload() {
     h: +(v ? v.heading : player.heading).toFixed(2), s: v ? +Math.abs(v.speed).toFixed(1) : (player.netSpeed || 0),
     v: v ? v.type : '', c: v && v.bodyM ? '#' + v.bodyM.color.getHexString() : '', e: player.emote ? player.emote.id : '',
     d: +timeOfDay.toFixed(3), t: Date.now(),
+    vi: v && !v.owned ? vehicles.indexOf(v) : -1, it: NET.it ? 1 : 0, tg: NET.tg || 0,
   };
+  if (NET.host) {
+    o.w = weather.state;
+    // o trânsito de quem criou a sala é o trânsito de todo mundo
+    NET.trT = (NET.trT || 0) - 1;
+    if (NET.trT <= 0) {
+      NET.trT = 3; const tr = [];
+      vehicles.forEach((c, i) => { if (c.ai && i < NET.vBase) tr.push(i, +c.pos.x.toFixed(1), +c.pos.z.toFixed(1), +c.heading.toFixed(2), +c.speed.toFixed(1)); });
+      o.tr = tr.join(',');
+    }
+  }
   const ls = JSON.stringify(myLook());
   if (ls !== NET.lookStr || Date.now() - NET.sentLookAt > 20000) { o.l = ls; NET.lookStr = ls; NET.sentLookAt = Date.now(); }
-  if (NET.host) o.host = 1;
+  o.host = NET.host ? 1 : 0;
   return o;
 }
 async function netSend(keepalive = false) {
@@ -6647,6 +6661,7 @@ function netApply(kind, msg) {
 }
 function netJoin(code, host) {
   NET.code = code; NET.host = host; NET.on = true; NET.state = {}; NET.todSynced = host; NET.lookStr = '';
+  NET.vBase = vehicles.length; NET.it = false; NET.tg = 0; NET.tagN = 0;
   netSend();
   try {
     NET.es = new EventSource(netUrl('/players'));
@@ -6724,8 +6739,21 @@ function updateNet(dt) {
     if (Math.hypot(d.x - r.pos.x, d.z - r.pos.z) > 25) r.pos.set(d.x, d.y || 0, d.z);
     r.pos.x += (d.x - r.pos.x) * k; r.pos.y += ((d.y || 0) - r.pos.y) * k; r.pos.z += (d.z - r.pos.z) * k;
     r.heading = angLerp(r.heading, d.h || 0, k);
-    netCar(r, d.v, d.c);
     const g = r.rig.group;
+    // carro compartilhado: o mesmo veículo existe nos dois tablets (mesma ordem de criação)
+    let shared = null;
+    if (d.vi >= 0 && d.vi < NET.vBase) { const sv = vehicles[d.vi]; if (sv && sv.type === d.v && player.vehicle !== sv) shared = sv; }
+    if (r.shared && r.shared !== shared) { r.shared.netDriven = null; r.shared.speed = 0; }
+    r.shared = shared;
+    if (shared) {
+      if (r.car) { scene.remove(r.car.group); r.car = null; }
+      shared.netDriven = r; shared.ai = null; shared.awayT = 0;
+      shared.pos.copy(r.pos); shared.heading = r.heading; shared.speed = d.s || 0;
+      if (shared.rider || shared.type === 'kart') { g.visible = true; seatRemote(r); } else g.visible = false;
+      netItMark(r);
+      continue;
+    }
+    netCar(r, d.v, d.c);
     if (r.car) {
       r.car.pos.copy(r.pos); r.car.heading = r.heading;
       r.car.group.position.copy(r.pos); r.car.group.rotation.y = r.heading;
@@ -6740,8 +6768,96 @@ function updateNet(dt) {
       if (d.e) emotePose(r.rig, d.e, clock.elapsedTime, r.heading, r.pos.y);
       else animateRig(r.rig, d.s || 0, dt);
     }
+    netItMark(r);
   }
-  NET.badge.innerHTML = `🌐 Sala <b>${NET.code}</b> · ${NET.remotes.size + 1} ${NET.remotes.size ? 'jogadores' : 'jogador'}`;
+  netWorld(dt);
+  netTag(dt);
+  NET.badge.innerHTML = `🌐 Sala <b>${NET.code}</b> · ${NET.remotes.size + 1} ${NET.remotes.size ? 'jogadores' : 'jogador'}` + (NET.it ? ' · 🏃 <b>Você é o pegador!</b>' : '');
+}
+// ---- mesmo céu e mesmo trânsito para todos (quem criou a sala manda)
+function netHost() {
+  for (const r of NET.remotes.values()) if (r.d && r.d.host) return r;
+  return null;
+}
+function netWorld(dt) {
+  let h = netHost();
+  // se tiver dois "donos", fica o de menor código
+  if (NET.host && h && h.id < NET.id) NET.host = false;
+  // quem criou a sala saiu: depois de alguns segundos, o de menor código assume
+  if (!NET.host && !h && NET.remotes.size > 0) {
+    NET.noHostT = (NET.noHostT || 0) + dt;
+    let lowest = true; for (const id of NET.remotes.keys()) if (id < NET.id) lowest = false;
+    if (lowest && NET.noHostT > 6) { NET.host = true; NET.trT = 0; NET.noHostT = 0; }
+  } else NET.noHostT = 0;
+  if (NET.host || !h) { NET.traffic = null; return; }
+  const d = h.d;
+  if (typeof d.d === 'number') {
+    let diff = d.d - timeOfDay; if (diff > 0.5) diff -= 1; if (diff < -0.5) diff += 1;
+    if (Math.abs(diff) > 0.03) timeOfDay = (d.d + 1) % 1; else timeOfDay = (timeOfDay + diff * Math.min(1, dt * 0.8) + 1) % 1;
+  }
+  if (d.w && weather.state !== d.w) weather.state = d.w;
+  weather.t = 999;
+  if (typeof d.tr === 'string' && d.tr !== NET.trRaw) {
+    NET.trRaw = d.tr; NET.trAt = performance.now();
+    const a = d.tr.split(',').map(Number), m = new Map();
+    for (let i = 0; i + 4 < a.length; i += 5) m.set(a[i], [a[i + 1], a[i + 2], a[i + 3], a[i + 4]]);
+    NET.traffic = m;
+  }
+  if (NET.traffic && performance.now() - NET.trAt < 4000) {
+    const age = Math.min(1.5, (performance.now() - NET.trAt) / 1000 + 0.25);
+    for (const [i, [x0, z0, hd, sp]] of NET.traffic) {
+      const v = vehicles[i]; if (!v || !v.ai || v.netDriven || player.vehicle === v) continue;
+      const x = x0 + Math.sin(hd) * sp * age, z = z0 + Math.cos(hd) * sp * age; // onde o carro deve estar agora
+      if (Math.hypot(x - v.pos.x, z - v.pos.z) > 30) v.pos.set(x, 0, z);
+      // segue a posição de quem criou a sala, um pouco à frente para não ficar para trás
+      const k = Math.min(1, dt * 5); v.speed = sp;
+      v.pos.x += (x - v.pos.x) * k; v.pos.z += (z - v.pos.z) * k; v.heading = angLerp(v.heading, hd, k);
+      v.netFollow = true;
+    }
+  }
+}
+// ---- pega-pega online
+function netItMark(r) {
+  const it = !!(r.d && r.d.it);
+  if (it && !r.itTag) { r.itTag = textSprite('🏃 PEGADOR', '#ff6b6b', 1.1); r.itTag.position.y = 4.4; r.rig.group.add(r.itTag); }
+  if (r.itTag) r.itTag.visible = it;
+  if (r.itTag && r.rig.group !== r.itTag.parent) { r.rig.group.add(r.itTag); }
+}
+function netTag(dt) {
+  if (NET.itFreeze > 0) NET.itFreeze -= dt;
+  for (const r of NET.remotes.values()) {
+    const tg = r.d && r.d.tg;
+    if (r.lastTg === undefined) { r.lastTg = tg || 0; continue; }
+    if (tg && tg !== r.lastTg) {
+      r.lastTg = tg;
+      if (String(tg).split(':')[0] === NET.id) {
+        NET.it = true; NET.itFreeze = 3;
+        toast(`🏃 ${r.name} te pegou! Agora você é o pegador! Conte até 3...`); sfx('boing'); NET.sendT = 0;
+      }
+    }
+  }
+  if (!NET.it || NET.itFreeze > 0 || player.vehicle) return;
+  for (const r of NET.remotes.values()) {
+    if (r.car || r.shared || (r.d && r.d.it)) continue;
+    if (Math.hypot(r.pos.x - player.pos.x, r.pos.z - player.pos.z) < 1.8 && Math.abs(r.pos.y - player.pos.y) < 2) {
+      NET.it = false; NET.tagN++; NET.tg = r.id + ':' + NET.tagN; NET.sendT = 0;
+      toast(`🙌 Você pegou ${r.name}! Agora corre!`); sfx('yay'); mission('tag');
+      break;
+    }
+  }
+}
+function netAction() {
+  if (!NET.on || player.vehicle || NET.it) return null;
+  let anyIt = false; for (const r of NET.remotes.values()) if (r.d && r.d.it) anyIt = true;
+  if (anyIt) return null;
+  for (const r of NET.remotes.values()) {
+    if (r.car || r.shared) continue;
+    if (Math.hypot(r.pos.x - player.pos.x, r.pos.z - player.pos.z) < 3.5) return { icon: '🏃', label: `Pega-pega com ${r.name}`, run: () => {
+      NET.it = true; NET.itFreeze = 3; NET.sendT = 0;
+      toast(`🏃 Você é o pegador! Conte até 3 e vá pegar ${r.name}!`); sfx('click');
+    } };
+  }
+  return null;
 }
 function seatRemote(r) {
   const g = r.rig.group;

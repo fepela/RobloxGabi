@@ -1,6 +1,6 @@
 {
-  "v": 51,
+  "v": 52,
   "date": "12/12/2026",
-  "news": "Modo online ligado: crie uma sala e jogue com um amigo",
+  "news": "Online: mesmos carros, mesmo trânsito, mesmo céu e pega-pega com o amigo",
   "files": ["index.html", "game.js", "style.css", "sw.js", "manifest.json", "version.json", "lib/three.module.min.js", "lib/THREE-LICENSE", "icons/icon-192.png", "icons/icon-512.png"]
 }

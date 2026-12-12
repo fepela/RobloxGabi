@@ -218,3 +218,9 @@ sem perder o desempenho no tablet.
 - [x] Servidor: Firebase Realtime Database (falta o endereço do banco para ligar)
 - [x] (Versão 50) Novo nome: Mundo do Gabi, com logo de boneco de blocos inspirado no Gabi. Porta-retrato na tela inicial: toque e escolha uma foto da galeria; ela fica guardada só no tablet (nunca vai para a internet)
 - [x] (Versão 51) Modo online ligado no banco do Firebase
+
+## Sprint 26: Online com o mesmo mundo 🌐🚗 (Versão 52)
+- [x] Mesmos carros: quando o amigo pega um carro, ele sai do lugar no seu tablet e anda com ele; quando estaciona, fica onde ele deixou. Não dá para pegar o carro que o amigo está dirigindo
+- [x] Mesmo trânsito: os carros da rua andam iguais em todos os tablets (quem criou a sala comanda; se ele sair, outro assume)
+- [x] Mesmo céu: dia, noite e chuva/neve sempre iguais
+- [x] Pega-pega online: perto do amigo aparece "🏃 Pega-pega com fulano"; quem é o pegador ganha a plaquinha "🏃 PEGADOR" e conta até 3 antes de correr
