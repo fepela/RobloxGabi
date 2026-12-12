@@ -28,3 +28,9 @@ Teclado: WASD anda, Espaço pula, F soca, E entra/sai do carro, mouse arrasta a 
 2. Abra o endereço no Chrome do tablet.
 3. Menu ⋮ → **Adicionar à tela inicial** / **Instalar app**.
 4. Depois de aberto uma vez, funciona sem internet.
+
+## APK para Android
+A cada entrega, o GitHub Actions monta o APK (pasta `android/`: um app que abre o jogo, com tudo dentro, sem precisar de internet) e publica no release **apk-latest**:
+`https://github.com/fepela/RobloxGabi/releases/download/apk-latest/VilaGabi.apk`
+
+Para cada APK novo instalar por cima do anterior sem perder o progresso, a chave de assinatura fica nos *secrets* do repositório (`ANDROID_KEYSTORE_B64` e `ANDROID_KEYSTORE_PASSWORD`). Sem eles, o APK sai com uma chave provisória.
