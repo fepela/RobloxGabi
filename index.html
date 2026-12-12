@@ -59,12 +59,53 @@
     <p>Qual é o seu nome?</p>
     <input id="nameInput" maxlength="14" placeholder="Seu nome" autocomplete="off">
     <button id="playBtn">▶ JOGAR</button>
-    <div id="version">Versão 46 · 11/12/2026</div>
+    <button id="updateBtn" class="hidden">⬇️ Atualizar</button>
+    <div id="version">Versão 47 · 12/12/2026</div>
   </div>
 </div>
 
 <script type="module" src="game.js"></script>
 <script>
+// Atualização automática: consulta o último commit no GitHub e, se tiver versão nova, mostra o botão.
+(function () {
+  const REPO = 'fepela/RobloxGabi', BRANCH = 'claude/intelligent-fermi-ee1k2s';
+  const btn = document.getElementById('updateBtn');
+  const cur = parseInt((document.getElementById('version').textContent.match(/\d+/) || ['0'])[0], 10);
+  async function latest() {
+    let ref = BRANCH;
+    try {
+      const r = await fetch('https://api.github.com/repos/' + REPO + '/commits/' + encodeURIComponent(BRANCH), { cache: 'no-store' });
+      if (r.ok) ref = (await r.json()).sha;
+    } catch (e) {}
+    const r = await fetch('https://raw.githubusercontent.com/' + REPO + '/' + ref + '/version.json?t=' + Date.now(), { cache: 'no-store' });
+    const j = await r.json(); j.ref = ref; return j;
+  }
+  function doUpdate(j) {
+    btn.disabled = true; btn.textContent = '⏳ Atualizando...';
+    if (window.VilaApp) { window.VilaApp.update(j.ref, JSON.stringify(j.files || [])); return; }
+    // no navegador: limpa o cache guardado e recarrega com o código novo
+    (async () => {
+      try {
+        const regs = navigator.serviceWorker ? await navigator.serviceWorker.getRegistrations() : [];
+        for (const r of regs) await r.unregister();
+        if (window.caches) for (const k of await caches.keys()) await caches.delete(k);
+      } catch (e) {}
+      location.reload();
+    })();
+  }
+  window.vilaUpdateProgress = (n, total) => { btn.textContent = '⏳ Atualizando... ' + n + '/' + total; };
+  window.vilaUpdateDone = (ok) => {
+    if (ok) { btn.textContent = '✅ Pronto! Abrindo a versão nova...'; setTimeout(() => location.reload(), 600); }
+    else { btn.disabled = false; btn.textContent = '⚠️ Não deu certo. Tocar para tentar de novo'; }
+  };
+  if (navigator.onLine === false) return;
+  latest().then(j => {
+    if (!(j.v > cur)) return;
+    btn.textContent = '⬇️ Atualizar para a Versão ' + j.v;
+    btn.classList.remove('hidden');
+    btn.onclick = () => doUpdate(j);
+  }).catch(() => {});
+})();
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 }

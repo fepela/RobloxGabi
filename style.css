@@ -106,3 +106,8 @@ button { font-family: inherit; cursor: pointer; }
 #seedMenu { grid-template-columns: repeat(2, 76px); }
 #paintMenu { grid-template-columns: repeat(4, 76px); }
 #version { position: fixed; right: 14px; bottom: 10px; color: #ffffffcc; font: bold 15px sans-serif; text-shadow: 0 1px 3px #0006; }
+
+#updateBtn { display: block; margin: 12px auto 0; padding: 12px 22px; border: 0; border-radius: 16px; background: #ffb21e; color: #3a2400; font: bold 20px "Trebuchet MS", sans-serif; box-shadow: 0 5px 0 #c97f00; cursor: pointer; animation: updPulse 1.4s ease-in-out infinite; }
+#updateBtn.hidden { display: none; }
+#updateBtn:disabled { animation: none; opacity: .85; }
+@keyframes updPulse { 50% { transform: scale(1.06); } }

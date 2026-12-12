@@ -203,3 +203,7 @@ sem perder o desempenho no tablet.
 - [x] Novas missões e figurinhas: Trancado na cela 🔒, Grande fuga 🕳️, Cestinha 🏀 e Heliponto 🚁
 - [x] (Versão 45) Correção do personagem andando sozinho, segunda tentativa: o joystick agora usa os eventos de toque, que trazem a lista de todos os dedos na tela. Se o dedo do joystick sumir da lista, o personagem para na hora. Basta encostar ou mexer qualquer dedo na tela.
 - [x] (Versão 46) Correções do mapa e dos veículos: os morros saíram de cima das ruas e do trilho do trem nas bordas do mapa; carros do trânsito não ficam mais travados um esperando o outro no cruzamento e param atrás de carros estacionados na rua; veículos largados longe voltam sozinhos para o lugar deles depois de um tempo (e o carro do trânsito volta a rodar)
+
+## Sprint 24: App Android e atualização automática 📲 (Versão 47)
+- [x] APK para Android montado pelo GitHub Actions a cada entrega (link fixo: releases/download/apk-latest/VilaGabi.apk)
+- [x] Atualização automática: na tela inicial o jogo consulta o último commit no GitHub; se tiver versão nova aparece o botão "⬇️ Atualizar para a Versão N". No app ele baixa os arquivos novos e reabre o jogo, sem reinstalar o APK; no navegador limpa o cache e recarrega

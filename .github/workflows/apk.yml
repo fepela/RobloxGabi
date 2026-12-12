@@ -30,7 +30,7 @@ jobs:
       - name: Copiar o jogo para dentro do app
         run: |
           mkdir -p android/app/src/main/assets/www
-          cp -r index.html game.js style.css sw.js manifest.json lib icons android/app/src/main/assets/www/
+          cp -r index.html game.js style.css sw.js manifest.json version.json lib icons android/app/src/main/assets/www/
           V=$(grep -o "vilagabi-v[0-9]*" sw.js | head -1 | grep -o "[0-9]*$")
           echo "V=$V" >> "$GITHUB_ENV"
 
