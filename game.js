@@ -6599,7 +6599,7 @@ nameInput.value = save.name || '';
 // Modo online: salas com código de 4 letras, no Firebase Realtime Database (REST + eventos).
 // Sem chat: cada um vê só o nome, o boneco, os veículos e os gestos do outro.
 // ---------------------------------------------------------------------------
-const ONLINE_DB = ''; // ex.: https://vila-gabi-default-rtdb.firebaseio.com
+const ONLINE_DB = 'https://vilagabi-default-rtdb.firebaseio.com'; // banco do Firebase (salas online)
 const LOOK_KEYS = ['skin', 'hair', 'hairColor', 'shirt', 'pants', 'job', 'expr', 'shirtPattern', 'shirt2', 'accessory', 'accColor', 'shoes', 'glasses', 'glassesColor', 'shoeStyle', 'shirtStyle', 'pantsStyle', 'back'];
 const NET = {
   db: (localStorage.getItem('vilaDb') || ONLINE_DB).replace(/\/+$/, ''),
