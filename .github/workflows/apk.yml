@@ -67,7 +67,7 @@ jobs:
           cp android/app/build/outputs/apk/release/app-release.apk VilaGabi.apk
           gh release delete apk-latest -y --cleanup-tag || true
           gh release create apk-latest VilaGabi.apk --target "$GITHUB_SHA" --latest \
-            --title "Vila Gabi para Android (Versão $V)" \
+            --title "Mundo do Gabi para Android (Versão $V)" \
             --notes "Baixe o VilaGabi.apk no tablet e toque para instalar. Versão $V. Chave provisória: $KS_TMP"
 
       - name: Publicar o log se der erro

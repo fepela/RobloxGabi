@@ -216,3 +216,4 @@ sem perder o desempenho no tablet.
 - [x] Avisos "👋 fulano entrou/saiu da Vila" e etiqueta da sala no topo; "🚪 Sair da sala" nas Configurações
 - [x] Sem chat e sem lista de salas: só entra quem sabe o código
 - [x] Servidor: Firebase Realtime Database (falta o endereço do banco para ligar)
+- [x] (Versão 50) Novo nome: Mundo do Gabi, com logo de boneco de blocos inspirado no Gabi. Porta-retrato na tela inicial: toque e escolha uma foto da galeria; ela fica guardada só no tablet (nunca vai para a internet)

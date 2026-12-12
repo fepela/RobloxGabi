@@ -1,4 +1,4 @@
-// Vila Gabi — jogo de cidade offline, original, feito para tablet.
+// Mundo do Gabi — jogo de cidade offline, original, feito para tablet.
 import * as THREE from './lib/three.module.min.js';
 
 // ---------------------------------------------------------------------------
@@ -6800,7 +6800,7 @@ document.getElementById('playBtn').addEventListener('click', () => {
   started = true;
   if (save.home >= 0) goHome();
   updateHUD();
-  toast(`Bem-vindo(a) à Vila Gabi, ${save.name}! 🏙️`);
+  toast(`Bem-vindo(a) ao Mundo do Gabi, ${save.name}! 🌎`);
   try { if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {}); } catch (e) { /* ignore */ }
 });
 drawMinimapStatic();

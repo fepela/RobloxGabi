@@ -1,4 +1,4 @@
-# Vila Gabi 🏙️
+# Mundo do Gabi 🌎
 
 Jogo de cidade de faz de conta, **offline**, feito para tablet Android.
 Sem chat, sem jogadores reais, sem anúncios e sem compras.

@@ -1,6 +1,6 @@
 {
-  "v": 49,
+  "v": 50,
   "date": "12/12/2026",
-  "news": "Tela inicial com Jogar sozinho ou Jogar online (salas com código)",
+  "news": "Novo nome Mundo do Gabi, logo novo e foto na tela inicial",
   "files": ["index.html", "game.js", "style.css", "sw.js", "manifest.json", "version.json", "lib/three.module.min.js", "lib/THREE-LICENSE", "icons/icon-192.png", "icons/icon-512.png"]
 }

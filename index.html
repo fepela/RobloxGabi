@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#3aa0ff">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>Vila Gabi</title>
+<title>Mundo do Gabi</title>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="stylesheet" href="style.css">
@@ -55,7 +55,12 @@
 <!-- Start screen -->
 <div id="start">
   <div id="startCard">
-    <h1>🏙️ Vila Gabi</h1>
+    <div id="photoBox" title="Toque para escolher uma foto">
+      <img id="kidPhoto" src="icons/icon-512.png" alt="">
+      <span id="photoHint">📷</span>
+      <input type="file" id="photoInput" accept="image/*" hidden>
+    </div>
+    <h1>Mundo do Gabi</h1>
     <p>Qual é o seu nome?</p>
     <input id="nameInput" maxlength="14" placeholder="Seu nome" autocomplete="off">
     <button id="playBtn">▶ JOGAR SOZINHO</button>
@@ -67,12 +72,33 @@
     </div>
     <div id="updNews" class="hidden"></div>
     <button id="updateBtn" class="hidden">⬇️ Atualizar</button>
-    <div id="version">Versão 49 · 12/12/2026</div>
+    <div id="version">Versão 50 · 12/12/2026</div>
   </div>
 </div>
 
 <script type="module" src="game.js"></script>
 <script>
+// Foto na tela inicial: escolhida da galeria e guardada só neste aparelho (nunca vai para a internet)
+(function () {
+  const box = document.getElementById('photoBox'), img = document.getElementById('kidPhoto'), inp = document.getElementById('photoInput');
+  const saved = localStorage.getItem('vilaPhoto');
+  if (saved) { img.src = saved; box.classList.add('hasPhoto'); }
+  box.addEventListener('click', () => inp.click());
+  inp.addEventListener('change', () => {
+    const f = inp.files && inp.files[0]; if (!f) return;
+    const im = new Image(), url = URL.createObjectURL(f);
+    im.onload = () => {
+      const S = 320, c = document.createElement('canvas'); c.width = c.height = S;
+      const m = Math.min(im.width, im.height);
+      c.getContext('2d').drawImage(im, (im.width - m) / 2, (im.height - m) / 2, m, m, 0, 0, S, S);
+      const data = c.toDataURL('image/jpeg', 0.85);
+      URL.revokeObjectURL(url);
+      try { localStorage.setItem('vilaPhoto', data); } catch (e) {}
+      img.src = data; box.classList.add('hasPhoto');
+    };
+    im.src = url;
+  });
+})();
 // Atualização automática: consulta o último commit no GitHub e, se tiver versão nova, mostra o botão.
 (function () {
   const REPO = 'fepela/RobloxGabi', BRANCH = 'claude/intelligent-fermi-ee1k2s';

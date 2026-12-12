@@ -1,6 +1,6 @@
 {
-  "name": "Vila Gabi",
-  "short_name": "Vila Gabi",
+  "name": "Mundo do Gabi",
+  "short_name": "Mundo do Gabi",
   "description": "Cidade de faz de conta offline, sem chat e sem estranhos.",
   "start_url": "./index.html",
   "scope": "./",

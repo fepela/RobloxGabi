@@ -1,6 +1,9 @@
 package com.vilagabi.app;
 
 import android.app.Activity;
+import android.content.Intent;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.View;
@@ -41,6 +44,7 @@ public class MainActivity extends Activity {
     private WebView web;
     private File wwwDir;
     private volatile boolean updating = false;
+    private ValueCallback<Uri[]> fileCb; // escolher a foto da tela inicial na galeria
 
     @Override
     protected void onCreate(Bundle state) {
@@ -85,6 +89,20 @@ public class MainActivity extends Activity {
         s.setBuiltInZoomControls(false);
         s.setCacheMode(WebSettings.LOAD_NO_CACHE);
         web.addJavascriptInterface(new Bridge(), "VilaApp");
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> cb, FileChooserParams params) {
+                if (fileCb != null) fileCb.onReceiveValue(null);
+                fileCb = cb;
+                try {
+                    startActivityForResult(params.createIntent(), 77);
+                } catch (Exception e) {
+                    fileCb = null;
+                    return false;
+                }
+                return true;
+            }
+        });
 
         web.loadUrl("https://" + HOST + PREFIX + "index.html");
         hideBars();
@@ -194,6 +212,16 @@ public class MainActivity extends Activity {
         } finally {
             c.disconnect();
         }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == 77 && fileCb != null) {
+            fileCb.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data));
+            fileCb = null;
+            return;
+        }
+        super.onActivityResult(requestCode, resultCode, data);
     }
 
     // ---- tela cheia ----
