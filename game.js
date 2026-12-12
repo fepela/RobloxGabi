@@ -6122,6 +6122,9 @@ let started = false;
 const tmpV = new THREE.Vector3();
 
 function updatePlayer(dt) {
+  if (input.attack && player.vehicle && !player.vehicle.def.fly && !player.vehicle.boat) {
+    SFX.horn(); player.hornN = (player.hornN || 0) + 1;
+  }
   // input vector
   let mx = joyVec.x, my = joyVec.y;
   if (keys.KeyW || keys.ArrowUp) my -= 1;
@@ -6431,7 +6434,7 @@ function updateVehicles(dt, t) {
     if (v.boat) { v.group.position.y = 0.05 + Math.sin(t * 2 + v.pos.x) * 0.06; v.group.rotation.z = Math.sin(t * 1.6 + v.pos.z) * 0.03; v.group.rotation.x = -Math.min(0.12, Math.abs(v.speed) * 0.006); if (player.vehicle !== v) v.speed *= 0.97; }
     for (const w of v.wheels) w.rotation.x += v.speed * dt / w.position.y;
     if (v.sirens.length) {
-      const on = v.sirenOn && player.vehicle === v;
+      const on = (v.sirenOn && player.vehicle === v) || !!v.netSiren;
       const blink = Math.floor(t * 6) % 2;
       v.sirens.forEach((s, i) => s.material.emissive.set(on && (i === blink) ? s.material.color : '#000000'));
     }
@@ -6627,6 +6630,8 @@ function netPayload() {
     v: v ? v.type : '', c: v && v.bodyM ? '#' + v.bodyM.color.getHexString() : '', e: player.emote ? player.emote.id : '',
     d: +timeOfDay.toFixed(3), t: { '.sv': 'timestamp' },
     vi: v && !v.owned ? vehicles.indexOf(v) : -1, it: NET.it ? 1 : 0, tg: NET.tg || 0,
+    a: NET.atk || 0, sw: swimming ? 1 : 0, f: heldFood ? heldFood.icon : '', sr: v && v.sirenOn ? 1 : 0, hn: player.hornN || 0,
+    pt: myPet && myPet.rig.group.visible && !v ? `${save.pet}|${save.petColor || PET_DEFAULT_COLOR[save.pet]}|${(save.petName || 'Pet').slice(0, 12)}` : '',
   };
   if (NET.host) {
     o.w = weather.state; o.x = xmasOn() ? 1 : 0; o.lc = +(clock.elapsedTime % 14).toFixed(2);
@@ -6690,6 +6695,8 @@ function netLeave() {
 function netDrop(r) {
   scene.remove(r.rig.group);
   const i = nearTags.indexOf(r.tag); if (i >= 0) nearTags.splice(i, 1);
+  if (r.pet) { scene.remove(r.pet.rig.group); r.pet = null; }
+  if (r.shared) { r.shared.netDriven = null; r.shared.netSiren = false; }
   if (r.car) scene.remove(r.car.group);
 }
 function netCar(r, type, color) {
@@ -6713,6 +6720,8 @@ function netRig(r, lookStr) {
 let netPrevPos = null;
 function updateNet(dt) {
   if (!NET.on) return;
+  if (player.rig.attack > (NET.prevAtk || 0) + 0.01) { NET.atk = (NET.atk || 0) + 1; NET.sendT = 0; } // começou um soco
+  NET.prevAtk = Math.max(0, player.rig.attack);
   // velocidade do meu boneco (para a animação de andar lá do outro lado)
   if (netPrevPos) player.netSpeed = +Math.min(12, Math.hypot(player.pos.x - netPrevPos.x, player.pos.z - netPrevPos.z) / Math.max(dt, 1e-3)).toFixed(1);
   netPrevPos = { x: player.pos.x, z: player.pos.z };
@@ -6775,6 +6784,7 @@ function updateNet(dt) {
       shared.pos.copy(r.pos); shared.heading = r.heading; shared.speed = d.s || 0;
       if (shared.rider || shared.type === 'kart') { g.visible = true; seatRemote(r); } else g.visible = false;
       netItMark(r);
+      netExtras(r, dt);
       continue;
     }
     netCar(r, d.v, d.c);
@@ -6793,6 +6803,7 @@ function updateNet(dt) {
       else animateRig(r.rig, d.s || 0, dt);
     }
     netItMark(r);
+    netExtras(r, dt);
   }
   netWorld(dt);
   netTag(dt);
@@ -6848,6 +6859,75 @@ function netItMark(r) {
   if (it && !r.itTag) { r.itTag = textSprite('🏃 PEGADOR', '#ff6b6b', 1.1); r.itTag.position.y = 4.4; r.rig.group.add(r.itTag); }
   if (r.itTag) r.itTag.visible = it;
   if (r.itTag && r.rig.group !== r.itTag.parent) { r.rig.group.add(r.itTag); }
+}
+// ---- o boneco do amigo: soco, natação, comida, sirene, buzina, cor do carro e o pet dele
+function netPaint(v, c) {
+  if (!v || !v.bodyM || !c || '#' + v.bodyM.color.getHexString() === c) return;
+  if (!v.ownPaint) {
+    const own = v.bodyM.clone(), old = v.bodyM;
+    v.group.traverse(o => { if (o.isMesh && o.material === old) o.material = own; });
+    v.bodyM = own; v.ownPaint = true;
+  }
+  v.bodyM.color.set(c);
+}
+function netExtras(r, dt) {
+  const d = r.d, rig = r.rig, t = clock.elapsedTime;
+  if (r.la === undefined) { r.la = d.a; r.lhn = d.hn; }
+  if (d.a !== r.la) { r.la = d.a; rig.attack = 0.3; }
+  const car = r.shared || r.car;
+  // buzina e sirene
+  if (d.hn !== r.lhn) {
+    r.lhn = d.hn;
+    const dist = Math.hypot(r.pos.x - player.pos.x, r.pos.z - player.pos.z);
+    if (dist < 45) { const vol = 0.06 * (1 - dist / 45); tone(392, 0.35, 'sawtooth', vol); tone(494, 0.35, 'sawtooth', vol * 0.8); }
+  }
+  if (car) {
+    car.netSiren = !!d.sr;
+    if (r.car && r.car.sirens && r.car.sirens.length) { const blink = Math.floor(t * 6) % 2; r.car.sirens.forEach((s, i) => s.material.emissive.set(d.sr && i === blink ? s.material.color : '#000000')); }
+    if (d.c) netPaint(car, d.c);
+  }
+  // nadando
+  if (d.sw && !car) {
+    rig.group.position.y = r.pos.y - 0.95 + Math.sin(t * 3) * 0.05;
+    rig.armL.rotation.x = Math.sin(t * 6) * 2.6 - 0.4; rig.armR.rotation.x = Math.sin(t * 6 + Math.PI) * 2.6 - 0.4;
+  }
+  // comida na mão
+  if ((d.f || '') !== (r.foodIcon || '')) {
+    if (r.food) { rig.armR.remove(r.food); r.food = null; }
+    r.foodIcon = d.f || '';
+    if (d.f) { r.food = textSprite(d.f, '#fff', 0.9); r.food.material.depthTest = true; r.food.position.set(0, -1.15, 0.35); rig.armR.add(r.food); }
+  }
+  if (r.food && r.food.parent !== rig.armR) rig.armR.add(r.food);
+  if (r.food) rig.armR.rotation.x = -1.2 + Math.sin(t * 8) * 0.25;
+  // o pet do amigo
+  if ((d.pt || '') !== (r.ptStr || '')) {
+    if (r.pet) { scene.remove(r.pet.rig.group); const k = nearTags.indexOf(r.pet.tag); if (k >= 0) nearTags.splice(k, 1); r.pet = null; }
+    r.ptStr = d.pt || '';
+    const [type, color, name] = r.ptStr.split('|');
+    if (type && PET_DEFAULT_COLOR[type] !== undefined) {
+      const prig = makePet(type, color || PET_DEFAULT_COLOR[type]);
+      const tag = textSprite(name || 'Pet', '#ffe066', 0.7); tag.position.y = 2.0; prig.group.add(tag); nearTags.push(tag);
+      r.pet = { rig: prig, tag, type, pos: r.pos.clone().add(new THREE.Vector3(1.5, 0, 1.5)), heading: 0, phase: 0 };
+    }
+  }
+  if (r.pet) {
+    const pt = r.pet, pr = pt.rig;
+    pr.group.visible = !car;
+    const fx = Math.sin(r.heading), fz = Math.cos(r.heading);
+    const tx = r.pos.x - fx * 1.6 + fz * 0.9, tz = r.pos.z - fz * 1.6 - fx * 0.9;
+    const dx = tx - pt.pos.x, dz = tz - pt.pos.z, dd = Math.hypot(dx, dz);
+    let speed = 0;
+    if (dd > 25) pt.pos.set(tx, 0, tz);
+    else if (dd > 0.4) { speed = Math.min(11, dd * 3); pt.pos.x += dx / dd * speed * dt; pt.pos.z += dz / dd * speed * dt; pt.heading = angLerp(pt.heading, Math.atan2(dx, dz), Math.min(1, dt * 8)); }
+    pt.phase += dt * (speed > 0 ? speed * 2.2 : 3);
+    const fly = pt.type === 'dragao' ? 0.8 + Math.sin(t * 2.5) * 0.25 : 0;
+    const hop = speed > 0 ? Math.abs(Math.sin(pt.phase)) * (pr.biped ? 0.1 : 0.18) : 0;
+    pr.group.position.set(pt.pos.x, (r.pos.y > 1 ? r.pos.y : 0) + hop + fly, pt.pos.z); pr.group.rotation.y = pt.heading;
+    const sw = speed > 0 ? Math.sin(pt.phase) * 0.7 : 0;
+    pr.legs.forEach((l, i) => { l.rotation.x = (i % 2 ? -sw : sw) * (fly ? 0.2 : 1); });
+    if (pr.extras.tail) pr.extras.tail.rotation.y = Math.sin(t * 7) * 0.5;
+    pr.extras.wings.forEach((w, i) => { w.rotation.z = (i ? -1 : 1) * Math.sin(t * (speed > 0 ? 14 : 3)) * 0.4; });
+  }
 }
 function netTag(dt) {
   if (NET.itFreeze > 0) NET.itFreeze -= dt;

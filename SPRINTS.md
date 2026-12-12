@@ -228,3 +228,4 @@ sem perder o desempenho no tablet.
 ## Sprint 27: Online ainda mais sincronizado 🌐 (Versões 53 em diante)
 - [x] (Versão 53) Semáforos iguais em todos os tablets (relógio de quem criou a sala); Natal/neve segue quem criou a sala; bonecos dos amigos andam mais suaves (prevê o movimento pela velocidade); jogador que fechou o jogo sem sair não aparece mais como "fantasma" e é apagado do servidor; se dois entram no mesmo carro ao mesmo tempo, fica quem entrou primeiro
 - [x] (Versão 54) Menu lateral rola com o dedo quando não cabe na tela (celular); carro que o amigo larga fica exatamente onde ele deixou
+- [x] (Versão 55) Boneco do amigo mais fiel: o pet dele segue ele, aparecem o soco, a natação e a comida na mão; a sirene da viatura pisca, a buzina toca (novo: o botão 👊 buzina dentro do carro) e a cor que ele pintou no carro aparece igual
