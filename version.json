@@ -1,6 +1,6 @@
 {
-  "v": 55,
+  "v": 56,
   "date": "12/12/2026",
-  "news": "Online: o amigo aparece com o pet, soco, natação, comida, sirene, buzina e cor do carro",
+  "news": "Online: carona no carro do amigo e bola de basquete compartilhada",
   "files": ["index.html", "game.js", "style.css", "sw.js", "manifest.json", "version.json", "lib/three.module.min.js", "lib/THREE-LICENSE", "icons/icon-192.png", "icons/icon-512.png"]
 }

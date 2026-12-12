@@ -5411,7 +5411,9 @@ function policeAction() {
   if (p.y > POL.H && p.y < POL.H + 2 && Math.hypot(p.x - L.x, p.z - L.z) < 2.2) return { icon: '🪜', label: 'Descer a escada', run: () => startClimb(false) };
   const b = POL.ball;
   if (b.held) return inCourt(p.x, p.z) ? { icon: '🏀', label: 'Arremessar', run: shootBall } : null;
-  if (!b.flight && p.y < 3 && Math.hypot(p.x - b.pos.x, p.z - b.pos.z) < 2.3) return { icon: '🏀', label: 'Pegar a bola', run: () => { b.held = true; b.vel.set(0, 0, 0); sfx('pop'); toast('🏀 Leve até a cesta e aperte Arremessar!'); } };
+  const grab = () => { b.held = true; b.heldBy = null; b.flight = null; b.vel.set(0, 0, 0); sfx('pop'); ballEvent('h'); };
+  if (b.heldBy) { if (p.y < 3 && Math.hypot(p.x - b.pos.x, p.z - b.pos.z) < 2.0) return { icon: '🏀', label: `Roubar a bola`, run: () => { grab(); toast('🏀 Roubou a bola! Corre pra cesta!'); } }; return null; }
+  if (!b.flight && p.y < 3 && Math.hypot(p.x - b.pos.x, p.z - b.pos.z) < 2.3) return { icon: '🏀', label: 'Pegar a bola', run: () => { grab(); toast('🏀 Leve até a cesta e aperte Arremessar!'); } };
   return null;
 }
 // ---- fuga pelo duto de ventilação
@@ -5487,11 +5489,50 @@ function shootBall() {
   const T = 0.75 + d * 0.04, G = 18;
   b.held = false; b.pos.copy(from);
   b.vel.set((to.x - from.x) / T, (to.y - from.y) / T + 0.5 * G * T, (to.z - from.z) / T);
-  b.flight = { t: 0, T, ok, hp, three: d > 6.6 };
-  sfx('jump');
+  b.flight = { t: 0, T, ok, hp, three: d > 6.6, mine: true };
+  sfx('jump'); ballEvent('f');
+}
+// ---- bola compartilhada no online: cada ação (pegar, arremessar) ganha um número; a mais nova vale para todos
+function ballEvent(st) {
+  if (!NET.on) return;
+  const b = POL.ball, f = b.flight;
+  const seq = (NET.bTop ? NET.bTop.seq : 0) + 1;
+  NET.bTop = { seq, id: NET.id };
+  const n = (x) => +x.toFixed(2);
+  NET.bb = [seq, st, n(b.pos.x), n(b.pos.y), n(b.pos.z), n(b.vel.x), n(b.vel.y), n(b.vel.z), f ? n(f.T) : 0, f && f.ok ? 1 : 0, f ? POL.hoops.indexOf(f.hp) : 0, f && f.three ? 1 : 0].join('|');
+  NET.sendT = 0;
+}
+function netBallSync() {
+  let best = null;
+  for (const r of NET.remotes.values()) {
+    if (!r.d || typeof r.d.bb !== 'string' || !r.d.bb) continue;
+    const a = r.d.bb.split('|'), seq = +a[0];
+    const top = NET.bTop || { seq: 0, id: '' };
+    if (seq > top.seq || (seq === top.seq && r.id < top.id)) if (!best || seq > best.seq) best = { seq, a, r };
+  }
+  if (!best) return;
+  NET.bTop = { seq: best.seq, id: best.r.id };
+  const b = POL.ball, a = best.a, r = best.r;
+  if (b.held) toast(`🏀 ${r.name} pegou a bola!`);
+  b.held = false; b.heldBy = null; b.flight = null;
+  if (a[1] === 'h') b.heldBy = r;
+  else {
+    b.pos.set(+a[2], +a[3], +a[4]); b.vel.set(+a[5], +a[6], +a[7]);
+    if (a[1] === 'f') b.flight = { t: 0, T: +a[8], ok: a[9] === '1', hp: POL.hoops[+a[10]] || POL.hoops[0], three: a[11] === '1', mine: false, by: r.name };
+  }
 }
 function updateBall(dt, t) {
   const b = POL.ball, G = 18;
+  if (b.heldBy) { // a bola está na mão do amigo
+    const r = b.heldBy;
+    if (!NET.on || !NET.remotes.has(r.id)) { b.heldBy = null; b.pos.set(POL.court.cx, 0.24, POL.court.cz); b.vel.set(0, 0, 0); }
+    else {
+      const moving = (r.d && r.d.s > 0.5);
+      b.pos.set(r.pos.x + Math.sin(r.heading) * 0.55 + Math.cos(r.heading) * 0.35, r.pos.y + (moving ? 0.25 + Math.abs(Math.sin(t * 7)) * 1.0 : 1.3), r.pos.z + Math.cos(r.heading) * 0.55 - Math.sin(r.heading) * 0.35);
+      b.m.position.copy(b.pos); b.m.visible = true;
+      return;
+    }
+  }
   if (b.held) {
     const p = player.pos;
     const moving = b.lastP ? Math.hypot(p.x - b.lastP.x, p.z - b.lastP.z) > dt * 1.5 : false;
@@ -5512,9 +5553,13 @@ function updateBall(dt, t) {
       if (fl.ok) {
         b.pos.set(h.x, h.y, h.z); b.vel.set(0, -2.5, 0);
         h.swish = 0.5;
+        poof(new THREE.Vector3(h.x, h.y, h.z), '#ff8a2a', 10);
+        if (!fl.mine) { if (dist < 60) { sfx('yay'); toast(fl.three ? `🏀 ${fl.by} fez uma cesta de 3 pontos!` : `🏀 Cesta do(a) ${fl.by}!`); } }
+        else {
         POL.score++; save.coins += 1; persist(); updateHUD(); mission('hoop');
-        sfx('yay'); poof(new THREE.Vector3(h.x, h.y, h.z), '#ff8a2a', 10);
+        sfx('yay');
         toast(fl.three ? `🏀 CESTA DE 3 PONTOS! +1 🪙 (${POL.score})` : `🏀 Cesta! +1 🪙 (${POL.score})`);
+        }
       } else {
         const ax = b.pos.x - h.x, az = b.pos.z - h.z, l = Math.hypot(ax, az) || 1;
         b.vel.set(ax / l * 3.2, 3.5, az / l * 3.2); tone(180, 0.08, 'square', 0.12);
@@ -5556,6 +5601,7 @@ function findAction() {
   if (player.train) return { icon: '🚶', label: 'Descer', run: leaveTrain };
   { const pa = paintAction(); if (pa) return pa; }
   if (player.vehicle) return { icon: '🚪', label: 'Sair', run: exitVehicle };
+  if (player.passenger) return { icon: '🚪', label: 'Descer do carro', run: () => netEndRide(true) };
   if (player.ride) return { icon: '🚪', label: 'Descer', run: stopRide };
   if (player.movie) return { icon: '🚪', label: 'Sair do filme', run: stopMovie };
   if (player.slide) return null;
@@ -5771,6 +5817,7 @@ function teleport(x, z) {
   if (player.ride) stopRide();
   if (player.movie) stopMovie();
   player.slide = null; player.duct = null; player.climb = null;
+  if (player.passenger) { player.passenger = null; player.rig.group.visible = true; }
   player.pos.set(x, 0, z); player.vy = 0;
   resolveCircle(player.pos, 0.6);
   // face the nearest building, with the camera behind the player
@@ -6185,6 +6232,7 @@ function updatePlayer(dt) {
     return;
   }
   if (updateSleep(dt)) return;
+  if (netRide(dt)) return;
   if (updateDuct(dt) || updateClimb(dt)) { if (player.duct) player.rig.group.position.copy(player.pos); return; }
   if (updateMovie(dt, mag)) return;
   if (updateSlide(dt)) return;
@@ -6631,7 +6679,8 @@ function netPayload() {
     d: +timeOfDay.toFixed(3), t: { '.sv': 'timestamp' },
     vi: v && !v.owned ? vehicles.indexOf(v) : -1, it: NET.it ? 1 : 0, tg: NET.tg || 0,
     a: NET.atk || 0, sw: swimming ? 1 : 0, f: heldFood ? heldFood.icon : '', sr: v && v.sirenOn ? 1 : 0, hn: player.hornN || 0,
-    pt: myPet && myPet.rig.group.visible && !v ? `${save.pet}|${save.petColor || PET_DEFAULT_COLOR[save.pet]}|${(save.petName || 'Pet').slice(0, 12)}` : '',
+    pg: player.passenger ? player.passenger.id : '', bb: NET.bb || '',
+    pt: myPet && myPet.rig.group.visible && !v && !player.passenger ? `${save.pet}|${save.petColor || PET_DEFAULT_COLOR[save.pet]}|${(save.petName || 'Pet').slice(0, 12)}` : '',
   };
   if (NET.host) {
     o.w = weather.state; o.x = xmasOn() ? 1 : 0; o.lc = +(clock.elapsedTime % 14).toFixed(2);
@@ -6670,6 +6719,7 @@ function netApply(kind, msg) {
 }
 function netJoin(code, host) {
   NET.code = code; NET.host = host; NET.on = true; NET.state = {}; NET.todSynced = host; NET.lookStr = '';
+  NET.bb = ''; NET.bTop = null; POL.ball.heldBy = null;
   NET.vBase = vehicles.length; NET.it = false; NET.tg = 0; NET.tagN = 0; NET.swept = {}; NET.srvT = 0;
   netSend();
   try {
@@ -6688,6 +6738,7 @@ function netLeave() {
   try { fetch(netUrl('/players/' + NET.id), { method: 'DELETE', keepalive: true }); } catch (e) { /* ignora */ }
   if (NET.es) NET.es.close();
   NET.on = false; NET.es = null; netXmas = null;
+  if (player.passenger) { player.passenger = null; player.rig.group.visible = true; }
   for (const r of NET.remotes.values()) netDrop(r);
   NET.remotes.clear();
   if (NET.badge) NET.badge.classList.add('hidden');
@@ -6696,6 +6747,7 @@ function netDrop(r) {
   scene.remove(r.rig.group);
   const i = nearTags.indexOf(r.tag); if (i >= 0) nearTags.splice(i, 1);
   if (r.pet) { scene.remove(r.pet.rig.group); r.pet = null; }
+  if (r.pgTag) scene.remove(r.pgTag);
   if (r.shared) { r.shared.netDriven = null; r.shared.netSiren = false; }
   if (r.car) scene.remove(r.car.group);
 }
@@ -6770,6 +6822,8 @@ function updateNet(dt) {
     r.pos.x += (tx - r.pos.x) * k; r.pos.y += ((d.y || 0) - r.pos.y) * k; r.pos.z += (tz - r.pos.z) * k;
     r.heading = angLerp(r.heading, d.h || 0, k);
     const g = r.rig.group;
+    if (d.pg) { netShowPassenger(r); continue; }
+    if (r.pgTag) r.pgTag.visible = false;
     // carro compartilhado: o mesmo veículo existe nos dois tablets (mesma ordem de criação)
     let shared = null;
     if (player.vehicle && d.vi >= 0 && vehicles[d.vi] === player.vehicle && r.id < NET.id) {
@@ -6807,6 +6861,7 @@ function updateNet(dt) {
   }
   netWorld(dt);
   netTag(dt);
+  netBallSync();
   NET.badge.innerHTML = `🌐 Sala <b>${NET.code}</b> · ${NET.remotes.size + 1} ${NET.remotes.size ? 'jogadores' : 'jogador'}` + (NET.it ? ' · 🏃 <b>Você é o pegador!</b>' : '');
 }
 // ---- mesmo céu e mesmo trânsito para todos (quem criou a sala manda)
@@ -6929,6 +6984,48 @@ function netExtras(r, dt) {
     pr.extras.wings.forEach((w, i) => { w.rotation.z = (i ? -1 : 1) * Math.sin(t * (speed > 0 ? 14 : 3)) * 0.4; });
   }
 }
+// ---- carona: vou no carro do amigo
+function netStartRide(r) {
+  stopEmote();
+  player.passenger = { id: r.id, name: r.name };
+  player.rig.group.visible = false; NET.sendT = 0;
+  sfx('door'); toast(`🚗 Carona com ${r.name}! Aperte "Descer do carro" para sair.`);
+}
+function netEndRide(manual) {
+  const ps = player.passenger; if (!ps) return;
+  player.passenger = null; player.rig.group.visible = true; NET.sendT = 0;
+  const r = NET.remotes.get(ps.id), car = netCarOf(r);
+  if (car) {
+    const side = new THREE.Vector3(Math.cos(car.heading), 0, -Math.sin(car.heading));
+    player.pos.copy(car.pos).addScaledVector(side, -(car.def.wid / 2 + 1.2));
+    if (car.pos.y > (car.def.fly ? flyFloor(car) : 0) + 1.5) { player.pos.y = car.pos.y - 1; player.parachute = true; player.vy = 0; player.onGround = false; toast('🪂 Paraquedas aberto!'); }
+    else player.pos.y = car.pos.y;
+  }
+  resolveCircle(player.pos, 0.6, true);
+  sfx('door'); if (!manual) toast(`🚗 ${ps.name} desceu do carro.`);
+}
+function netRide(dt) {
+  const ps = player.passenger; if (!ps) return false;
+  const r = NET.on ? NET.remotes.get(ps.id) : null, car = netCarOf(r);
+  if (!car) { netEndRide(false); return false; }
+  player.pos.copy(car.pos); player.vy = 0; player.onGround = true;
+  player.heading = car.heading;
+  player.rig.group.visible = false; player.rig.group.position.copy(car.pos);
+  if (camTouches.size === 0 && camFreeLook > 1.5) camYaw = angLerp(camYaw, car.heading + Math.PI, Math.min(1, dt * 1.8));
+  camFreeLook += dt;
+  return true;
+}
+// quem está de carona aparece só com o nome em cima do carro (o boneco não cabe dentro)
+function netShowPassenger(r) {
+  r.rig.group.visible = false;
+  let car = null;
+  if (r.d.pg === NET.id && player.vehicle) car = player.vehicle;
+  else car = netCarOf(NET.remotes.get(r.d.pg));
+  if (!r.pgTag) { r.pgTag = textSprite(`🚗 ${r.name}`, '#bfe6ff', 0.9); scene.add(r.pgTag); }
+  r.pgTag.visible = !!car;
+  if (car) r.pgTag.position.set(car.pos.x, car.pos.y + (car.def.hgt || 1.6) + 1.4, car.pos.z);
+  if (r.pet) r.pet.rig.group.visible = false;
+}
 function netTag(dt) {
   if (NET.itFreeze > 0) NET.itFreeze -= dt;
   for (const r of NET.remotes.values()) {
@@ -6952,8 +7049,15 @@ function netTag(dt) {
     }
   }
 }
+function netCarOf(r) { return r && (r.shared || r.car); }
 function netAction() {
-  if (!NET.on || player.vehicle || NET.it) return null;
+  if (!NET.on || player.vehicle || player.passenger) return null;
+  for (const r of NET.remotes.values()) {
+    const car = netCarOf(r);
+    if (!car || car.rider || car.type === 'kart' || (r.d && r.d.pg)) continue;
+    if (Math.hypot(car.pos.x - player.pos.x, car.pos.z - player.pos.z) < car.radius + 2.2 && Math.abs(car.pos.y - player.pos.y) < 2.5) return { icon: '🚗', label: `Carona com ${r.name}`, run: () => netStartRide(r) };
+  }
+  if (NET.it) return null;
   let anyIt = false; for (const r of NET.remotes.values()) if (r.d && r.d.it) anyIt = true;
   if (anyIt) return null;
   for (const r of NET.remotes.values()) {
