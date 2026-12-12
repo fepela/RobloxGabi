@@ -207,3 +207,4 @@ sem perder o desempenho no tablet.
 ## Sprint 24: App Android e atualização automática 📲 (Versão 47)
 - [x] APK para Android montado pelo GitHub Actions a cada entrega (link fixo: releases/download/apk-latest/VilaGabi.apk)
 - [x] Atualização automática: na tela inicial o jogo consulta o último commit no GitHub; se tiver versão nova aparece o botão "⬇️ Atualizar para a Versão N". No app ele baixa os arquivos novos e reabre o jogo, sem reinstalar o APK; no navegador limpa o cache e recarrega
+- [x] (Versão 48) Depois de atualizar, a tela inicial mostra "✅ Jogo atualizado para a Versão N!" com as novidades. O bump.sh recebe o texto das novidades: ./bump.sh "texto"

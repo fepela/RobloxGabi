@@ -111,3 +111,5 @@ button { font-family: inherit; cursor: pointer; }
 #updateBtn.hidden { display: none; }
 #updateBtn:disabled { animation: none; opacity: .85; }
 @keyframes updPulse { 50% { transform: scale(1.06); } }
+#updNews { margin: 12px auto 0; padding: 10px 16px; border-radius: 14px; background: #e3f9e5; color: #17602a; font: bold 18px "Trebuchet MS", sans-serif; max-width: 360px; }
+#updNews small, #updateBtn small { font-weight: normal; font-size: 14px; }

@@ -1,5 +1,6 @@
 {
-  "v": 47,
+  "v": 48,
   "date": "12/12/2026",
+  "news": "Aviso de atualização com as novidades de cada versão",
   "files": ["index.html", "game.js", "style.css", "sw.js", "manifest.json", "version.json", "lib/three.module.min.js", "lib/THREE-LICENSE", "icons/icon-192.png", "icons/icon-512.png"]
 }

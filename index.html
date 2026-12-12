@@ -59,8 +59,9 @@
     <p>Qual é o seu nome?</p>
     <input id="nameInput" maxlength="14" placeholder="Seu nome" autocomplete="off">
     <button id="playBtn">▶ JOGAR</button>
+    <div id="updNews" class="hidden"></div>
     <button id="updateBtn" class="hidden">⬇️ Atualizar</button>
-    <div id="version">Versão 47 · 12/12/2026</div>
+    <div id="version">Versão 48 · 12/12/2026</div>
   </div>
 </div>
 
@@ -80,6 +81,19 @@
     const r = await fetch('https://raw.githubusercontent.com/' + REPO + '/' + ref + '/version.json?t=' + Date.now(), { cache: 'no-store' });
     const j = await r.json(); j.ref = ref; return j;
   }
+  // depois de atualizar: mostra o aviso com as novidades (compara com a última versão aberta neste aparelho)
+  try {
+    const last = parseInt(localStorage.getItem('vilaLastV') || '0', 10);
+    localStorage.setItem('vilaLastV', String(cur));
+    if ((last && cur > last) || (!last && window.VilaApp)) { // (sem registro no app = veio da versão 47, que não guardava)
+      const n = document.getElementById('updNews');
+      n.textContent = '✅ Jogo atualizado para a Versão ' + cur + '!';
+      n.classList.remove('hidden');
+      fetch('version.json?t=' + Date.now(), { cache: 'no-store' }).then(r => r.json()).then(v => {
+        if (v.news) { const sm = document.createElement('small'); sm.textContent = '🆕 ' + v.news; n.appendChild(document.createElement('br')); n.appendChild(sm); }
+      }).catch(() => {});
+    }
+  } catch (e) {}
   function doUpdate(j) {
     btn.disabled = true; btn.textContent = '⏳ Atualizando...';
     if (window.VilaApp) { window.VilaApp.update(j.ref, JSON.stringify(j.files || [])); return; }
@@ -101,7 +115,7 @@
   if (navigator.onLine === false) return;
   latest().then(j => {
     if (!(j.v > cur)) return;
-    btn.textContent = '⬇️ Atualizar para a Versão ' + j.v;
+    btn.innerHTML = '⬇️ Atualizar para a Versão ' + j.v + (j.news ? '<br><small>🆕 ' + String(j.news).replace(/[<>&]/g, '') + '</small>' : '');
     btn.classList.remove('hidden');
     btn.onclick = () => doUpdate(j);
   }).catch(() => {});
