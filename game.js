@@ -3482,6 +3482,7 @@ function updateTag(dt) {
 }
 function updateKids(dt) {
   for (const k of kids) {
+    if (flyTick(k, dt)) continue;
     if (k.hurt) { k.rig.group.position.copy(k.pos); animateRig(k.rig, 0, dt); k.rig.legL.rotation.x = k.rig.legR.rotation.x = -1.2; k.rig.group.position.y = -0.5; if (k.bubbleT > 0) k.bubbleT = 3; continue; }
     const pdx = player.pos.x - k.pos.x, pdz = player.pos.z - k.pos.z, pd = Math.hypot(pdx, pdz);
     if (k.emote) {
@@ -3709,6 +3710,7 @@ const STICKERS = [
   ['festa', '🥳', 'Festeiro', 'candles', 1], ['festa5', '🎂', 'Rei da festa', 'candles', 5],
   ['ovos', '🥚', 'Catador de ovos', 'egg', 10], ['leite', '🥛', 'Leiteiro', 'milk', 3], ['bichos', '🐄', 'Amigo dos bichos', 'farmpet', 15],
   ['lavar', '🫧', 'Carro brilhando', 'wash', 3], ['pintar', '🎨', 'Artista', 'paint', 5],
+  ['voo', '🤸', 'Voo livre (de brincadeira!)', 'fly_npc', 10],
   ['cela', '🔒', 'Trancado na cela', 'cell', 1], ['fuga', '🕳️', 'Grande fuga', 'escape', 3],
   ['cesta', '🏀', 'Cestinha', 'hoop', 10], ['heli', '🚁', 'Heliponto', 'helipad', 1],
 ];
@@ -3792,6 +3794,7 @@ function updatePeds(dt) {
   for (const p of peds) {
     p.rig.group.visible = !night && p.near !== false;
     if (night) continue;
+    if (flyTick(p, dt)) continue;
     const pd = Math.hypot(player.pos.x - p.pos.x, player.pos.z - p.pos.z);
     p.chatCd -= dt;
     if (pd < 6 && p.chatCd <= 0) { p.chatCd = rand(12, 25); sayOver(p, randOf(PED_LINES)); p.wait = 1.5; }
@@ -5607,6 +5610,113 @@ function flyFloor(v) {
   const b = buildingAt(v.pos.x, v.pos.z);
   return b && b.helipad && v.pos.y >= b.h - 0.6 ? b.h + 0.5 : 0;
 }
+// ---------------------------------------------------------------------------
+// Colisões dos veículos: com as construções, entre eles e atropelamento (sem machucar ninguém)
+// ---------------------------------------------------------------------------
+const _vc = new THREE.Vector3();
+let bonkCd = 0;
+function vehicleCircles(v) { // o veículo vira uma fileira de círculos do para-choque da frente ao de trás
+  const L = v.def.len || 2, W = v.def.wid || 1.2, r = W / 2 + 0.15;
+  const n = Math.max(1, Math.round(L / W)), s = Math.sin(v.heading), c = Math.cos(v.heading), out = [];
+  for (let i = 0; i < n; i++) { const off = n === 1 ? 0 : -(L / 2 - r) + i * ((L - 2 * r) / (n - 1)); out.push([v.pos.x + s * off, v.pos.z + c * off]); }
+  return { pts: out, r };
+}
+function bonk(v, hard) {
+  const sp = Math.abs(v.speed);
+  v.speed = hard ? -v.speed * 0.3 : v.speed * 0.6;
+  if (sp > 3 && bonkCd <= 0) { bonkCd = 0.45; tone(110, 0.14, 'square', 0.09); tone(70, 0.2, 'triangle', 0.08, 0.03); }
+}
+function vehicleWorldHit(v, prev) {
+  const { pts, r } = vehicleCircles(v);
+  let px = 0, pz = 0, hit = false, inB = false;
+  for (const [x, z] of pts) {
+    _vc.set(x, 0, z);
+    if (resolveCircle(_vc, r)) {
+      hit = true;
+      const dx = _vc.x - x, dz = _vc.z - z;
+      if (Math.abs(dx) > Math.abs(px)) px = dx;
+      if (Math.abs(dz) > Math.abs(pz)) pz = dz;
+    }
+    const bb = buildingAt(x, z); if (bb && bb.kind !== 'garage') inB = true;
+  }
+  // pontas dos para-choques: carro não entra pela porta dos prédios
+  const hl = (v.def.len || 2) / 2, sx = Math.sin(v.heading) * hl, sz = Math.cos(v.heading) * hl;
+  for (const k of [1, -1]) { const bb = buildingAt(v.pos.x + sx * k, v.pos.z + sz * k); if (bb && bb.kind !== 'garage') inB = true; }
+  if (inB) { v.pos.copy(prev); bonk(v, true); return; }
+  if (hit) {
+    v.pos.x += px; v.pos.z += pz;
+    const fwd = Math.sin(v.heading) * px + Math.cos(v.heading) * pz; // empurrão contra a direção = bateu de frente
+    bonk(v, fwd * Math.sign(v.speed || 1) < -0.05);
+  }
+}
+function vehicleBump(v) {
+  if (v.boat || (v.def.fly && v.pos.y > 1)) return;
+  const A = vehicleCircles(v);
+  for (const o of vehicles) {
+    if (o === v || o.boat || !o.group.visible || (o.def.fly && o.pos.y > 1) || Math.abs(o.pos.y - v.pos.y) > 2) continue;
+    if (Math.abs(o.pos.x - v.pos.x) > 14 || Math.abs(o.pos.z - v.pos.z) > 14) continue;
+    const B = vehicleCircles(o); let best = null;
+    for (const a of A.pts) for (const b of B.pts) {
+      const dx = a[0] - b[0], dz = a[1] - b[1], d = Math.hypot(dx, dz), m = A.r + B.r;
+      if (d < m && d > 1e-4 && (!best || m - d > best.o)) best = { o: m - d, nx: dx / d, nz: dz / d };
+    }
+    if (!best) continue;
+    const movable = !o.ai && !o.netDriven && !o.racer && !o.def.fly && o !== raceKart;
+    const share = movable ? 0.5 : 1;
+    v.pos.x += best.nx * best.o * share; v.pos.z += best.nz * best.o * share;
+    if (movable) {
+      o.pos.x -= best.nx * best.o * (1 - share); o.pos.z -= best.nz * best.o * (1 - share);
+      const push = Math.min(6, Math.abs(v.speed) * 0.6);
+      if (push > 0.5) o.slide = { x: -best.nx * push, z: -best.nz * push };
+    }
+    const ahead = -(Math.sin(v.heading) * best.nx + Math.cos(v.heading) * best.nz); // > 0: o outro está na frente
+    if (ahead * Math.sign(v.speed || 1) > 0.3) bonk(v, true); else v.speed *= 0.9;
+  }
+}
+// atropelamento de brincadeira: a pessoa sai voando, cai e levanta rindo; o zumbi vira fumaça
+function vehicleHits(v, px, pz, pad = 0.35) {
+  const dx = px - v.pos.x, dz = pz - v.pos.z, s = Math.sin(v.heading), c = Math.cos(v.heading);
+  const lz = dx * s + dz * c, lx = dx * c - dz * s;
+  return Math.abs(lx) < (v.def.wid || 1.2) / 2 + pad && Math.abs(lz) < (v.def.len || 2) / 2 + pad;
+}
+const FLY_LINES = ['Uhuuu! Voei! 🤸', 'Que voo! 😵‍💫', 'De novo! De novo! 😆', 'Eu sei voar! 🦸', 'Wiii! 🎢', 'Cuidado aí, motorista! 😜'];
+function launchFly(e, v, reward = true) {
+  if (e.fly) return;
+  const sp = Math.max(7, Math.abs(v.speed)), dir = Math.sign(v.speed || 1);
+  const fx = Math.sin(v.heading) * dir, fz = Math.cos(v.heading) * dir, side = rand(-0.5, 0.5);
+  e.fly = { vx: (fx + fz * side) * sp * 0.75, vz: (fz - fx * side) * sp * 0.75, vy: 8 + sp * 0.3, y: 0, spin: rand(7, 11) * (Math.random() < 0.5 ? -1 : 1), zombie: zombies.includes(e), reward };
+  sfx('boing'); poof(e.pos, '#ffffff', 5);
+  if (!e.fly.zombie) mission('fly_npc');
+}
+function flyTick(e, dt) {
+  const f = e.fly; if (!f) return false;
+  f.vy -= 25 * dt; f.y += f.vy * dt;
+  e.pos.x = clamp(e.pos.x + f.vx * dt, -WORLD + 2, WORLD - 2); e.pos.z = clamp(e.pos.z + f.vz * dt, -WORLD + 2, WORLD - 2);
+  const g = e.rig.group; g.visible = true;
+  g.position.set(e.pos.x, Math.max(0, f.y), e.pos.z);
+  g.rotation.x += f.spin * dt; g.rotation.z += f.spin * 0.35 * dt;
+  if (e.rig.armL) { e.rig.armL.rotation.x = -2.8; e.rig.armR.rotation.x = -2.8; }
+  if (f.y <= 0 && f.vy < 0) {
+    e.fly = null; e.pos.y = 0;
+    g.rotation.set(0, e.heading || 0, 0); g.position.y = 0;
+    poof(e.pos, '#d9c9aa', 8);
+    if (f.zombie) { killZombie(e, f.reward); return true; }
+    resolveCircle(e.pos, 0.5);
+    if (e.rig.armL) { e.rig.armL.rotation.x = 0; e.rig.armR.rotation.x = 0; }
+    const line = randOf(FLY_LINES);
+    if (kids.includes(e)) kidSay(e, line); else if ('bubble' in e) sayOver(e, line);
+  }
+  return true;
+}
+function runOver(v) {
+  if (Math.abs(v.speed) < 3 || v.boat || (v.def.fly && v.pos.y > 1)) return;
+  if (Math.abs(v.pos.x - player.pos.x) > 120 || Math.abs(v.pos.z - player.pos.z) > 120) return;
+  const drivenByMe = player.vehicle === v;
+  for (const k of kids) if (!k.fly && k.rig.group.visible && vehicleHits(v, k.pos.x, k.pos.z)) launchFly(k, v);
+  for (const p of peds) if (!p.fly && p.rig.group.visible && vehicleHits(v, p.pos.x, p.pos.z)) launchFly(p, v);
+  for (const n of npcs) if (!n.fly && n.rig.group.visible && vehicleHits(v, n.pos.x, n.pos.z)) launchFly(n, v);
+  for (const z of [...zombies]) if (!z.fly && vehicleHits(v, z.pos.x, z.pos.z)) launchFly(z, v, drivenByMe);
+}
 function findAction() {
   if (player.sleeping > 0) return null;
   if (player.train) return { icon: '🚶', label: 'Descer', run: leaveTrain };
@@ -6218,14 +6328,13 @@ function updatePlayer(dt) {
       camYaw = angLerp(camYaw, v.heading + Math.PI, Math.min(1, dt * (joyId !== null || mag > 0 ? 2.5 : 0.8)));
       return;
     }
-    if (resolveCircle(v.pos, v.radius * 0.7)) v.speed *= 0.5;
-    { const bb = buildingAt(v.pos.x, v.pos.z); if (bb && bb.kind !== 'garage') { v.pos.copy(prev); v.speed = -v.speed * 0.3; } }
+    vehicleWorldHit(v, prev);
+    vehicleBump(v);
     if (inLake(v.pos.x, v.pos.z, 0.5)) { v.pos.copy(prev); v.speed = -v.speed * 0.3; }
+    runOver(v);
     player.pos.copy(v.pos);
     if (v.rider) { v.steer = steer; poseRider(v, dt); }
     if (v.type === 'kart') { v.steer = steer; seatKart(player.rig, v); }
-    // run over zombies
-    if (Math.abs(v.speed) > 5) for (const z of [...zombies]) if (z.pos.distanceTo(v.pos) < v.radius + 0.5) killZombie(z);
     camYaw = angLerp(camYaw, v.heading + Math.PI, Math.min(1, dt * (joyId !== null || mag > 0 ? 2.5 : 0.8)));
     return;
   }
@@ -6353,6 +6462,7 @@ function updateZombies(dt) {
   }
   const zSpeed = save.zombieLevel === 'normal' ? 4.2 : 3.0;
   for (const z of [...zombies]) {
+    if (flyTick(z, dt)) continue;
     // vai atrás do jogador mais perto (no online, pode ser o amigo)
     let target = targets[0], best = 1e9;
     for (const tg of targets) { const dd = Math.hypot(tg.x - z.pos.x, tg.z - z.pos.z); if (dd < best) { best = dd; target = tg; } }
@@ -6386,6 +6496,7 @@ function updateNPCs(dt) {
   for (const n of npcs) {
     if (!visible) n.rig.group.visible = false;
     if (!visible) continue;
+    if (flyTick(n, dt)) continue;
     let moving = 0;
     if (n.wait > 0) n.wait -= dt;
     else {
@@ -6473,11 +6584,12 @@ function updateTraffic(dt) {
     const target = blocked ? 0 : 10;
     v.speed += (target - v.speed) * Math.min(1, dt * (blocked ? 5 : 1.2));
     v.pos.x += fx * v.speed * dt; v.pos.z += fz * v.speed * dt;
-    if (v.speed > 5) for (const z of [...zombies]) if (z.pos.distanceTo(v.pos) < v.radius + 0.4) killZombie(z, false);
+    if (v.speed > 5) for (const z of [...zombies]) if (!z.fly && vehicleHits(v, z.pos.x, z.pos.z)) launchFly(z, v, false);
   }
 }
 
 function updateVehicles(dt, t) {
+  bonkCd -= dt;
   updateTraffic(dt);
   updateTrafficLights(t + (NET.on && !NET.host ? NET.lcOff || 0 : 0));
   spray.update(dt);
@@ -6493,6 +6605,13 @@ function updateVehicles(dt, t) {
         if (v.aiHome) v.ai = { loop: v.aiHome.loop, idx: v.aiHome.idx };
       }
     }
+    if (v.slide) { // carro estacionado empurrado: desliza um pouco e para
+      v.pos.x += v.slide.x * dt; v.pos.z += v.slide.z * dt;
+      const k = Math.max(0, 1 - dt * 3); v.slide.x *= k; v.slide.z *= k;
+      const y = v.pos.y; resolveCircle(v.pos, (v.def.wid || 1.2) / 2 + 0.15); v.pos.y = y;
+      if (Math.hypot(v.slide.x, v.slide.z) < 0.2) v.slide = null;
+    }
+    if (v.netDriven) runOver(v);
     v.group.position.copy(v.pos); v.group.rotation.y = v.heading;
     if (v.def.fly) updateAircraftVisual(v, dt);
     if (v.boat) { v.group.position.y = 0.05 + Math.sin(t * 2 + v.pos.x) * 0.06; v.group.rotation.z = Math.sin(t * 1.6 + v.pos.z) * 0.03; v.group.rotation.x = -Math.min(0.12, Math.abs(v.speed) * 0.006); if (player.vehicle !== v) v.speed *= 0.97; }
@@ -7103,10 +7222,11 @@ function netZombies(dt) {
       }
       zz.tx = x; zz.tz = z; zz.th = hd; zz.mv = mv;
     }
-    for (const zz of [...zombies]) if (!seen.has(zz.netId) || !zz.mirror) { poof(zz.pos, '#7fbf5a', 6); scene.remove(zz.rig.group); zombies.splice(zombies.indexOf(zz), 1); }
+    for (const zz of [...zombies]) if ((!seen.has(zz.netId) || !zz.mirror) && !zz.fly) { poof(zz.pos, '#7fbf5a', 6); scene.remove(zz.rig.group); zombies.splice(zombies.indexOf(zz), 1); }
   }
   const k = Math.min(1, dt * 6);
-  for (const z of zombies) {
+  for (const z of [...zombies]) {
+    if (flyTick(z, dt)) continue;
     if (z.tx === undefined) continue;
     z.pos.x += (z.tx - z.pos.x) * k; z.pos.z += (z.tz - z.pos.z) * k; z.heading = angLerp(z.heading, z.th, k);
     z.rig.group.position.copy(z.pos); z.rig.group.rotation.y = z.heading;

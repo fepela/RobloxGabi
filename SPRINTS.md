@@ -233,3 +233,9 @@ sem perder o desempenho no tablet.
 - [x] Bola de basquete compartilhada: todo mundo vê quem está com a bola, os arremessos e as cestas ("🏀 Cesta da Ana!"); dá para "🏀 Roubar a bola" do amigo
 - [x] (Versão 57) Mesmas moedas para todos (quem pega primeiro leva); mesmos zumbis à noite, indo atrás de quem estiver mais perto, e os golpes de todos contam; cela trancada aparece trancada para todos
 - [x] (Versão 58) Corrida de kart entre amigos: na largada aparece "🏁 Corrida com amigos"; os outros recebem o aviso e o botão "🏁 Ir para a corrida" (leva até a largada) e "Entrar na corrida"; a contagem começa junta para todos (pelo relógio do servidor), cada um ganha um kart, o lugar na corrida conta os amigos e aparece quando cada um cruza a chegada. Sozinho continua a corrida contra o computador
+
+## Sprint 28: Batidas e voos de brincadeira 🚗💥🤸 (Versão 59)
+- [x] Veículos não atravessam mais prédios, casas, árvores e postes: cada veículo colide pelo corpo inteiro (do para-choque da frente ao de trás), inclusive o ônibus e o caminhão de bombeiro; carro não entra pela porta dos prédios
+- [x] Veículos batem entre si (tum!) sem estragar nada; carro estacionado é empurrado um pouco
+- [x] Atropelamento de brincadeira: crianças, pessoas da rua e da praça saem voando girando, caem, levantam e falam ("Uhuuu! Voei! 🤸"); zumbis saem voando e viram fumaça (+1 🪙). O carro do amigo no online também faz voar
+- [x] Figurinha nova: Voo livre (de brincadeira!) 🤸
