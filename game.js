@@ -6749,7 +6749,8 @@ function updateNet(dt) {
     if (d.x !== r.lx || d.z !== r.lz) {
       if (r.lx !== undefined) {
         const gap = Math.max(0.05, (now - r.lAt) / 1000);
-        r.vx = clamp((d.x - r.lx) / gap, -40, 40); r.vz = clamp((d.z - r.lz) / gap, -40, 40);
+        const jump = Math.hypot(d.x - r.lx, d.z - r.lz) > 12; // teleporte: não prevê
+        r.vx = jump ? 0 : clamp((d.x - r.lx) / gap, -40, 40); r.vz = jump ? 0 : clamp((d.z - r.lz) / gap, -40, 40);
       }
       r.lx = d.x; r.lz = d.z; r.lAt = now;
     }
@@ -6766,11 +6767,11 @@ function updateNet(dt) {
       exitVehicle(); toast(`🚗 ${r.name} entrou nesse carro primeiro!`);
     }
     if (d.vi >= 0 && d.vi < NET.vBase) { const sv = vehicles[d.vi]; if (sv && sv.type === d.v && player.vehicle !== sv) shared = sv; }
-    if (r.shared && r.shared !== shared) { r.shared.netDriven = null; r.shared.speed = 0; }
+    if (r.shared && r.shared !== shared) { r.shared.netDriven = null; r.shared.speed = 0; if (r.carAt) { r.shared.pos.x = r.carAt.x; r.shared.pos.z = r.carAt.z; r.shared.heading = r.carAt.h; } }
     r.shared = shared;
     if (shared) {
       if (r.car) { scene.remove(r.car.group); r.car = null; }
-      shared.netDriven = r; shared.ai = null; shared.awayT = 0;
+      shared.netDriven = r; shared.ai = null; shared.awayT = 0; r.carAt = { x: d.x, z: d.z, h: d.h || 0 }; // onde o carro estava de verdade
       shared.pos.copy(r.pos); shared.heading = r.heading; shared.speed = d.s || 0;
       if (shared.rider || shared.type === 'kart') { g.visible = true; seatRemote(r); } else g.visible = false;
       netItMark(r);

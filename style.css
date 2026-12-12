@@ -126,3 +126,7 @@ button { font-family: inherit; cursor: pointer; }
 #photoHint { position: absolute; right: 4px; bottom: 4px; font-size: 22px; background: #fff; border-radius: 50%; width: 34px; height: 34px; line-height: 34px; text-align: center; box-shadow: 0 2px 6px #0004; }
 #photoBox.hasPhoto #photoHint { opacity: .55; transform: scale(.8); }
 #startCard { max-height: 96vh; overflow-y: auto; }
+/* menu lateral: no celular não cabe tudo, então ele rola com o dedo */
+#sideMenu { max-height: calc(100vh - 16px); max-height: calc(100dvh - 16px); overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; touch-action: pan-y; scrollbar-width: none; padding: 4px 4px 4px 0; -webkit-overflow-scrolling: touch; }
+#sideMenu::-webkit-scrollbar { display: none; }
+.sideBtn { flex-shrink: 0; }
