@@ -231,3 +231,4 @@ sem perder o desempenho no tablet.
 - [x] (Versão 55) Boneco do amigo mais fiel: o pet dele segue ele, aparecem o soco, a natação e a comida na mão; a sirene da viatura pisca, a buzina toca (novo: o botão 👊 buzina dentro do carro) e a cor que ele pintou no carro aparece igual
 - [x] (Versão 56) Carona: perto do carro do amigo aparece "🚗 Carona com fulano"; quem vai de carona acompanha o carro e aparece como "🚗 nome" em cima dele (vale também no helicóptero e no barco; se descer lá no alto, abre o paraquedas)
 - [x] Bola de basquete compartilhada: todo mundo vê quem está com a bola, os arremessos e as cestas ("🏀 Cesta da Ana!"); dá para "🏀 Roubar a bola" do amigo
+- [x] (Versão 57) Mesmas moedas para todos (quem pega primeiro leva); mesmos zumbis à noite, indo atrás de quem estiver mais perto, e os golpes de todos contam; cela trancada aparece trancada para todos

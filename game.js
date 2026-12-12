@@ -4093,10 +4093,12 @@ function updateCoins(dt, t) {
   const v = player.vehicle, pr = v ? v.radius * 0.7 : 1.3;
   for (let i = 0; i < COIN_N; i++) {
     const c = coins[i];
-    if (!c.on) { c.respawn -= dt; if (c.respawn <= 0) placeCoin(c); _cs.set(0, 0, 0); }
+    const mirror = NET.on && !NET.host && NET.coinsFromHost; // online: as moedas vêm de quem criou a sala
+    if (!c.on) { if (!mirror) { c.respawn -= dt; if (c.respawn <= 0) { placeCoin(c); netCoinsChanged(); } } _cs.set(0, 0, 0); }
     else {
       if (Math.hypot(player.pos.x - c.x, player.pos.z - c.z) < pr && player.pos.y < 3) {
         c.on = false; c.respawn = rand(25, 45); save.coins += 1; persist(); updateHUD(); sfx('coin'); mission('coin');
+        if (mirror) netCoinGrab(i); else netCoinsChanged();
         poof({ x: c.x, z: c.z }, '#ffd34a', 6);
       }
       _cs.set(1, 1, 1);
@@ -4346,19 +4348,22 @@ function poof(pos, color = '#cccccc', n = 14) {
     particles.push({ m, v: new THREE.Vector3(rand(-3, 3), rand(2, 6), rand(-3, 3)), life: rand(0.6, 1.0) });
   }
 }
-function spawnZombie() {
+let zombieSeq = 0;
+function spawnZombie(center = player.pos) {
   for (let tries = 0; tries < 10; tries++) {
     const a = Math.random() * Math.PI * 2, d = rand(30, 48);
-    const x = player.pos.x + Math.cos(a) * d, z = player.pos.z + Math.sin(a) * d;
+    const x = center.x + Math.cos(a) * d, z = center.z + Math.sin(a) * d;
     if (Math.abs(x) > WORLD - 6 || Math.abs(z) > WORLD - 6 || inPlaza(x, z) || buildingAt(x, z)) continue;
     const rig = makeRig(zombieLook, true); scene.add(rig.group);
-    const zz = { rig, pos: new THREE.Vector3(x, 0, z), hp: 3, heading: 0, knock: new THREE.Vector3(), flash: 0, burn: -1, groan: rand(2, 6) };
+    const zz = { netId: ++zombieSeq, rig, pos: new THREE.Vector3(x, 0, z), hp: 3, heading: 0, knock: new THREE.Vector3(), flash: 0, burn: -1, groan: rand(2, 6) };
     rig.group.position.copy(zz.pos);
     zombies.push(zz);
     return;
   }
 }
 function killZombie(z, reward = true) {
+  if (!zombies.includes(z)) return;
+  if (NET.on && !NET.host && z.mirror) { netZombieHit(z, true); NET.zGone.add(z.netId); } // quem criou a sala é quem manda nos zumbis
   poof(z.pos, '#7fbf5a');
   scene.remove(z.rig.group);
   zombies.splice(zombies.indexOf(z), 1);
@@ -5389,8 +5394,10 @@ function policeCell() {
   for (const c of POL.cells) if (p.x > c.x0 && p.x < c.x1 && p.z > c.z0 && p.z < c.z1) return c;
   return null;
 }
-function lockCell(c, on) {
+function lockCell(c, on, remote = false) {
   c.locked = on; c.dc.off = !on; sfx('door');
+  if (remote) return;
+  netCellEvent();
   tone(on ? 160 : 220, 0.12, 'square', 0.12); tone(on ? 110 : 300, 0.1, 'square', 0.1, 0.1);
   if (on) { toast('🔒 Cela trancada por dentro! Ninguém entra... mas tem um duto no teto 👀'); mission('cell'); }
   else toast('🔓 Cela destrancada!');
@@ -6294,6 +6301,7 @@ function updatePlayer(dt) {
     for (const z of [...zombies]) {
       const dx = z.pos.x - player.pos.x, dz = z.pos.z - player.pos.z, d = Math.hypot(dx, dz);
       if (d < 3 && (dx * f.x + dz * f.z) / (d || 1) > 0.3) {
+        if (z.mirror && NET.on && !NET.host) { z.flash = 0.2; if (z.hp <= 1) killZombie(z); else { z.hp -= 1; netZombieHit(z, false); } continue; }
         z.hp -= 1; z.flash = 0.2; z.knock.set(dx / d * 14, 0, dz / d * 14);
         if (z.hp <= 0) killZombie(z);
       }
@@ -6331,16 +6339,20 @@ function hurtPlayer() {
 }
 
 function updateZombies(dt) {
+  if (NET.on && !NET.host && netHost()) { netZombies(dt); return; } // online: os zumbis vêm de quem criou a sala
+  const targets = netZTargets();
   const want = save.zombies && isNight();
-  const max = save.zombieLevel === 'normal' ? 10 : 5;
+  const max = (save.zombieLevel === 'normal' ? 10 : 5) + (targets.length - 1) * 3;
   if (want) {
     zombieTimer -= dt;
-    if (zombieTimer <= 0 && zombies.length < max) { spawnZombie(); zombieTimer = save.zombieLevel === 'normal' ? 2.5 : 5; }
+    if (zombieTimer <= 0 && zombies.length < max) { spawnZombie(randOf(targets)); zombieTimer = save.zombieLevel === 'normal' ? 2.5 : 5; }
   }
   const zSpeed = save.zombieLevel === 'normal' ? 4.2 : 3.0;
-  const target = player.pos;
-  const playerSafe = inPlaza(target.x, target.z) || buildingAt(target.x, target.z);
   for (const z of [...zombies]) {
+    // vai atrás do jogador mais perto (no online, pode ser o amigo)
+    let target = targets[0], best = 1e9;
+    for (const tg of targets) { const dd = Math.hypot(tg.x - z.pos.x, tg.z - z.pos.z); if (dd < best) { best = dd; target = tg; } }
+    const playerSafe = inPlaza(target.x, target.z) || buildingAt(target.x, target.z);
     if (z.burn >= 0) {
       z.burn -= dt;
       z.rig.torso.material = mat(Math.floor(z.burn * 10) % 2 ? '#ff7a3a' : zombieLook.shirt);
@@ -6357,11 +6369,11 @@ function updateZombies(dt) {
     resolveCircle(z.pos, 0.6);
     // safe zones: plaza and buildings
     if (inPlaza(z.pos.x, z.pos.z) || buildingAt(z.pos.x, z.pos.z) || inLake(z.pos.x, z.pos.z, 0.5)) z.pos.copy(prev);
-    z.heading = Math.atan2(dx, dz);
+    z.heading = Math.atan2(dx, dz); z.mv = moving;
     z.rig.group.position.copy(z.pos); z.rig.group.rotation.y = z.heading;
     animateRig(z.rig, moving, dt, true);
     if (z.flash > 0) { z.flash -= dt; z.rig.head.visible = Math.floor(z.flash * 30) % 2 === 0; } else z.rig.head.visible = true;
-    if (d < 1.3 && !player.vehicle && player.pos.y < 1.5) hurtPlayer();
+    if (target.me && d < 1.3 && !player.vehicle && player.pos.y < 1.5) hurtPlayer();
   }
 }
 
@@ -6679,10 +6691,11 @@ function netPayload() {
     d: +timeOfDay.toFixed(3), t: { '.sv': 'timestamp' },
     vi: v && !v.owned ? vehicles.indexOf(v) : -1, it: NET.it ? 1 : 0, tg: NET.tg || 0,
     a: NET.atk || 0, sw: swimming ? 1 : 0, f: heldFood ? heldFood.icon : '', sr: v && v.sirenOn ? 1 : 0, hn: player.hornN || 0,
-    pg: player.passenger ? player.passenger.id : '', bb: NET.bb || '',
+    pg: player.passenger ? player.passenger.id : '', bb: NET.bb || '', zh: NET.zh || '', cg: NET.cg || '', cl: NET.cl || '',
     pt: myPet && myPet.rig.group.visible && !v && !player.passenger ? `${save.pet}|${save.petColor || PET_DEFAULT_COLOR[save.pet]}|${(save.petName || 'Pet').slice(0, 12)}` : '',
   };
   if (NET.host) {
+    if (NET.coinSent !== NET.coinVer) { NET.coinSent = NET.coinVer; o.co = NET.coinVer + '|' + coins.map(c => `${c.x.toFixed(1)},${c.z.toFixed(1)},${c.on ? 1 : 0}`).join(';'); }
     o.w = weather.state; o.x = xmasOn() ? 1 : 0; o.lc = +(clock.elapsedTime % 14).toFixed(2);
     // o trânsito de quem criou a sala é o trânsito de todo mundo
     NET.trT = (NET.trT || 0) - 1;
@@ -6690,6 +6703,7 @@ function netPayload() {
       NET.trT = 3; const tr = [];
       vehicles.forEach((c, i) => { if (c.ai && i < NET.vBase) tr.push(i, +c.pos.x.toFixed(1), +c.pos.z.toFixed(1), +c.heading.toFixed(2), +c.speed.toFixed(1)); });
       o.tr = tr.join(',');
+      o.zb = zombies.map(z => `${z.netId},${z.pos.x.toFixed(1)},${z.pos.z.toFixed(1)},${z.heading.toFixed(2)},${z.mv ? 1 : 0}`).join(';');
     }
   }
   const ls = JSON.stringify(myLook());
@@ -6720,6 +6734,7 @@ function netApply(kind, msg) {
 function netJoin(code, host) {
   NET.code = code; NET.host = host; NET.on = true; NET.state = {}; NET.todSynced = host; NET.lookStr = '';
   NET.bb = ''; NET.bTop = null; POL.ball.heldBy = null;
+  NET.zh = ''; NET.zhN = 0; NET.zhList = []; NET.zGone = new Set(); NET.cg = ''; NET.cgN = 0; NET.cgList = []; NET.coinVer = 1; NET.coinSent = 0; NET.coinsFromHost = false; NET.cl = ''; NET.clTop = null;
   NET.vBase = vehicles.length; NET.it = false; NET.tg = 0; NET.tagN = 0; NET.swept = {}; NET.srvT = 0;
   netSend();
   try {
@@ -6796,6 +6811,9 @@ function updateNet(dt) {
       r = { id, name: String(d.n || 'Amigo').slice(0, 14), pos: new THREE.Vector3(d.x, d.y || 0, d.z), heading: d.h || 0, seen: now, car: null, emoteT: 0 };
       netRig(r, d.l || '{}');
       NET.remotes.set(id, r);
+      // eventos que aconteceram antes de a gente se ver não são repetidos
+      const maxSeq = (str) => typeof str === 'string' && str ? Math.max(0, ...str.split(',').map(e => +e.split(':')[0])) : 0;
+      r.zhSeen = maxSeq(d.zh); r.cgSeen = maxSeq(d.cg);
       toast(`👋 ${r.name} entrou na Vila!`); sfx('yay');
       if (!NET.todSynced && d.host && typeof d.d === 'number') { timeOfDay = d.d; NET.todSynced = true; }
     }
@@ -6862,6 +6880,8 @@ function updateNet(dt) {
   netWorld(dt);
   netTag(dt);
   netBallSync();
+  netCellSync();
+  if (NET.host) netHostEvents();
   NET.badge.innerHTML = `🌐 Sala <b>${NET.code}</b> · ${NET.remotes.size + 1} ${NET.remotes.size ? 'jogadores' : 'jogador'}` + (NET.it ? ' · 🏃 <b>Você é o pegador!</b>' : '');
 }
 // ---- mesmo céu e mesmo trânsito para todos (quem criou a sala manda)
@@ -6886,6 +6906,11 @@ function netWorld(dt) {
     if (Math.abs(diff) > 0.03) timeOfDay = (d.d + 1) % 1; else timeOfDay = (timeOfDay + diff * Math.min(1, dt * 0.8) + 1) % 1;
   }
   if (d.w && weather.state !== d.w) weather.state = d.w;
+  if (typeof d.co === 'string' && d.co !== NET.coRaw) {
+    NET.coRaw = d.co; NET.coinsFromHost = true;
+    const list = d.co.split('|')[1].split(';'), now2 = performance.now();
+    list.forEach((e, i) => { const c = coins[i]; if (!c) return; const [x, z, on] = e.split(','); c.x = +x; c.z = +z; c.on = on === '1' && !(c.grabT > now2); });
+  }
   if (d.x !== undefined) netXmas = !!d.x;
   if (typeof d.lc === 'number' && d.lc !== NET.lcRaw) { NET.lcRaw = d.lc; NET.lcOff = ((d.lc + 0.3 - clock.elapsedTime % 14) % 14 + 14) % 14; }
   weather.t = 999;
@@ -7026,6 +7051,82 @@ function netShowPassenger(r) {
   if (car) r.pgTag.position.set(car.pos.x, car.pos.y + (car.def.hgt || 1.6) + 1.4, car.pos.z);
   if (r.pet) r.pet.rig.group.visible = false;
 }
+// ---- zumbis, moedas e celas compartilhados
+function netZTargets() {
+  const t = [{ x: player.pos.x, z: player.pos.z, me: true }];
+  if (NET.on) for (const r of NET.remotes.values()) if (!r.car && !r.shared && !(r.d && r.d.pg) && r.pos.y < 1.5) t.push({ x: r.pos.x, z: r.pos.z, me: false });
+  return t;
+}
+function netEventPush(listKey, strKey, nKey, item) {
+  NET[nKey] = (NET[nKey] || 0) + 1;
+  NET[listKey].push(`${NET[nKey]}:${item}`); if (NET[listKey].length > 8) NET[listKey].shift();
+  NET[strKey] = NET[listKey].join(','); NET.sendT = 0;
+}
+function netZombieHit(z, kill) { if (NET.on) netEventPush('zhList', 'zh', 'zhN', `${z.netId}:${kill ? 1 : 0}`); }
+function netCoinGrab(i) { coins[i].grabT = performance.now() + 2500; netEventPush('cgList', 'cg', 'cgN', String(i)); }
+function netCoinsChanged() { if (NET.on && NET.host) NET.coinVer++; }
+// quem criou a sala recebe os golpes nos zumbis e as moedas pegas pelos outros
+function netHostEvents() {
+  for (const r of NET.remotes.values()) {
+    const d = r.d; if (!d) continue;
+    for (const [field, seenKey, fn] of [['zh', 'zhSeen', (a) => {
+      const z = zombies.find(q => q.netId === +a[1]); if (!z) return;
+      const dx = z.pos.x - r.pos.x, dz = z.pos.z - r.pos.z, l = Math.hypot(dx, dz) || 1;
+      z.hp -= 1; z.flash = 0.2; z.knock.set(dx / l * 14, 0, dz / l * 14);
+      if (a[2] === '1' || z.hp <= 0) killZombie(z, false);
+    }], ['cg', 'cgSeen', (a) => { const c = coins[+a[1]]; if (c && c.on) { c.on = false; c.respawn = rand(25, 45); netCoinsChanged(); } }]]) {
+      if (typeof d[field] !== 'string' || !d[field]) continue;
+      const items = d[field].split(',').map(e => e.split(':'));
+      for (const a of items) if (+a[0] > r[seenKey]) { r[seenKey] = +a[0]; fn(a); }
+    }
+  }
+}
+// zumbis de quem criou a sala, desenhados aqui
+function netZombies(dt) {
+  const h = netHost(); const d = h && h.d;
+  if (d && typeof d.zb === 'string' && d.zb !== NET.zbRaw) {
+    NET.zbRaw = d.zb; const seen = new Set();
+    for (const e of d.zb ? d.zb.split(';') : []) {
+      const [id, x, z, hd, mv] = e.split(',').map(Number); seen.add(id);
+      if (NET.zGone.has(id)) continue;
+      let zz = zombies.find(q => q.mirror && q.netId === id);
+      if (!zz) {
+        const rig = makeRig(zombieLook, true); scene.add(rig.group);
+        zz = { netId: id, mirror: true, rig, pos: new THREE.Vector3(x, 0, z), hp: 3, heading: hd, knock: new THREE.Vector3(), flash: 0, burn: -1, groan: 3 };
+        zombies.push(zz);
+      }
+      zz.tx = x; zz.tz = z; zz.th = hd; zz.mv = mv;
+    }
+    for (const zz of [...zombies]) if (!seen.has(zz.netId) || !zz.mirror) { poof(zz.pos, '#7fbf5a', 6); scene.remove(zz.rig.group); zombies.splice(zombies.indexOf(zz), 1); }
+  }
+  const k = Math.min(1, dt * 6);
+  for (const z of zombies) {
+    if (z.tx === undefined) continue;
+    z.pos.x += (z.tx - z.pos.x) * k; z.pos.z += (z.tz - z.pos.z) * k; z.heading = angLerp(z.heading, z.th, k);
+    z.rig.group.position.copy(z.pos); z.rig.group.rotation.y = z.heading;
+    animateRig(z.rig, z.mv ? 3 : 0, dt, true);
+    if (z.flash > 0) { z.flash -= dt; z.rig.head.visible = Math.floor(z.flash * 30) % 2 === 0; } else z.rig.head.visible = true;
+    if (Math.hypot(player.pos.x - z.pos.x, player.pos.z - z.pos.z) < 1.3 && !player.vehicle && player.pos.y < 1.5) hurtPlayer();
+  }
+}
+// celas trancadas iguais para todos (a ação mais nova vale)
+function netCellEvent() {
+  if (!NET.on) return;
+  const seq = (NET.clTop ? NET.clTop.seq : 0) + 1;
+  NET.clTop = { seq, id: NET.id };
+  NET.cl = seq + '|' + POL.cells.map(c => c.locked ? 1 : 0).join(''); NET.sendT = 0;
+}
+function netCellSync() {
+  let best = null;
+  for (const r of NET.remotes.values()) {
+    if (!r.d || typeof r.d.cl !== 'string' || !r.d.cl) continue;
+    const [sq, bits] = r.d.cl.split('|'), seq = +sq, top = NET.clTop || { seq: 0, id: '' };
+    if (seq > top.seq || (seq === top.seq && r.id < top.id)) if (!best || seq > best.seq) best = { seq, bits, r };
+  }
+  if (!best) return;
+  NET.clTop = { seq: best.seq, id: best.r.id };
+  POL.cells.forEach((c, i) => { const on = best.bits[i] === '1'; if (c.locked !== on) lockCell(c, on, true); });
+}
 function netTag(dt) {
   if (NET.itFreeze > 0) NET.itFreeze -= dt;
   for (const r of NET.remotes.values()) {
@@ -7133,4 +7234,4 @@ drawMinimapStatic();
 updateHUD();
 refreshMyPet();
 loop();
-window.vg = { lightState, get netXmas() { return netXmas; }, NET, netLeave, POL, policeAction, startDuct, lockCell, shootBall, startClimb, get fp() { return fpOn; }, places, WASH, PAINT, paintCar, get washing() { return washing; }, FARM, farmAnimals, eggs, spawnEgg, isFreeSpot, startParty, blowCandles, get party() { return party; }, canBuildSnowman, snowmanAction, xmasOn, snowmen, snowballs, get snowCover() { return snowCover; }, buildSnowman, startRace, get race() { return race; }, rivals, raceKart, RACE_WP, camera, scene, THREE, GARDEN, plots, plant, waterPlot, harvest, plotStage, refreshPlot, addXp, STICKERS, startHide, get hideGame() { return hideGame; }, startQuiz, get quiz() { return quiz; }, petTrick, get myPet() { return myPet; }, BUS_STOPS, get taskObj() { return task; }, train, boardTrain, leaveTrain, startFireworks, fireworks, trackAt, STATIONS, startEmote, get emote() { return player.emote; }, kids2: kids, get swimming() { return swimming; }, get fishing() { return fishing; }, startFishing, DOCK, LAKE, renderer, colliders, roadSegs, rides, player, houses, vehicles, teleport, enterVehicle, coins, save, workers, kids, weather, get task() { return task; }, buildingAtTest: buildingAt, roofTops, gifts, peds, workersList: workers, newTask: () => { clearTask(); task = newTask(); if (task) setBeaconIcon(task.icon); return !!task; }, get tag() { return tagGame; }, get action() { return currentAction; }, setCam(y, p, d) { camYaw = y; camPitch = p; camDist = d; camFreeLook = -999; } };
+window.vg = { zombies, setNight() { timeOfDay = 0.85; }, lightState, get netXmas() { return netXmas; }, NET, netLeave, POL, policeAction, startDuct, lockCell, shootBall, startClimb, get fp() { return fpOn; }, places, WASH, PAINT, paintCar, get washing() { return washing; }, FARM, farmAnimals, eggs, spawnEgg, isFreeSpot, startParty, blowCandles, get party() { return party; }, canBuildSnowman, snowmanAction, xmasOn, snowmen, snowballs, get snowCover() { return snowCover; }, buildSnowman, startRace, get race() { return race; }, rivals, raceKart, RACE_WP, camera, scene, THREE, GARDEN, plots, plant, waterPlot, harvest, plotStage, refreshPlot, addXp, STICKERS, startHide, get hideGame() { return hideGame; }, startQuiz, get quiz() { return quiz; }, petTrick, get myPet() { return myPet; }, BUS_STOPS, get taskObj() { return task; }, train, boardTrain, leaveTrain, startFireworks, fireworks, trackAt, STATIONS, startEmote, get emote() { return player.emote; }, kids2: kids, get swimming() { return swimming; }, get fishing() { return fishing; }, startFishing, DOCK, LAKE, renderer, colliders, roadSegs, rides, player, houses, vehicles, teleport, enterVehicle, coins, save, workers, kids, weather, get task() { return task; }, buildingAtTest: buildingAt, roofTops, gifts, peds, workersList: workers, newTask: () => { clearTask(); task = newTask(); if (task) setBeaconIcon(task.icon); return !!task; }, get tag() { return tagGame; }, get action() { return currentAction; }, setCam(y, p, d) { camYaw = y; camPitch = p; camDist = d; camFreeLook = -999; } };
