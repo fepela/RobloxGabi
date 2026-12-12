@@ -224,3 +224,6 @@ sem perder o desempenho no tablet.
 - [x] Mesmo trânsito: os carros da rua andam iguais em todos os tablets (quem criou a sala comanda; se ele sair, outro assume)
 - [x] Mesmo céu: dia, noite e chuva/neve sempre iguais
 - [x] Pega-pega online: perto do amigo aparece "🏃 Pega-pega com fulano"; quem é o pegador ganha a plaquinha "🏃 PEGADOR" e conta até 3 antes de correr
+
+## Sprint 27: Online ainda mais sincronizado 🌐 (Versões 53 em diante)
+- [x] (Versão 53) Semáforos iguais em todos os tablets (relógio de quem criou a sala); Natal/neve segue quem criou a sala; bonecos dos amigos andam mais suaves (prevê o movimento pela velocidade); jogador que fechou o jogo sem sair não aparece mais como "fantasma" e é apagado do servidor; se dois entram no mesmo carro ao mesmo tempo, fica quem entrou primeiro

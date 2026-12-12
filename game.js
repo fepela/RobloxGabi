@@ -3848,7 +3848,8 @@ function updateWorkers(dt, t) {
 // ---------------------------------------------------------------------------
 // Natal na Vila (ligado sozinho em dezembro): árvore, Papai Noel, presentes e neve
 // ---------------------------------------------------------------------------
-function xmasOn() { return save.xmas !== undefined ? save.xmas : new Date().getMonth() === 11; }
+let netXmas = null; // online: o Natal segue quem criou a sala
+function xmasOn() { if (netXmas !== null) return netXmas; return save.xmas !== undefined ? save.xmas : new Date().getMonth() === 11; }
 const xmas = new THREE.Group(); xmas.userData.noBatch = true; scene.add(xmas);
 const xmasLights = [];
 {
@@ -6411,7 +6412,7 @@ function updateTraffic(dt) {
 
 function updateVehicles(dt, t) {
   updateTraffic(dt);
-  updateTrafficLights(t);
+  updateTrafficLights(t + (NET.on && !NET.host ? NET.lcOff || 0 : 0));
   spray.update(dt);
   for (const v of vehicles) {
     // veículo largado longe: depois de um tempo volta para o lugar dele (e o carro do trânsito volta a rodar)
@@ -6624,11 +6625,11 @@ function netPayload() {
     n: (save.name || 'Jogador').slice(0, 14), x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2),
     h: +(v ? v.heading : player.heading).toFixed(2), s: v ? +Math.abs(v.speed).toFixed(1) : (player.netSpeed || 0),
     v: v ? v.type : '', c: v && v.bodyM ? '#' + v.bodyM.color.getHexString() : '', e: player.emote ? player.emote.id : '',
-    d: +timeOfDay.toFixed(3), t: Date.now(),
+    d: +timeOfDay.toFixed(3), t: { '.sv': 'timestamp' },
     vi: v && !v.owned ? vehicles.indexOf(v) : -1, it: NET.it ? 1 : 0, tg: NET.tg || 0,
   };
   if (NET.host) {
-    o.w = weather.state;
+    o.w = weather.state; o.x = xmasOn() ? 1 : 0; o.lc = +(clock.elapsedTime % 14).toFixed(2);
     // o trânsito de quem criou a sala é o trânsito de todo mundo
     NET.trT = (NET.trT || 0) - 1;
     if (NET.trT <= 0) {
@@ -6657,11 +6658,14 @@ function netApply(kind, msg) {
   const last = parts[parts.length - 1];
   if (kind === 'put') { if (msg.data === null) delete o[last]; else o[last] = msg.data; }
   else { if (typeof o[last] !== 'object' || o[last] === null) o[last] = {}; Object.assign(o[last], msg.data || {}); for (const k in msg.data || {}) if (msg.data[k] === null) delete o[last][k]; }
-  if (parts[0]) { const r = NET.remotes.get(parts[0]); if (r) r.seen = performance.now(); }
+  if (parts[0]) {
+    const r = NET.remotes.get(parts[0]); if (r) r.seen = performance.now();
+    if (parts[0] === NET.id) { const me = NET.state[NET.id]; if (me && typeof me.t === 'number') { NET.srvT = me.t; NET.srvAt = performance.now(); } }
+  }
 }
 function netJoin(code, host) {
   NET.code = code; NET.host = host; NET.on = true; NET.state = {}; NET.todSynced = host; NET.lookStr = '';
-  NET.vBase = vehicles.length; NET.it = false; NET.tg = 0; NET.tagN = 0;
+  NET.vBase = vehicles.length; NET.it = false; NET.tg = 0; NET.tagN = 0; NET.swept = {}; NET.srvT = 0;
   netSend();
   try {
     NET.es = new EventSource(netUrl('/players'));
@@ -6678,7 +6682,7 @@ function netLeave() {
   if (!NET.on) return;
   try { fetch(netUrl('/players/' + NET.id), { method: 'DELETE', keepalive: true }); } catch (e) { /* ignora */ }
   if (NET.es) NET.es.close();
-  NET.on = false; NET.es = null;
+  NET.on = false; NET.es = null; netXmas = null;
   for (const r of NET.remotes.values()) netDrop(r);
   NET.remotes.clear();
   if (NET.badge) NET.badge.classList.add('hidden');
@@ -6720,6 +6724,13 @@ function updateNet(dt) {
   for (const [id, d] of Object.entries(players)) {
     if (id === NET.id || !d || typeof d !== 'object' || d.x === undefined) continue;
     let r = NET.remotes.get(id);
+    const srvNow = NET.srvT ? NET.srvT + (now - NET.srvAt) : 0;
+    const age = srvNow && typeof d.t === 'number' ? srvNow - d.t : 0;
+    if (!r && !NET.srvT) continue; // espera saber a hora do servidor para separar quem está jogando de quem já saiu
+    if (!r && age > 15000) { // fantasma: jogador que fechou o jogo sem sair da sala
+      if (age > 60000 && !NET.swept[id]) { NET.swept[id] = 1; fetch(netUrl('/players/' + id), { method: 'DELETE' }).catch(() => {}); }
+      continue;
+    }
     if (!r) {
       r = { id, name: String(d.n || 'Amigo').slice(0, 14), pos: new THREE.Vector3(d.x, d.y || 0, d.z), heading: d.h || 0, seen: now, car: null, emoteT: 0 };
       netRig(r, d.l || '{}');
@@ -6734,14 +6745,26 @@ function updateNet(dt) {
     const gone = !players[id] || now - r.seen > 12000;
     if (gone) { netDrop(r); NET.remotes.delete(id); toast(`👋 ${r.name} saiu da Vila`); continue; }
     const d = r.d;
-    // movimento suave até a posição recebida
-    const k = Math.min(1, dt * 8);
-    if (Math.hypot(d.x - r.pos.x, d.z - r.pos.z) > 25) r.pos.set(d.x, d.y || 0, d.z);
-    r.pos.x += (d.x - r.pos.x) * k; r.pos.y += ((d.y || 0) - r.pos.y) * k; r.pos.z += (d.z - r.pos.z) * k;
+    // movimento suave: segue a posição recebida e prevê um pouquinho à frente pela velocidade
+    if (d.x !== r.lx || d.z !== r.lz) {
+      if (r.lx !== undefined) {
+        const gap = Math.max(0.05, (now - r.lAt) / 1000);
+        r.vx = clamp((d.x - r.lx) / gap, -40, 40); r.vz = clamp((d.z - r.lz) / gap, -40, 40);
+      }
+      r.lx = d.x; r.lz = d.z; r.lAt = now;
+    }
+    const ahead = Math.min(0.3, (now - (r.lAt || now)) / 1000);
+    const tx = d.x + (r.vx || 0) * ahead, tz = d.z + (r.vz || 0) * ahead;
+    const k = Math.min(1, dt * 10);
+    if (Math.hypot(tx - r.pos.x, tz - r.pos.z) > 25) r.pos.set(tx, d.y || 0, tz);
+    r.pos.x += (tx - r.pos.x) * k; r.pos.y += ((d.y || 0) - r.pos.y) * k; r.pos.z += (tz - r.pos.z) * k;
     r.heading = angLerp(r.heading, d.h || 0, k);
     const g = r.rig.group;
     // carro compartilhado: o mesmo veículo existe nos dois tablets (mesma ordem de criação)
     let shared = null;
+    if (player.vehicle && d.vi >= 0 && vehicles[d.vi] === player.vehicle && r.id < NET.id) {
+      exitVehicle(); toast(`🚗 ${r.name} entrou nesse carro primeiro!`);
+    }
     if (d.vi >= 0 && d.vi < NET.vBase) { const sv = vehicles[d.vi]; if (sv && sv.type === d.v && player.vehicle !== sv) shared = sv; }
     if (r.shared && r.shared !== shared) { r.shared.netDriven = null; r.shared.speed = 0; }
     r.shared = shared;
@@ -6789,13 +6812,15 @@ function netWorld(dt) {
     let lowest = true; for (const id of NET.remotes.keys()) if (id < NET.id) lowest = false;
     if (lowest && NET.noHostT > 6) { NET.host = true; NET.trT = 0; NET.noHostT = 0; }
   } else NET.noHostT = 0;
-  if (NET.host || !h) { NET.traffic = null; return; }
+  if (NET.host || !h) { NET.traffic = null; if (NET.host) netXmas = null; return; }
   const d = h.d;
   if (typeof d.d === 'number') {
     let diff = d.d - timeOfDay; if (diff > 0.5) diff -= 1; if (diff < -0.5) diff += 1;
     if (Math.abs(diff) > 0.03) timeOfDay = (d.d + 1) % 1; else timeOfDay = (timeOfDay + diff * Math.min(1, dt * 0.8) + 1) % 1;
   }
   if (d.w && weather.state !== d.w) weather.state = d.w;
+  if (d.x !== undefined) netXmas = !!d.x;
+  if (typeof d.lc === 'number' && d.lc !== NET.lcRaw) { NET.lcRaw = d.lc; NET.lcOff = ((d.lc + 0.3 - clock.elapsedTime % 14) % 14 + 14) % 14; }
   weather.t = 999;
   if (typeof d.tr === 'string' && d.tr !== NET.trRaw) {
     NET.trRaw = d.tr; NET.trAt = performance.now();
@@ -6923,4 +6948,4 @@ drawMinimapStatic();
 updateHUD();
 refreshMyPet();
 loop();
-window.vg = { NET, netLeave, POL, policeAction, startDuct, lockCell, shootBall, startClimb, get fp() { return fpOn; }, places, WASH, PAINT, paintCar, get washing() { return washing; }, FARM, farmAnimals, eggs, spawnEgg, isFreeSpot, startParty, blowCandles, get party() { return party; }, canBuildSnowman, snowmanAction, xmasOn, snowmen, snowballs, get snowCover() { return snowCover; }, buildSnowman, startRace, get race() { return race; }, rivals, raceKart, RACE_WP, camera, scene, THREE, GARDEN, plots, plant, waterPlot, harvest, plotStage, refreshPlot, addXp, STICKERS, startHide, get hideGame() { return hideGame; }, startQuiz, get quiz() { return quiz; }, petTrick, get myPet() { return myPet; }, BUS_STOPS, get taskObj() { return task; }, train, boardTrain, leaveTrain, startFireworks, fireworks, trackAt, STATIONS, startEmote, get emote() { return player.emote; }, kids2: kids, get swimming() { return swimming; }, get fishing() { return fishing; }, startFishing, DOCK, LAKE, renderer, colliders, roadSegs, rides, player, houses, vehicles, teleport, enterVehicle, coins, save, workers, kids, weather, get task() { return task; }, buildingAtTest: buildingAt, roofTops, gifts, peds, workersList: workers, newTask: () => { clearTask(); task = newTask(); if (task) setBeaconIcon(task.icon); return !!task; }, get tag() { return tagGame; }, get action() { return currentAction; }, setCam(y, p, d) { camYaw = y; camPitch = p; camDist = d; camFreeLook = -999; } };
+window.vg = { lightState, get netXmas() { return netXmas; }, NET, netLeave, POL, policeAction, startDuct, lockCell, shootBall, startClimb, get fp() { return fpOn; }, places, WASH, PAINT, paintCar, get washing() { return washing; }, FARM, farmAnimals, eggs, spawnEgg, isFreeSpot, startParty, blowCandles, get party() { return party; }, canBuildSnowman, snowmanAction, xmasOn, snowmen, snowballs, get snowCover() { return snowCover; }, buildSnowman, startRace, get race() { return race; }, rivals, raceKart, RACE_WP, camera, scene, THREE, GARDEN, plots, plant, waterPlot, harvest, plotStage, refreshPlot, addXp, STICKERS, startHide, get hideGame() { return hideGame; }, startQuiz, get quiz() { return quiz; }, petTrick, get myPet() { return myPet; }, BUS_STOPS, get taskObj() { return task; }, train, boardTrain, leaveTrain, startFireworks, fireworks, trackAt, STATIONS, startEmote, get emote() { return player.emote; }, kids2: kids, get swimming() { return swimming; }, get fishing() { return fishing; }, startFishing, DOCK, LAKE, renderer, colliders, roadSegs, rides, player, houses, vehicles, teleport, enterVehicle, coins, save, workers, kids, weather, get task() { return task; }, buildingAtTest: buildingAt, roofTops, gifts, peds, workersList: workers, newTask: () => { clearTask(); task = newTask(); if (task) setBeaconIcon(task.icon); return !!task; }, get tag() { return tagGame; }, get action() { return currentAction; }, setCam(y, p, d) { camYaw = y; camPitch = p; camDist = d; camFreeLook = -999; } };
