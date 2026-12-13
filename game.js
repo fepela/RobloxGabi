@@ -3391,62 +3391,150 @@ function makeSquish(color, scale = 1, face = true) {
   return g;
 }
 {
-  const { x, z, w, d } = FAB;
-  const b = building({ name: 'Fábrica de Squish', x, z, w, d, h: 7, wall: '#ffb3d6', trim: '#ffffff', roof: '#ff6fae', facing: 'n', sign: 'FÁBRICA DE SQUISH', signBg: '#ff4fa0', signFg: '#fff', icon: '🧸', mapColor: '#ff8ac8' });
-  FAB.b = b;
-  places.fabrica = { x: b.door.x, z: b.door.z - 2, label: 'Fábrica de Squish', icon: '🏭' };
-  // piso rosa xadrez
-  const ft = canvasTex(64, 64, (g2) => { g2.fillStyle = '#ffe3f0'; g2.fillRect(0, 0, 64, 64); g2.fillStyle = '#ffd0e6'; g2.fillRect(0, 0, 32, 32); g2.fillRect(32, 32, 32, 32); });
+  // ---- prédio da fábrica (feito à mão: janelas de vidro de verdade, teto claro com vigas e luminárias)
+  const { x, z, w, d } = FAB, H = 7.5, X0 = x - w / 2, X1 = x + w / 2, Z0 = z - d / 2, Z1 = z + d / 2, T = 0.25;
+  const outM = mat('#ff9cc8'), inM = mat('#fdeef5'), trimM = mat('#ffffff');
+  const glassF = new THREE.MeshLambertMaterial({ color: '#d4ecff', transparent: true, opacity: 0.22, depthWrite: false });
+  const roofG = new THREE.Group(); roofG.userData.noBatch = true; scene.add(roofG);
+  // parede com buracos (u = ao longo da parede, v = altura)
+  const wallH = (ax, c, out, a0, a1, holes) => {
+    const B = (u0, u1, v0, v1, m, cc, th, sh = false) => {
+      if (u1 - u0 < 0.02 || v1 - v0 < 0.02) return;
+      const u = (u0 + u1) / 2, v = (v0 + v1) / 2;
+      if (ax === 'x') box(u1 - u0, v1 - v0, th, m, u, v, cc, scene, sh); else box(th, v1 - v0, u1 - u0, m, cc, v, u, scene, sh);
+    };
+    for (const [m, cc] of [[outM, c + out * T / 2], [inM, c - out * T / 2]]) {
+      let cur = a0;
+      for (const h of holes) { B(cur, h[0], 0, H, m, cc, T, m === outM); B(h[0], h[1], 0, h[2], m, cc, T); B(h[0], h[1], h[3], H, m, cc, T); cur = h[1]; }
+      B(cur, a1, 0, H, m, cc, T, m === outM);
+    }
+    for (const h of holes) {
+      if (h[4] === 'door') { B(h[0] - 0.15, h[0], 0, h[3], mat('#ffd34a'), c, 2 * T + 0.1); B(h[1], h[1] + 0.15, 0, h[3], mat('#ffd34a'), c, 2 * T + 0.1); B(h[0] - 0.15, h[1] + 0.15, h[3], h[3] + 0.2, mat('#ffd34a'), c, 2 * T + 0.1); continue; }
+      const th = 2 * T + 0.08;
+      B(h[0], h[1], h[2], h[3], glassF, c, 0.06);
+      B(h[0] - 0.08, h[1] + 0.08, h[2] - 0.08, h[2] + 0.1, trimM, c + out * 0.1, th + 0.2);
+      B(h[0], h[1], h[3] - 0.1, h[3], trimM, c, th);
+      B(h[0], h[0] + 0.1, h[2], h[3], trimM, c, th); B(h[1] - 0.1, h[1], h[2], h[3], trimM, c, th);
+      for (let u = h[0] + 1.0; u < h[1] - 0.3; u += 1.0) B(u - 0.04, u + 0.04, h[2], h[3], trimM, c, th);
+    }
+  };
+  const winV = [2.0, 5.2];
+  wallH('x', Z0, -1, X0, X1, [[-51, -46.5, ...winV], [-40, -36, 0, 4.4, 'door'], [-29.5, -25, ...winV]]);
+  wallH('x', Z1, 1, X0, X1, [[-51, -45, ...winV], [-42, -35, ...winV], [-32, -25, ...winV]]);
+  wallH('z', X0, -1, Z0, Z1, [[-131, -125, ...winV], [-123, -117, ...winV], [-115, -111, ...winV]]);
+  wallH('z', X1, 1, Z0, Z1, [[-131, -125, ...winV], [-123, -117, ...winV], [-115, -111, ...winV]]);
+  for (const c of [[X0 - 0.25, X0 + 0.25, Z0, Z1], [X1 - 0.25, X1 + 0.25, Z0, Z1], [X0, -40, Z0 - 0.25, Z0 + 0.25], [-36, X1, Z0 - 0.25, Z0 + 0.25], [X0, X1, Z1 - 0.25, Z1 + 0.25]]) colliders.push({ minX: c[0], maxX: c[1], minZ: c[2], maxZ: c[3], maxY: H });
+  // faixas brancas por fora, rodapé
+  for (const [y, hh, m] of [[H - 0.15, 0.3, trimM], [0.2, 0.4, mat('#c2187a')]]) {
+    box(w + 0.7, hh, 0.1, m, x, y, Z1 + 0.3, scene, false); box(0.1, hh, d + 0.7, m, X0 - 0.3, y, z, scene, false); box(0.1, hh, d + 0.7, m, X1 + 0.3, y, z, scene, false);
+    if (y > 1) box(w + 0.7, hh, 0.1, m, x, y, Z0 - 0.3, scene, false);
+    else { box(-40 - X0 + 0.35, hh, 0.1, m, (X0 - 0.35 - 40) / 2, y, Z0 - 0.3, scene, false); box(X1 + 0.35 + 36, hh, 0.1, m, (X1 + 0.35 - 36) / 2, y, Z0 - 0.3, scene, false); }
+  }
+  // telhado, forro claro, claraboias e o squish gigante em cima
+  box(w + 0.8, 0.5, d + 0.8, '#ff6fae', x, H + 0.25, z, roofG);
+  box(w - 0.5, 0.06, d - 0.5, new THREE.MeshLambertMaterial({ color: '#fff7fb', emissive: '#7a6a70' }), x, H - 0.03, z, roofG, false);
+  for (const sx of [-45, -31]) box(5, 0.25, 4, '#bfe6ff', sx, H + 0.55, z, roofG, false);
+  { const big = makeSquish('#ff8ac8', 4.5); big.position.set(x + 8, H + 0.4, z + 4); big.rotation.y = -0.6; roofG.add(big); }
+  { const sil = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.6, 9, 16), mat('#ffd0e6')); sil.position.set(X1 + 2.2, 4.5, Z1 - 3); sil.castShadow = true; scene.add(sil);
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(1.8, 1.4, 16), mat('#ff6fae')); cap.position.set(X1 + 2.2, 9.7, Z1 - 3); scene.add(cap); circleColliders.push({ x: X1 + 2.2, z: Z1 - 3, r: 1.7 }); }
+  // entrada: placa grande, toldo listrado e vasos
+  const signM = addSign('FÁBRICA DE SQUISH', x, 6.0, Z0 - 0.32, Math.PI, 11, '#ff4fa0', '#fff', '🧸');
+  for (let k = 0; k < 6; k++) box(0.8, 0.12, 2.2, k % 2 ? '#ffffff' : '#ff4fa0', -40.4 + k * 0.8 + 0.4, 4.75, Z0 - 1.05, scene, false);
+  for (const sx of [-41.2, -34.8]) { box(0.8, 0.7, 0.8, '#e8e4dc', sx, 0.35, Z0 - 0.9); box(0.9, 1.0, 0.9, '#3fae45', sx, 1.2, Z0 - 0.9); circleColliders.push({ x: sx, z: Z0 - 0.9, r: 0.45 }); }
+  // piso de fábrica com linhas amarelas de segurança
+  const ft = canvasTex(64, 64, (g2) => { g2.fillStyle = '#e6e9ee'; g2.fillRect(0, 0, 64, 64); g2.strokeStyle = '#d2d7de'; g2.lineWidth = 2; g2.strokeRect(0, 0, 64, 64); });
   ft.wrapS = ft.wrapT = THREE.RepeatWrapping; ft.repeat.set(10, 8);
-  const fl = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.6, d - 0.6), new THREE.MeshLambertMaterial({ map: ft }));
+  const fl = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.5, d - 0.5), new THREE.MeshLambertMaterial({ map: ft }));
   fl.rotation.x = -Math.PI / 2; fl.position.set(x, 0.07, z); fl.receiveShadow = true; scene.add(fl);
-  // placa "à venda" e tapete de compra na porta
-  FAB.saleSign = textSprite('🏭 À venda: 100 🪙', '#ffe066', 1.3); FAB.saleSign.position.set(b.door.x, 4.6, b.door.z - 0.5); scene.add(FAB.saleSign);
-  // máquinas (cada uma: esteira, 3 etapas, caixa de saída)
-  const belt = canvasTex(32, 16, (g2) => { g2.fillStyle = '#333'; g2.fillRect(0, 0, 32, 16); g2.fillStyle = '#555'; for (let i = 0; i < 32; i += 8) g2.fillRect(i, 0, 4, 16); });
+  for (const row of FAB.rows) for (const dz of [-1.05, -2.35]) box(26, 0.02, 0.12, '#ffd34a', -37.5, 0.09, row + dz, scene, false);
+  // vigas de aço e luminárias penduradas
+  const lampM = new THREE.MeshLambertMaterial({ color: '#fffbe6', emissive: '#fff3c0' });
+  for (let bx2 = X0 + 3; bx2 < X1 - 1; bx2 += 5) {
+    box(0.3, 0.45, d - 0.6, '#9aa3ad', bx2, H - 0.45, z, roofG, false);
+    for (const row of FAB.rows) { box(0.06, 1.4, 0.06, '#555', bx2, H - 1.3, row - 1.6, roofG, false); box(1.3, 0.14, 0.5, lampM, bx2, H - 2.05, row - 1.6, roofG, false); }
+  }
+  // paletes com caixas, relógio, cartazes e lixeiras de reciclagem
+  for (const [px, pz] of [[-24.6, -130.8], [-24.6, -128.3]]) {
+    box(1.6, 0.15, 1.6, '#c08a52', px, 0.1, pz); for (let k = 0; k < 4; k++) box(0.7, 0.55, 0.7, ['#d9a066', '#c98d55'][k % 2], px + (k % 2 ? 0.37 : -0.37), 0.45 + (k > 1 ? 0.56 : 0), pz + (k % 2 ? 0.2 : -0.2));
+    colliders.push({ minX: px - 0.85, maxX: px + 0.85, minZ: pz - 0.85, maxZ: pz + 0.85 });
+  }
+  { const clk = new THREE.Mesh(new THREE.CircleGeometry(0.6, 20), new THREE.MeshBasicMaterial({ map: canvasTex(64, 64, (g2) => { g2.fillStyle = '#fff'; g2.beginPath(); g2.arc(32, 32, 30, 0, 7); g2.fill(); g2.strokeStyle = '#333'; g2.lineWidth = 3; g2.stroke(); g2.beginPath(); g2.moveTo(32, 32); g2.lineTo(32, 12); g2.moveTo(32, 32); g2.lineTo(46, 36); g2.stroke(); }) }));
+    clk.position.set(-31, 5.0, Z0 + 0.27); scene.add(clk); }
+  const poster = canvasTex(128, 160, (g2) => {
+    g2.fillStyle = '#ffe3f0'; g2.fillRect(0, 0, 128, 160); g2.fillStyle = '#ff8ac8'; g2.beginPath(); g2.ellipse(64, 80, 46, 36, 0, 0, 7); g2.fill();
+    g2.fillStyle = '#222'; g2.fillRect(48, 70, 8, 12); g2.fillRect(72, 70, 8, 12); g2.fillStyle = '#ff5a8a'; g2.fillRect(38, 86, 10, 5); g2.fillRect(80, 86, 10, 5);
+    g2.fillStyle = '#c2187a'; g2.font = 'bold 22px sans-serif'; g2.textAlign = 'center'; g2.fillText('SQUISH!', 64, 30); g2.font = '13px sans-serif'; g2.fillText('feito com carinho', 64, 140);
+  });
+  for (const pz of [-124, -116]) { const ps = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 1.75), new THREE.MeshLambertMaterial({ map: poster })); ps.rotation.y = Math.PI / 2; ps.position.set(X0 + 0.27, 1.2, pz); scene.add(ps); }
+  // registra o prédio (câmera, telhado, mapa)
+  const b = { name: 'Fábrica de Squish', kind: 'public', inner: { minX: X0 + 0.3, maxX: X1 - 0.3, minZ: Z0 + 0.3, maxZ: Z1 - 0.3 }, roof: roofG, door: { x, z: Z0 - 1.5 }, group: null, h: H };
+  buildings.push(b); FAB.b = b;
+  mapRects.push({ x, z, w, d, color: '#ff8ac8' });
+  places.fabrica = { x: b.door.x, z: b.door.z - 2, label: 'Fábrica de Squish', icon: '🏭' };
+  FAB.saleSign = textSprite('🏭 À venda: 100 🪙', '#ffe066', 1.3); FAB.saleSign.position.set(x, 3.3, Z0 - 2.2); scene.add(FAB.saleSign);
+  // ---- máquinas: Fazedor de Squish com carinha, esteira com rolos, arco de bolhas, arco de pintura e caixa
+  const beltTex = canvasTex(64, 16, (g2) => { g2.fillStyle = '#5a6170'; g2.fillRect(0, 0, 64, 16); g2.fillStyle = '#727a8a'; for (let i = 0; i < 64; i += 8) g2.fillRect(i, 0, 3, 16); });
+  const faceTex = (c) => canvasTex(128, 96, (g2) => {
+    g2.fillStyle = c; g2.fillRect(0, 0, 128, 96);
+    g2.fillStyle = '#fff'; g2.beginPath(); g2.roundRect(14, 12, 100, 70, 16); g2.fill();
+    g2.fillStyle = '#222'; g2.beginPath(); g2.ellipse(46, 42, 9, 12, 0, 0, 7); g2.fill(); g2.beginPath(); g2.ellipse(82, 42, 9, 12, 0, 0, 7); g2.fill();
+    g2.fillStyle = '#fff'; g2.fillRect(48, 34, 4, 4); g2.fillRect(84, 34, 4, 4);
+    g2.fillStyle = '#ff8ab0'; g2.beginPath(); g2.ellipse(32, 58, 9, 5, 0, 0, 7); g2.fill(); g2.beginPath(); g2.ellipse(96, 58, 9, 5, 0, 0, 7); g2.fill();
+    g2.strokeStyle = '#222'; g2.lineWidth = 4; g2.beginPath(); g2.arc(64, 54, 10, 0.2, Math.PI - 0.2); g2.stroke();
+  });
+  const cyl = (rt, rb, hh, c, px, py, pz, par, rx = 0, rz = 0) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, hh, 14), typeof c === 'string' ? mat(c) : c); m.position.set(px, py, pz); m.rotation.set(rx, 0, rz); m.castShadow = true; par.add(m); return m; };
   SQUISH.forEach((sq, i) => {
-    const row = FAB.rows[i];
+    const row = FAB.rows[i], st = FAB.st;
     const grp = new THREE.Group(); grp.userData.noBatch = true; scene.add(grp);
-    const bt = belt.clone(); bt.needsUpdate = true; bt.wrapS = THREE.RepeatWrapping; bt.repeat.set(10, 1);
-    const beltM = new THREE.MeshLambertMaterial({ map: bt, color: sq.belt });
-    const L = FAB.binX - FAB.st[0] + 3, bx = (FAB.binX + FAB.st[0] - 3) / 2;
-    const top = new THREE.Mesh(new THREE.BoxGeometry(L, 0.12, 1.5), beltM); top.position.set(bx, 0.95, row); grp.add(top);
-    box(L, 0.8, 1.7, sq.frame, bx, 0.45, row, grp);
-    for (const sx of [-L / 2 + 0.3, L / 2 - 0.3]) box(0.2, 0.2, 1.9, '#222', bx + sx, 0.95, row, grp, false);
-    // etapa 1: tigela de massa
-    const st = FAB.st;
-    box(1.6, 1.2, 1.6, sq.frame, st[0], 1.6, row + 1.4, grp); box(1.3, 0.5, 1.3, '#fff3d6', st[0], 2.3, row + 1.4, grp, false);
-    const mixer = new THREE.Group(); mixer.position.set(st[0], 2.8, row + 1.4); grp.add(mixer); box(0.12, 1.0, 0.12, '#888', 0, 0, 0, mixer, false); box(0.7, 0.1, 0.12, '#888', 0, -0.45, 0, mixer, false);
-    // etapa 2: chuveiro de bolhas
-    box(0.25, 2.8, 0.25, '#9aa3ad', st[1], 1.4, row - 0.95, grp); box(0.25, 0.25, 1.9, '#9aa3ad', st[1], 2.8, row, grp); box(0.7, 0.2, 0.7, '#6fd3ff', st[1], 2.6, row, grp, false);
-    // etapa 3: tintas e pincel
-    box(1.4, 1.0, 1.0, '#ffffff', st[2], 1.5, row + 1.3, grp);
-    ['#ff5a8a', '#3aa0ff', '#2fdf5b', '#ffd34a'].forEach((c, k) => box(0.22, 0.4, 0.22, c, st[2] - 0.5 + k * 0.33, 2.2, row + 1.3, grp, false));
-    const brush = new THREE.Group(); brush.position.set(st[2], 2.3, row + 0.4); grp.add(brush); box(0.12, 0.9, 0.12, '#c08a52', 0, 0, 0, brush, false); box(0.18, 0.2, 0.18, '#ff5a8a', 0, -0.5, 0, brush, false);
-    // caixa de saída
-    box(1.8, 0.9, 1.8, '#c08a52', FAB.binX, 0.45, row, grp); box(1.6, 0.1, 1.6, '#8a5a32', FAB.binX, 0.86, row, grp, false);
-    const pile = []; for (let k = 0; k < 5; k++) { const s = makeSquish(sq.color, 0.8, k < 2); s.position.set(FAB.binX + rand(-0.4, 0.4), 0.8 + (k > 2 ? 0.3 : 0), row + rand(-0.4, 0.4)); s.rotation.y = rand(-0.6, 0.6); s.visible = false; grp.add(s); pile.push(s); }
-    const binTag = textSprite('📦 0', '#fff', 0.9); binTag.position.set(FAB.binX, 2.2, row); grp.add(binTag);
-    // placas das etapas
-    const tags = FAB_STEPS.map(([ic], k) => { const t = textSprite(ic, '#fff', 0.9); t.material.depthTest = true; t.position.set(st[k], 3.6, row); grp.add(t); return t; });
-    // ajudantes (aparecem quando contratados)
-    const workersR = [null, null, null]; // os ajudantes são criados quando contratados
-    const cols = [{ minX: bx - L / 2, maxX: bx + L / 2, minZ: row - 0.9, maxZ: row + 0.9 }, { minX: st[0] - 0.8, maxX: st[0] + 0.8, minZ: row + 0.6, maxZ: row + 2.2 }, { minX: st[2] - 0.7, maxX: st[2] + 0.7, minZ: row + 0.8, maxZ: row + 1.8 }];
+    const bt = beltTex.clone(); bt.needsUpdate = true; bt.wrapS = THREE.RepeatWrapping; bt.repeat.set(12, 1);
+    const x0 = st[0] - 1.6, x1 = FAB.binX - 1.0, L = x1 - x0, bx = (x0 + x1) / 2;
+    // esteira: lona que anda, trilhos laterais, rolos nas pontas e pernas
+    const top = new THREE.Mesh(new THREE.BoxGeometry(L, 0.1, 1.3), new THREE.MeshLambertMaterial({ map: bt, color: '#ffffff' })); top.position.set(bx, 1.0, row); top.receiveShadow = true; grp.add(top);
+    for (const s of [-1, 1]) box(L, 0.22, 0.12, sq.frame, bx, 1.08, row + s * 0.72, grp);
+    box(L, 0.35, 1.25, '#3a3f48', bx, 0.78, row, grp, false);
+    for (const ex of [x0, x1]) cyl(0.2, 0.2, 1.4, '#9aa3ad', ex, 0.95, row, grp, Math.PI / 2);
+    for (let lx = x0 + 0.4; lx < x1; lx += 3) for (const s of [-1, 1]) box(0.12, 0.7, 0.12, '#555b66', lx, 0.35, row + s * 0.55, grp, false);
+    // Fazedor de Squish: corpo com carinha, funil de massa e cano até o teto
+    const mk = st[0] - 3.1;
+    box(2.2, 2.2, 2.2, sq.frame, mk, 1.1, row, grp);
+    { const f = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 1.25), new THREE.MeshLambertMaterial({ map: faceTex(sq.frame) })); f.position.set(mk, 1.35, row - 1.11); f.rotation.y = Math.PI; grp.add(f); }
+    cyl(0.95, 0.35, 1.2, '#f4f6f8', mk, 2.8, row, grp); cyl(0.12, 0.12, 4.2 - 0.2, '#b8c0cc', mk, 5.4, row, grp);
+    box(0.2, 0.2, 0.2, '#2fdf5b', mk - 0.6, 1.9, row - 1.12, grp, false); box(0.2, 0.2, 0.2, '#ff3030', mk - 0.25, 1.9, row - 1.12, grp, false);
+    // etapa 1: tigela de massa com batedor
+    box(1.5, 1.4, 1.4, '#e9edf3', st[0], 0.7, row + 1.4, grp); cyl(0.65, 0.45, 0.5, '#fff3d6', st[0], 1.65, row + 1.4, grp);
+    const mixer = new THREE.Group(); mixer.position.set(st[0], 2.35, row + 1.4); grp.add(mixer); box(0.1, 0.9, 0.1, '#888', 0, 0, 0, mixer, false); box(0.6, 0.08, 0.1, '#888', 0, -0.4, 0, mixer, false);
+    // etapa 2: arco de bolhas com caixa d'água
+    for (const s of [-1, 1]) box(0.22, 2.6, 0.22, '#9aa3ad', st[1], 1.3, row + s * 0.95, grp);
+    box(0.5, 0.3, 2.2, '#9aa3ad', st[1], 2.6, row, grp);
+    for (const s of [-0.5, 0, 0.5]) cyl(0.08, 0.14, 0.3, '#6fd3ff', st[1], 2.35, row + s, grp);
+    cyl(0.6, 0.6, 1.8, new THREE.MeshLambertMaterial({ color: '#6fd3ff', transparent: true, opacity: 0.55 }), st[1], 0.9, row + 1.65, grp);
+    // etapa 3: arco de pintura com bicos coloridos e mesa de tintas
+    for (const s of [-1, 1]) box(0.22, 2.6, 0.22, '#ffffff', st[2], 1.3, row + s * 0.95, grp);
+    box(0.5, 0.3, 2.2, '#ffffff', st[2], 2.6, row, grp);
+    ['#ff5a8a', '#3aa0ff', '#2fdf5b', '#ffd34a'].forEach((c, k) => { cyl(0.07, 0.12, 0.3, c, st[2], 2.35, row - 0.6 + k * 0.4, grp); box(0.22, 0.42, 0.22, c, st[2] - 0.5 + k * 0.33, 1.3, row + 1.5, grp, false); });
+    box(1.5, 0.9, 0.9, '#e9edf3', st[2], 0.45, row + 1.5, grp);
+    const brush = new THREE.Group(); brush.position.set(st[2] + 0.6, 2.1, row); grp.add(brush); box(0.1, 0.8, 0.1, '#c08a52', 0, 0, 0, brush, false); box(0.16, 0.18, 0.16, '#ff5a8a', 0, -0.45, 0, brush, false);
+    // caixa de saída e caixas de papelão empilhadas
+    const bxx = FAB.binX;
+    box(1.8, 0.9, 1.8, '#c08a52', bxx, 0.45, row, grp); box(1.6, 0.1, 1.6, '#8a5a32', bxx, 0.86, row, grp, false);
+    for (let k = 0; k < 3; k++) box(0.7, 0.55, 0.7, k % 2 ? '#d9a066' : '#c98d55', bxx + 0.2, 0.28 + k * 0.56, row + 1.6, grp);
+    const pile = []; for (let k = 0; k < 5; k++) { const s = makeSquish(sq.color, 0.8, k < 2); s.position.set(bxx + rand(-0.4, 0.4), 0.8 + (k > 2 ? 0.3 : 0), row + rand(-0.4, 0.4)); s.rotation.y = rand(-0.6, 0.6); s.visible = false; grp.add(s); pile.push(s); }
+    const binTag = textSprite('📦 0', '#fff', 0.9); binTag.position.set(bxx, 2.2, row); grp.add(binTag);
+    const tags = FAB_STEPS.map(([ic], k) => { const t = textSprite(ic, '#fff', 0.8); t.material.depthTest = true; t.position.set(st[k], 3.3, row); grp.add(t); return t; });
+    const cols = [{ minX: x0 - 0.2, maxX: x1 + 0.2, minZ: row - 0.85, maxZ: row + 0.85 }, { minX: mk - 1.15, maxX: mk + 1.15, minZ: row - 1.15, maxZ: row + 1.15 },
+      { minX: st[0] - 0.8, maxX: st[0] + 0.8, minZ: row + 0.6, maxZ: row + 2.1 }, { minX: st[1] - 0.65, maxX: st[1] + 0.65, minZ: row + 1.0, maxZ: row + 2.3 },
+      { minX: st[2] - 0.8, maxX: st[2] + 0.8, minZ: row + 1.0, maxZ: row + 2.0 }, { minX: bxx - 0.95, maxX: bxx + 0.95, minZ: row - 0.95, maxZ: row + 2.0 }];
     cols.forEach(c => colliders.push(c));
     mergeChildren(grp);
-    // placa de "máquina bloqueada"
-    const lock = textSprite(`🔒 ${sq.label}: ${sq.cost} 🪙`, '#ffe066', 1.0); lock.material.depthTest = true; lock.position.set(bx, 2.2, row); scene.add(lock);
     // tapetes no chão: amarelo = contratar ajudante, verde = comprar máquina, azul = turbo
     const padG = new THREE.Group(); padG.userData.noBatch = true; scene.add(padG);
-    const hirePads = [0, 1, 2].map(k => { const pd = box(1.1, 0.06, 1.1, '#ffd34a', st[k] + 1.6, 0.05, row - 1.65, padG, false); return pd; });
-    const buyPad = box(1.6, 0.06, 1.6, '#2fdf5b', -36, 0.05, row - 1.65, padG, false);
-    const turboPad = box(1.3, 0.06, 1.3, '#3aa0ff', -36, 0.06, row - 1.65, padG, false);
-    FAB.m.push({ grp, beltT: bt, mixer, brush, pile, binTag, tags, workers: workersR, lock, row, cols, hirePads, buyPad, turboPad });
+    const hirePads = [0, 1, 2].map(k => box(1.1, 0.06, 1.1, '#ffd34a', st[k] + 1.6, 0.1, row - 1.65, padG, false));
+    const buyPad = box(1.6, 0.06, 1.6, '#2fdf5b', -36, 0.1, row - 1.65, padG, false);
+    const turboPad = box(1.3, 0.06, 1.3, '#3aa0ff', -36, 0.11, row - 1.65, padG, false);
+    FAB.m.push({ grp, beltT: bt, mixer, brush, pile, binTag, tags, workers: [null, null, null], lock: null, row, cols, hirePads, buyPad, turboPad });
   });
-  // tapete "VENDER" bem na porta (lembra de levar para a rua)
-  const sell = textSprite('🧸 Leve os squishes para vender na rua!', '#fff', 0.8); sell.material.depthTest = true; sell.position.set(x, 4.5, FAB.z - d / 2 + 1.5); scene.add(sell); FAB.sellTip = sell;
+  const sell = textSprite('🧸 Leve os squishes para vender na rua!', '#fff', 0.7); sell.material.depthTest = true; sell.position.set(-38, 4.0, Z0 + 0.6); scene.add(sell); FAB.sellTip = sell;
 }
-
 // peças paradas do lago e das estações também viram instâncias
 batchStatic(scene.children.slice(lateStaticMark).filter(o => o.isMesh));
 // ---------------------------------------------------------------------------
@@ -5821,12 +5909,12 @@ function fabRefresh() {
     const s = fabM(i), on = own && s.own, next = own && !s.own && (i === 0 || fabM(i - 1).own);
     m.grp.visible = on || i === 0;
     m.cols.forEach(c => { c.off = !(on || i === 0); });
-    const text = !own ? (i === 0 ? '🔒 Compre a fábrica na porta: 100 🪙' : '') : next ? `🔒 ${SQUISH[i].label}: ${SQUISH[i].cost} 🪙 (fique no tapete verde)` : '';
-    if (text !== m.lockText) { scene.remove(m.lock); m.lockText = text; if (text) { m.lock = textSprite(text, '#ffe066', 0.95); m.lock.material.depthTest = true; m.lock.position.set(-36, 2.4, m.row); scene.add(m.lock); } }
+    const text = !own ? (i === 0 ? 'Compre a fábrica na porta' : '') : next ? `${SQUISH[i].label}: ${SQUISH[i].cost}` : '';
+    if (text !== m.lockText) { if (m.lock) scene.remove(m.lock); m.lock = null; m.lockText = text; if (text) { m.lock = addSign(text, -36, 2.0, m.row - 0.9, Math.PI, 4.2, '#ffe066', '#3a2400', '🔒'); m.lock.material.side = THREE.DoubleSide; } }
     for (let k = 0; k < 3; k++) {
       if (on && s.w[k] && !m.workers[k]) {
         const rig = makeRig(randomLook({ shirt: SQUISH[i].frame, accessory: 'bone', accColor: '#ff4fa0' }));
-        rig.group.position.set(FAB.st[k] + (k === 1 ? 0.9 : 0), 0, m.row + 2.3); rig.group.rotation.y = Math.PI; m.grp.add(rig.group); m.workers[k] = rig;
+        rig.group.position.set(FAB.st[k] + 1.3, 0, m.row + 1.5); rig.group.rotation.y = Math.PI; m.grp.add(rig.group); m.workers[k] = rig;
       }
       if (m.workers[k]) m.workers[k].group.visible = on && !!s.w[k];
     }
