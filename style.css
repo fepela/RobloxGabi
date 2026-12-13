@@ -130,3 +130,8 @@ button { font-family: inherit; cursor: pointer; }
 #sideMenu { max-height: calc(100vh - 16px); max-height: calc(100dvh - 16px); overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; touch-action: pan-y; scrollbar-width: none; padding: 4px 4px 4px 0; -webkit-overflow-scrolling: touch; }
 #sideMenu::-webkit-scrollbar { display: none; }
 .sideBtn { flex-shrink: 0; }
+#squishHud { background: #ffffffd9; color: #c2187a; font: bold 18px "Trebuchet MS", sans-serif; padding: 4px 10px; border-radius: 12px; box-shadow: 0 2px 6px #0003; }
+#offerBox { display: none; position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 20; background: #fff; border-radius: 22px; padding: 18px 22px; text-align: center; box-shadow: 0 10px 30px #0006; font-family: "Trebuchet MS", sans-serif; }
+#offerBox .ob { font-size: 20px; color: #234; margin-bottom: 12px; }
+#offerBox button { font-size: 20px; font-weight: bold; border: none; border-radius: 14px; padding: 10px 18px; margin: 0 6px; color: #fff; background: #ff4fa0; box-shadow: 0 4px 0 #b8226c; }
+#offerBox #obNo { background: #8a96a6; box-shadow: 0 4px 0 #5d6775; }

@@ -1,6 +1,6 @@
 {
-  "v": 59,
-  "date": "12/12/2026",
-  "news": "Veículos batem nas construções e entre si; atropelamento de brincadeira: o povo sai voando",
+  "v": 60,
+  "date": "13/12/2026",
+  "news": "Fábrica de Squish: compre por 100, faça squishes, contrate ajudantes e venda na rua",
   "files": ["index.html", "game.js", "style.css", "sw.js", "manifest.json", "version.json", "lib/three.module.min.js", "lib/THREE-LICENSE", "icons/icon-192.png", "icons/icon-512.png"]
 }

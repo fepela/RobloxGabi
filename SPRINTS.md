@@ -239,3 +239,12 @@ sem perder o desempenho no tablet.
 - [x] Veículos batem entre si (tum!) sem estragar nada; carro estacionado é empurrado um pouco
 - [x] Atropelamento de brincadeira: crianças, pessoas da rua e da praça saem voando girando, caem, levantam e falam ("Uhuuu! Voei! 🤸"); zumbis saem voando e viram fumaça (+1 🪙). O carro do amigo no online também faz voar
 - [x] Figurinha nova: Voo livre (de brincadeira!) 🤸
+
+## Sprint 29: Fábrica de Squish 🏭🧸 (Versão 60)
+- [x] Fábrica de Squish ao lado da Escola (no mapa e nos lugares): compre na porta por 100 🪙
+- [x] Cada máquina tem 3 etapas na esteira: 🥣 moldar a massa, 🫧 banho de brilho e 🎨 pintar e decorar. Dá para fazer à mão (botão em cada etapa) ou contratar um ajudante por etapa (tapete amarelo); cada ajudante novo custa 60% mais (máquina 1: 30, 48, 77)
+- [x] Evoluções (tapete verde): Esteira de Madeira 🍮 (10 🪙, vem com a fábrica) → Máquina de Brilho ✨ (50 🪙, custa 1.000) → Máquina Neon 🌈 (200 🪙, custa 5.000) → Máquina Real 👑 (1.000 🪙, custa 25.000)
+- [x] ⚡ Turbo por máquina (tapete azul): ajudantes 2x mais rápidos
+- [x] Squishes fofos com carinha andam pela esteira até a caixa; "📦 Coletar" e leve para vender na rua: crianças e pessoas compram de 1 a 3 cada (o HUD mostra quantos você carrega)
+- [x] Online: "🧸 Vender squish para fulano": o amigo recebe a oferta e escolhe comprar ou não; o squish vai para a coleção dele
+- [x] Missões e figurinhas: Dono de fábrica 🏭, Chefe de equipe 👷, Máquina nova ✨, Vendedor de squish 🧸

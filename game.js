@@ -3364,6 +3364,89 @@ function paintCar(c) {
   for (let i = 0; i < 3; i++) poof(v.pos, c, 14);
   tone(300, 0.5, 'sawtooth', 0.03, 0, 200); sfx('buy'); toast('🎨 Pintura nova! Ficou lindo!'); mission('paint');
 }
+// ---- Fábrica de Squish (comprar, evoluir máquinas, contratar ajudantes) ------------
+const SQUISH = [
+  { name: 'Squish Gelatina', icon: '🍮', value: 10, color: '#ffb3d1', cost: 0, hire: 30, belt: '#8a5a32', frame: '#c08a52', label: 'Esteira de Madeira' },
+  { name: 'Squish Brilhante', icon: '✨', value: 50, color: '#6fd3ff', cost: 1000, hire: 300, belt: '#3a3f48', frame: '#9aa3ad', label: 'Máquina de Brilho' },
+  { name: 'Squish Arco-íris', icon: '🌈', value: 200, color: '#c78bff', cost: 5000, hire: 1500, belt: '#5a1a6a', frame: '#ff4ad8', label: 'Máquina Neon' },
+  { name: 'Squish Gigante', icon: '👑', value: 1000, color: '#ffd34a', cost: 25000, hire: 7500, belt: '#5a4410', frame: '#ffcf3a', label: 'Máquina Real' },
+];
+const FAB = { x: -38, z: -121, w: 30, d: 24, price: 100, rows: [-127.5, -122.5, -117.5, -112.5], st: [-46, -39, -32], binX: -26.5, m: [], blobs: [] };
+const FAB_STEPS = [['🥣', 'Moldar a massa'], ['🫧', 'Banho de brilho'], ['🎨', 'Pintar e decorar']];
+if (!save.factory) save.factory = { own: false, m: SQUISH.map((_, i) => ({ own: i === 0, w: [0, 0, 0], turbo: 0, b1: 0, b2: 0, bin: 0 })) };
+if (!save.carry) save.carry = [0, 0, 0, 0];
+if (!save.squishCol) save.squishCol = [0, 0, 0, 0];
+const squishGeo = new THREE.SphereGeometry(0.42, 14, 10);
+function makeSquish(color, scale = 1, face = true) {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(squishGeo, mat(color)); body.scale.set(1, 0.72, 1); body.position.y = 0.3; body.castShadow = true; g.add(body);
+  if (face) {
+    for (const s of [-1, 1]) {
+      box(0.08, 0.12, 0.04, '#222', s * 0.14, 0.38, 0.39, g, false);
+      box(0.1, 0.05, 0.03, '#ff8ab0', s * 0.25, 0.3, 0.37, g, false);
+    }
+    box(0.12, 0.04, 0.03, '#7a2b2b', 0, 0.28, 0.41, g, false);
+  }
+  g.scale.setScalar(scale); g.userData.noBatch = true;
+  return g;
+}
+{
+  const { x, z, w, d } = FAB;
+  const b = building({ name: 'Fábrica de Squish', x, z, w, d, h: 7, wall: '#ffb3d6', trim: '#ffffff', roof: '#ff6fae', facing: 'n', sign: 'FÁBRICA DE SQUISH', signBg: '#ff4fa0', signFg: '#fff', icon: '🧸', mapColor: '#ff8ac8' });
+  FAB.b = b;
+  places.fabrica = { x: b.door.x, z: b.door.z - 2, label: 'Fábrica de Squish', icon: '🏭' };
+  // piso rosa xadrez
+  const ft = canvasTex(64, 64, (g2) => { g2.fillStyle = '#ffe3f0'; g2.fillRect(0, 0, 64, 64); g2.fillStyle = '#ffd0e6'; g2.fillRect(0, 0, 32, 32); g2.fillRect(32, 32, 32, 32); });
+  ft.wrapS = ft.wrapT = THREE.RepeatWrapping; ft.repeat.set(10, 8);
+  const fl = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.6, d - 0.6), new THREE.MeshLambertMaterial({ map: ft }));
+  fl.rotation.x = -Math.PI / 2; fl.position.set(x, 0.07, z); fl.receiveShadow = true; scene.add(fl);
+  // placa "à venda" e tapete de compra na porta
+  FAB.saleSign = textSprite('🏭 À venda: 100 🪙', '#ffe066', 1.3); FAB.saleSign.position.set(b.door.x, 4.6, b.door.z - 0.5); scene.add(FAB.saleSign);
+  // máquinas (cada uma: esteira, 3 etapas, caixa de saída)
+  const belt = canvasTex(32, 16, (g2) => { g2.fillStyle = '#333'; g2.fillRect(0, 0, 32, 16); g2.fillStyle = '#555'; for (let i = 0; i < 32; i += 8) g2.fillRect(i, 0, 4, 16); });
+  SQUISH.forEach((sq, i) => {
+    const row = FAB.rows[i];
+    const grp = new THREE.Group(); grp.userData.noBatch = true; scene.add(grp);
+    const bt = belt.clone(); bt.needsUpdate = true; bt.wrapS = THREE.RepeatWrapping; bt.repeat.set(10, 1);
+    const beltM = new THREE.MeshLambertMaterial({ map: bt, color: sq.belt });
+    const L = FAB.binX - FAB.st[0] + 3, bx = (FAB.binX + FAB.st[0] - 3) / 2;
+    const top = new THREE.Mesh(new THREE.BoxGeometry(L, 0.12, 1.5), beltM); top.position.set(bx, 0.95, row); grp.add(top);
+    box(L, 0.8, 1.7, sq.frame, bx, 0.45, row, grp);
+    for (const sx of [-L / 2 + 0.3, L / 2 - 0.3]) box(0.2, 0.2, 1.9, '#222', bx + sx, 0.95, row, grp, false);
+    // etapa 1: tigela de massa
+    const st = FAB.st;
+    box(1.6, 1.2, 1.6, sq.frame, st[0], 1.6, row + 1.4, grp); box(1.3, 0.5, 1.3, '#fff3d6', st[0], 2.3, row + 1.4, grp, false);
+    const mixer = new THREE.Group(); mixer.position.set(st[0], 2.8, row + 1.4); grp.add(mixer); box(0.12, 1.0, 0.12, '#888', 0, 0, 0, mixer, false); box(0.7, 0.1, 0.12, '#888', 0, -0.45, 0, mixer, false);
+    // etapa 2: chuveiro de bolhas
+    box(0.25, 2.8, 0.25, '#9aa3ad', st[1], 1.4, row - 0.95, grp); box(0.25, 0.25, 1.9, '#9aa3ad', st[1], 2.8, row, grp); box(0.7, 0.2, 0.7, '#6fd3ff', st[1], 2.6, row, grp, false);
+    // etapa 3: tintas e pincel
+    box(1.4, 1.0, 1.0, '#ffffff', st[2], 1.5, row + 1.3, grp);
+    ['#ff5a8a', '#3aa0ff', '#2fdf5b', '#ffd34a'].forEach((c, k) => box(0.22, 0.4, 0.22, c, st[2] - 0.5 + k * 0.33, 2.2, row + 1.3, grp, false));
+    const brush = new THREE.Group(); brush.position.set(st[2], 2.3, row + 0.4); grp.add(brush); box(0.12, 0.9, 0.12, '#c08a52', 0, 0, 0, brush, false); box(0.18, 0.2, 0.18, '#ff5a8a', 0, -0.5, 0, brush, false);
+    // caixa de saída
+    box(1.8, 0.9, 1.8, '#c08a52', FAB.binX, 0.45, row, grp); box(1.6, 0.1, 1.6, '#8a5a32', FAB.binX, 0.86, row, grp, false);
+    const pile = []; for (let k = 0; k < 5; k++) { const s = makeSquish(sq.color, 0.8, k < 2); s.position.set(FAB.binX + rand(-0.4, 0.4), 0.8 + (k > 2 ? 0.3 : 0), row + rand(-0.4, 0.4)); s.rotation.y = rand(-0.6, 0.6); s.visible = false; grp.add(s); pile.push(s); }
+    const binTag = textSprite('📦 0', '#fff', 0.9); binTag.position.set(FAB.binX, 2.2, row); grp.add(binTag);
+    // placas das etapas
+    const tags = FAB_STEPS.map(([ic], k) => { const t = textSprite(ic, '#fff', 0.9); t.material.depthTest = true; t.position.set(st[k], 3.6, row); grp.add(t); return t; });
+    // ajudantes (aparecem quando contratados)
+    const workersR = [null, null, null]; // os ajudantes são criados quando contratados
+    const cols = [{ minX: bx - L / 2, maxX: bx + L / 2, minZ: row - 0.9, maxZ: row + 0.9 }, { minX: st[0] - 0.8, maxX: st[0] + 0.8, minZ: row + 0.6, maxZ: row + 2.2 }, { minX: st[2] - 0.7, maxX: st[2] + 0.7, minZ: row + 0.8, maxZ: row + 1.8 }];
+    cols.forEach(c => colliders.push(c));
+    mergeChildren(grp);
+    // placa de "máquina bloqueada"
+    const lock = textSprite(`🔒 ${sq.label}: ${sq.cost} 🪙`, '#ffe066', 1.0); lock.material.depthTest = true; lock.position.set(bx, 2.2, row); scene.add(lock);
+    // tapetes no chão: amarelo = contratar ajudante, verde = comprar máquina, azul = turbo
+    const padG = new THREE.Group(); padG.userData.noBatch = true; scene.add(padG);
+    const hirePads = [0, 1, 2].map(k => { const pd = box(1.1, 0.06, 1.1, '#ffd34a', st[k] + 1.6, 0.05, row - 1.65, padG, false); return pd; });
+    const buyPad = box(1.6, 0.06, 1.6, '#2fdf5b', -36, 0.05, row - 1.65, padG, false);
+    const turboPad = box(1.3, 0.06, 1.3, '#3aa0ff', -36, 0.06, row - 1.65, padG, false);
+    FAB.m.push({ grp, beltT: bt, mixer, brush, pile, binTag, tags, workers: workersR, lock, row, cols, hirePads, buyPad, turboPad });
+  });
+  // tapete "VENDER" bem na porta (lembra de levar para a rua)
+  const sell = textSprite('🧸 Leve os squishes para vender na rua!', '#fff', 0.8); sell.material.depthTest = true; sell.position.set(x, 4.5, FAB.z - d / 2 + 1.5); scene.add(sell); FAB.sellTip = sell;
+}
+
 // peças paradas do lago e das estações também viram instâncias
 batchStatic(scene.children.slice(lateStaticMark).filter(o => o.isMesh));
 // ---------------------------------------------------------------------------
@@ -3661,6 +3744,9 @@ const MISSIONS = [
   { id: 'lavar', icon: '🫧', text: 'Passe de carro no Lava-Rápido', ev: 'wash', goal: 1, reward: 2 },
   { id: 'pintar', icon: '🎨', text: 'Pinte um carro de outra cor', ev: 'paint', goal: 1, reward: 2 },
   { id: 'bichos', icon: '🐑', text: 'Faça carinho em 3 bichos da Fazendinha', ev: 'farmpet', goal: 3, reward: 2 },
+  { id: 'fab', icon: '🏭', text: 'Compre a Fábrica de Squish (100 🪙)', ev: 'factory', goal: 1, reward: 10 },
+  { id: 'squishfaz', icon: '🧸', text: 'Faça 10 squishes na fábrica', ev: 'squish_make', goal: 10, reward: 5 },
+  { id: 'squishvende', icon: '💰', text: 'Venda 10 squishes na rua', ev: 'squish_sell', goal: 10, reward: 5 },
   { id: 'fuga', icon: '🕳️', text: 'Fuja da cela da Delegacia pelo duto do teto', ev: 'escape', goal: 1, reward: 3 },
   { id: 'cesta', icon: '🏀', text: 'Faça 3 cestas na quadra da Delegacia', ev: 'hoop', goal: 3, reward: 3 },
   { id: 'heliponto', icon: '🚁', text: 'Suba a escada até o heliponto da Delegacia', ev: 'helipad', goal: 1, reward: 2 },
@@ -3711,6 +3797,8 @@ const STICKERS = [
   ['ovos', '🥚', 'Catador de ovos', 'egg', 10], ['leite', '🥛', 'Leiteiro', 'milk', 3], ['bichos', '🐄', 'Amigo dos bichos', 'farmpet', 15],
   ['lavar', '🫧', 'Carro brilhando', 'wash', 3], ['pintar', '🎨', 'Artista', 'paint', 5],
   ['voo', '🤸', 'Voo livre (de brincadeira!)', 'fly_npc', 10],
+  ['fabrica', '🏭', 'Dono de fábrica', 'factory', 1], ['ajudante', '👷', 'Chefe de equipe', 'factory_hire', 3],
+  ['squish100', '🧸', 'Vendedor de squish', 'squish_sell', 100], ['maquina', '✨', 'Máquina nova', 'factory_up', 1],
   ['cela', '🔒', 'Trancado na cela', 'cell', 1], ['fuga', '🕳️', 'Grande fuga', 'escape', 3],
   ['cesta', '🏀', 'Cestinha', 'hoop', 10], ['heli', '🚁', 'Heliponto', 'helipad', 1],
 ];
@@ -5717,6 +5805,216 @@ function runOver(v) {
   for (const n of npcs) if (!n.fly && n.rig.group.visible && vehicleHits(v, n.pos.x, n.pos.z)) launchFly(n, v);
   for (const z of [...zombies]) if (!z.fly && vehicleHits(v, z.pos.x, z.pos.z)) launchFly(z, v, drivenByMe);
 }
+// ---------------------------------------------------------------------------
+// Fábrica de Squish: produção, ajudantes, turbo, coleta e venda na rua
+// ---------------------------------------------------------------------------
+const FAB_WORK = 2.2; // segundos que um ajudante leva em cada etapa (turbo: metade)
+const fabM = (i) => save.factory.m[i];
+const hireCost = (i) => Math.round(SQUISH[i].hire * Math.pow(1.6, fabM(i).w.reduce((a, b) => a + b, 0)));
+const turboCost = (i) => SQUISH[i].hire * 4;
+const carryTotal = () => save.carry.reduce((a, b) => a + b, 0);
+let fabSaveT = 0, fabTagDirty = true;
+function fabRefresh() {
+  const own = save.factory.own;
+  FAB.saleSign.visible = !own;
+  FAB.m.forEach((m, i) => {
+    const s = fabM(i), on = own && s.own, next = own && !s.own && (i === 0 || fabM(i - 1).own);
+    m.grp.visible = on || i === 0;
+    m.cols.forEach(c => { c.off = !(on || i === 0); });
+    const text = !own ? (i === 0 ? '🔒 Compre a fábrica na porta: 100 🪙' : '') : next ? `🔒 ${SQUISH[i].label}: ${SQUISH[i].cost} 🪙 (fique no tapete verde)` : '';
+    if (text !== m.lockText) { scene.remove(m.lock); m.lockText = text; if (text) { m.lock = textSprite(text, '#ffe066', 0.95); m.lock.material.depthTest = true; m.lock.position.set(-36, 2.4, m.row); scene.add(m.lock); } }
+    for (let k = 0; k < 3; k++) {
+      if (on && s.w[k] && !m.workers[k]) {
+        const rig = makeRig(randomLook({ shirt: SQUISH[i].frame, accessory: 'bone', accColor: '#ff4fa0' }));
+        rig.group.position.set(FAB.st[k] + (k === 1 ? 0.9 : 0), 0, m.row + 2.3); rig.group.rotation.y = Math.PI; m.grp.add(rig.group); m.workers[k] = rig;
+      }
+      if (m.workers[k]) m.workers[k].group.visible = on && !!s.w[k];
+    }
+    m.hirePads.forEach((pd, k) => { pd.visible = on && !s.w[k]; });
+    m.buyPad.visible = next;
+    m.turboPad.visible = on && !s.turbo && s.w.some(Boolean);
+  });
+  fabTagDirty = true;
+}
+function fabBinTag(i) {
+  const m = FAB.m[i], s = fabM(i);
+  m.grp.remove(m.binTag);
+  m.binTag = textSprite(`📦 ${s.bin}`, '#fff', 0.9); m.binTag.material.depthTest = true; m.binTag.position.set(FAB.binX, 2.4, m.row); m.grp.add(m.binTag);
+  m.pile.forEach((p, k) => { p.visible = s.bin > k * 6; });
+}
+function updateSquishHud() {
+  let el = document.getElementById('squishHud');
+  if (!el) { el = document.createElement('div'); el.id = 'squishHud'; document.getElementById('topLeft').insertBefore(el, document.getElementById('coins').nextSibling); }
+  const n = carryTotal();
+  el.style.display = n ? 'block' : 'none';
+  el.textContent = '🧸 ' + save.carry.map((c, i) => c ? `${SQUISH[i].icon}${c}` : '').filter(Boolean).join(' ');
+}
+// uma etapa da máquina i (k = 0 massa, 1 banho, 2 pintura)
+function fabStep(i, k, manual) {
+  const s = fabM(i), m = FAB.m[i];
+  if (k === 0) { if (s.b1 >= 6) { if (manual) toast('🥣 Já tem bastante massa! Agora faça o 🫧 banho de brilho'); return false; } s.b1++; fabBlob(i, 0); }
+  else if (k === 1) { if (!s.b1) { if (manual) toast('🫧 Falta massa! Faça primeiro a etapa 🥣'); return false; } if (s.b2 >= 6) { if (manual) toast('🫧 Já tem squish limpinho esperando a 🎨 pintura!'); return false; } s.b1--; s.b2++; fabBlob(i, 1); }
+  else { if (!s.b2) { if (manual) toast('🎨 Falta squish limpinho! Faça a etapa 🫧'); return false; } if (s.bin >= 40) { if (manual) toast('📦 A caixa está cheia! Colete os squishes'); return false; } s.b2--; s.bin++; fabBlob(i, 2); mission('squish_make'); fabTagDirty = true; }
+  if (k === 0) m.mixer.rotation.y += 1.2;
+  if (k === 1) poof({ x: FAB.st[1], z: m.row }, '#cfeeff', manual ? 8 : 3);
+  if (k === 2) m.brush.rotation.z = 0.8;
+  if (manual) tone([330, 392, 523][k], 0.09, 'triangle', 0.08);
+  return true;
+}
+// squishzinho andando na esteira de uma etapa para a próxima
+function fabBlob(i, k) {
+  const m = FAB.m[i], from = FAB.st[k], to = k < 2 ? FAB.st[k + 1] : FAB.binX;
+  let b = FAB.blobs.find(q => !q.on && q.i === i);
+  if (!b) { if (FAB.blobs.filter(q => q.i === i).length > 6) return; const colors = ['#f3dcb8', '#eef7ff', SQUISH[i].color]; b = { i, g: [0, 1, 2].map(c => { const s = makeSquish(colors[c], 0.75, c === 2); s.visible = false; scene.add(s); return s; }), on: false }; FAB.blobs.push(b); }
+  b.on = true; b.t = 0; b.k = k; b.from = from; b.to = to; b.row = m.row;
+}
+function updateFactory(dt, t) {
+  if (Math.abs(player.pos.x - FAB.x) > 90 || Math.abs(player.pos.z - FAB.z) > 90) return;
+  if (!save.factory.own) return;
+  FAB.m.forEach((m, i) => {
+    const s = fabM(i); if (!s.own) return;
+    let busy = false;
+    m.wt = m.wt || [0, 0, 0];
+    for (let k = 0; k < 3; k++) {
+      if (!s.w[k]) continue;
+      m.wt[k] += dt * (s.turbo ? 2 : 1);
+      if (m.wt[k] >= FAB_WORK) { m.wt[k] = 0; if (fabStep(i, k, false) && m.workers[k]) m.workers[k].pump = 0.6; }
+      const r = m.workers[k]; if (!r) continue;
+      if (r.pump > 0) { r.pump -= dt; r.armL.rotation.x = -1.3 + Math.sin(t * 14) * 0.5; r.armR.rotation.x = -1.3 - Math.sin(t * 14) * 0.5; busy = true; } else { r.armL.rotation.x = r.armR.rotation.x = -0.4; }
+    }
+    if (busy || m.manualT > 0) m.beltT.offset.x -= dt * (s.turbo ? 1.2 : 0.6);
+    if (m.manualT > 0) m.manualT -= dt;
+    m.mixer.rotation.y += dt * (s.w[0] ? 3 : 0.3);
+    m.brush.rotation.z *= Math.max(0, 1 - dt * 4);
+  });
+  for (const b of FAB.blobs) {
+    if (!b.on) { b.g.forEach(g => { g.visible = false; }); continue; }
+    b.t += dt * 1.2;
+    const k = Math.min(1, b.t), x = b.from + (b.to - b.from) * k;
+    b.g.forEach((g, c) => { g.visible = c === b.k; g.position.set(x, 1.0, b.row); g.rotation.y = t * 2; });
+    if (b.t >= 1) b.on = false;
+  }
+  if (fabTagDirty) { fabTagDirty = false; FAB.m.forEach((_, i) => fabBinTag(i)); }
+  fabSaveT -= dt; if (fabSaveT <= 0) { fabSaveT = 5; persist(); }
+}
+// botões da fábrica (comprar, etapas, contratar, turbo, coletar) e venda na rua
+function factoryAction() {
+  const p = player.pos;
+  if (player.vehicle || p.y > 2) return null;
+  const F = save.factory, coins = save.coins;
+  const near = (x, z, r = 1.3) => Math.hypot(p.x - x, p.z - z) < r;
+  if (!F.own && near(FAB.b.door.x, FAB.b.door.z, 3)) return { icon: '🏭', label: `Comprar fábrica (100 🪙)`, run: () => {
+    if (save.coins < FAB.price) { toast(`🪙 Você precisa de ${FAB.price} moedas. Faltam ${FAB.price - save.coins}!`); sfx('click'); return; }
+    save.coins -= FAB.price; F.own = true; persist(); updateHUD(); fabRefresh(); sfx('yay'); poof(p, '#ff8ac8', 24); mission('factory');
+    toast('🏭 A fábrica é sua! Entre e faça squishes na esteira 🧸');
+  } };
+  if (F.own && buildingAt(p.x, p.z) === FAB.b) {
+    for (let i = 0; i < SQUISH.length; i++) {
+      const s = fabM(i), m = FAB.m[i], aisle = m.row - 1.65, sq = SQUISH[i];
+      if (!s.own) {
+        if ((i === 0 || fabM(i - 1).own) && near(-36, aisle, 2.2)) return { icon: '🔓', label: `${sq.label} (${sq.cost} 🪙)`, run: () => {
+          if (save.coins < sq.cost) { toast(`🪙 Junte ${sq.cost} moedas para a ${sq.label}. Faltam ${sq.cost - save.coins}!`); sfx('click'); return; }
+          save.coins -= sq.cost; s.own = true; persist(); updateHUD(); fabRefresh(); sfx('yay'); poof({ x: -36, z: m.row }, sq.color, 30);
+          toast(`🎉 ${sq.label} nova! Ela faz ${sq.icon} ${sq.name} que vale ${sq.value} 🪙`); mission('factory_up');
+        } };
+        continue;
+      }
+      if (near(FAB.binX, aisle, 1.6)) return s.bin ? { icon: '📦', label: `Coletar ${s.bin} ${sq.icon}`, run: () => {
+        save.carry[i] += s.bin; s.bin = 0; persist(); fabTagDirty = true; updateSquishHud(); sfx('buy');
+        toast(`📦 Você pegou os squishes! Leve para vender na rua 🧸 (${sq.value} 🪙 cada)`);
+      } } : { icon: '📦', label: 'Caixa vazia', run: () => toast('📦 Ainda não tem squish pronto nesta máquina') };
+      for (let k = 0; k < 3; k++) {
+        const sx = FAB.st[k];
+        if (!s.w[k] && near(sx + 1.6, aisle, 0.9)) return { icon: '👷', label: `Contratar ajudante (${hireCost(i)} 🪙)`, run: () => {
+          const c = hireCost(i);
+          if (save.coins < c) { toast(`🪙 O ajudante custa ${c} moedas. Faltam ${c - save.coins}!`); sfx('click'); return; }
+          save.coins -= c; s.w[k] = 1; persist(); updateHUD(); fabRefresh(); sfx('yay'); mission('factory_hire');
+          toast(`👷 Ajudante contratado para ${FAB_STEPS[k][0]} ${FAB_STEPS[k][1]}! Ele trabalha sozinho.`);
+        } };
+        if (near(sx - 0.4, aisle, 1.1)) return s.w[k] ? { icon: '👷', label: 'Ajudante trabalhando', run: () => toast('👷 Este ajudante já faz essa etapa sozinho!') }
+          : { icon: FAB_STEPS[k][0], label: FAB_STEPS[k][1], run: () => { if (fabStep(i, k, true)) { m.manualT = 0.6; player.rig.attack = 0.3; } } };
+      }
+      if (!s.turbo && near(-36, aisle, 1.0) && s.w.some(Boolean)) return { icon: '⚡', label: `Turbo nos ajudantes (${turboCost(i)} 🪙)`, run: () => {
+        const c = turboCost(i);
+        if (save.coins < c) { toast(`🪙 O turbo custa ${c} moedas. Faltam ${c - save.coins}!`); sfx('click'); return; }
+        save.coins -= c; s.turbo = 1; persist(); updateHUD(); sfx('yay'); toast('⚡ Turbo ligado! Os ajudantes trabalham 2x mais rápido');
+      } };
+    }
+    return null;
+  }
+  // venda na rua: crianças, pessoas e gente da praça compram
+  if (carryTotal() > 0 && !buildingAt(p.x, p.z)) {
+    const buyers = [...kids, ...peds, ...npcs];
+    for (const e of buyers) {
+      if (e.fly || !e.rig.group.visible || (e.sqCd || 0) > clock.elapsedTime) continue;
+      if (Math.hypot(e.pos.x - p.x, e.pos.z - p.z) < 2.4) return { icon: '🧸', label: 'Vender squish', run: () => sellSquish(e) };
+    }
+  }
+  return null;
+}
+function sellSquish(e) {
+  let i = 3; while (i > 0 && !save.carry[i]) i--;
+  if (!save.carry[i]) return;
+  const want = 1 + Math.floor(Math.random() * 3), qty = Math.min(want, save.carry[i]), sq = SQUISH[i];
+  save.carry[i] -= qty; save.coins += qty * sq.value; persist(); updateHUD(); updateSquishHud();
+  e.sqCd = clock.elapsedTime + 40;
+  const line = randOf([`Que fofo! Comprei ${qty} ${sq.icon}`, `Amei! Quero ${qty}! ${sq.icon}`, `${sq.icon} Que lindo! Levo ${qty}!`, `Uau, ${sq.name}! 😍`]);
+  if (kids.includes(e)) kidSay(e, line); else if ('bubble' in e) sayOver(e, line);
+  sfx('coin'); poof(e.pos, sq.color, 8); mission('squish_sell', qty);
+  toast(`🧸 Vendeu ${qty} ${sq.icon} por ${qty * sq.value} 🪙!`);
+}
+// ---- vender squish para amigos no online (o amigo aceita ou não)
+function netSquishOffer(r) {
+  let i = 3; while (i > 0 && !save.carry[i]) i--;
+  if (!save.carry[i]) return;
+  NET.soN = (NET.soN || 0) + 1;
+  NET.so = `${NET.soN}|${r.id}|${i}`; NET.soPending = { n: NET.soN, to: r.id, i, name: r.name }; NET.sendT = 0;
+  toast(`🧸 Você ofereceu um ${SQUISH[i].icon} ${SQUISH[i].name} para ${r.name} por ${SQUISH[i].value} 🪙...`);
+}
+let offerBox = null;
+function showOffer(r, n, i) {
+  if (!offerBox) {
+    offerBox = document.createElement('div'); offerBox.id = 'offerBox';
+    document.body.appendChild(offerBox);
+  }
+  const sq = SQUISH[i];
+  offerBox.innerHTML = `<div class="ob">${r.name} quer te vender um<br><b>${sq.icon} ${sq.name}</b><br>por <b>${sq.value} 🪙</b></div><button id="obYes">🧸 Comprar</button><button id="obNo">Agora não</button>`;
+  offerBox.style.display = 'block';
+  const answer = (yes) => {
+    offerBox.style.display = 'none';
+    if (yes && save.coins < sq.value) { toast(`🪙 Faltam ${sq.value - save.coins} moedas para comprar esse squish`); yes = false; }
+    if (yes) {
+      save.coins -= sq.value; save.squishCol[i] = (save.squishCol[i] || 0) + 1; persist(); updateHUD();
+      sfx('yay'); toast(`🧸 Você comprou um ${sq.icon} ${sq.name} da(o) ${r.name}! Na sua coleção: ${save.squishCol[i]}`); mission('squish_buy');
+    }
+    NET.sa = `${n}|${r.id}|${yes ? 1 : 0}`; NET.sendT = 0;
+  };
+  offerBox.querySelector('#obYes').onclick = () => answer(true);
+  offerBox.querySelector('#obNo').onclick = () => answer(false);
+}
+function netSquishSync() {
+  for (const r of NET.remotes.values()) {
+    const d = r.d; if (!d) continue;
+    // oferta feita para mim
+    if (typeof d.so === 'string' && d.so && d.so !== r.soSeen) {
+      const first = r.soSeen === undefined; r.soSeen = d.so;
+      const [n, to, i] = d.so.split('|');
+      if (!first && to === NET.id && SQUISH[+i]) showOffer(r, +n, +i);
+    }
+    // resposta à minha oferta
+    if (typeof d.sa === 'string' && d.sa && d.sa !== r.saSeen) {
+      const first = r.saSeen === undefined; r.saSeen = d.sa;
+      const [n, seller, yes] = d.sa.split('|'), ps = NET.soPending;
+      if (!first && seller === NET.id && ps && ps.n === +n && ps.to === r.id) {
+        NET.soPending = null;
+        if (yes === '1' && save.carry[ps.i] > 0) {
+          const sq = SQUISH[ps.i]; save.carry[ps.i]--; save.coins += sq.value; persist(); updateHUD(); updateSquishHud();
+          sfx('coin'); toast(`🎉 ${r.name} comprou seu ${sq.icon}! +${sq.value} 🪙`); mission('squish_sell', 1);
+        } else toast(`🙂 ${r.name} não quis agora`);
+      }
+    }
+  }
+}
 function findAction() {
   if (player.sleeping > 0) return null;
   if (player.train) return { icon: '🚶', label: 'Descer', run: leaveTrain };
@@ -5728,6 +6026,7 @@ function findAction() {
   if (player.slide) return null;
   { const ja = jobAction(); if (ja) return ja; }
   { const pa = policeAction(); if (pa) return pa; }
+  { const fa = factoryAction(); if (fa) return fa; }
   { const na = netAction(); if (na) return na; }
   { const ga = gardenAction(); if (ga) return ga; }
   { const fa = farmAction(); if (fa) return fa; }
@@ -6762,7 +7061,7 @@ function loop() {
     updateDecor(t);
     updateLake(dt, t);
     updateMusic(); tickBubble(player, dt);
-    updateTrain(dt); updateFireworks(dt); updateGarden(dt); updateFarm(dt); updateWash(dt); updateRace(dt); updateParty(dt); updatePolice(dt, t); updateNet(dt);
+    updateTrain(dt); updateFireworks(dt); updateGarden(dt); updateFarm(dt); updateWash(dt); updateRace(dt); updateParty(dt); updatePolice(dt, t); updateNet(dt); updateFactory(dt, t);
     updateXmas(dt, t); updateSnow(dt);
     updateWorkers(dt, t);
     cullFar(dt);
@@ -6814,6 +7113,7 @@ function netPayload() {
     d: +timeOfDay.toFixed(3), t: { '.sv': 'timestamp' },
     vi: v && !v.owned ? vehicles.indexOf(v) : -1, it: NET.it ? 1 : 0, tg: NET.tg || 0,
     a: NET.atk || 0, sw: swimming ? 1 : 0, f: heldFood ? heldFood.icon : '', sr: v && v.sirenOn ? 1 : 0, hn: player.hornN || 0,
+    so: NET.so || '', sa: NET.sa || '',
     pg: player.passenger ? player.passenger.id : '', rc: NET.rc || '', rj: NET.rj || 0, rp: race && race.online ? NET.rp || 0 : 0, rf: NET.rf || '', bb: NET.bb || '', zh: NET.zh || '', cg: NET.cg || '', cl: NET.cl || '',
     pt: myPet && myPet.rig.group.visible && !v && !player.passenger ? `${save.pet}|${save.petColor || PET_DEFAULT_COLOR[save.pet]}|${(save.petName || 'Pet').slice(0, 12)}` : '',
   };
@@ -6857,6 +7157,7 @@ function netApply(kind, msg) {
 function netJoin(code, host) {
   NET.code = code; NET.host = host; NET.on = true; NET.state = {}; NET.todSynced = host; NET.lookStr = '';
   NET.bb = ''; NET.bTop = null; POL.ball.heldBy = null;
+  NET.so = ''; NET.sa = ''; NET.soPending = null;
   NET.rc = ''; NET.rj = 0; NET.rf = ''; NET.rp = 0;
   NET.zh = ''; NET.zhN = 0; NET.zhList = []; NET.zGone = new Set(); NET.cg = ''; NET.cgN = 0; NET.cgList = []; NET.coinVer = 1; NET.coinSent = 0; NET.coinsFromHost = false; NET.cl = ''; NET.clTop = null;
   NET.vBase = vehicles.length; NET.it = false; NET.tg = 0; NET.tagN = 0; NET.swept = {}; NET.srvT = 0;
@@ -7003,6 +7304,7 @@ function updateNet(dt) {
   }
   netWorld(dt);
   netTag(dt);
+  netSquishSync();
   netRaceTick();
   netBallSync();
   netCellSync();
@@ -7354,6 +7656,10 @@ function netAction() {
     if (!car || car.rider || car.type === 'kart' || (r.d && r.d.pg)) continue;
     if (Math.hypot(car.pos.x - player.pos.x, car.pos.z - player.pos.z) < car.radius + 2.2 && Math.abs(car.pos.y - player.pos.y) < 2.5) return { icon: '🚗', label: `Carona com ${r.name}`, run: () => netStartRide(r) };
   }
+  if (carryTotal() > 0 && !NET.soPending) for (const r of NET.remotes.values()) {
+    if (r.car || r.shared || (r.d && r.d.pg)) continue;
+    if (Math.hypot(r.pos.x - player.pos.x, r.pos.z - player.pos.z) < 3.5) return { icon: '🧸', label: `Vender squish para ${r.name}`, run: () => netSquishOffer(r) };
+  }
   if (NET.it) return null;
   let anyIt = false; for (const r of NET.remotes.values()) if (r.d && r.d.it) anyIt = true;
   if (anyIt) return null;
@@ -7429,5 +7735,6 @@ document.getElementById('playBtn').addEventListener('click', () => {
 drawMinimapStatic();
 updateHUD();
 refreshMyPet();
+fabRefresh(); updateSquishHud();
 loop();
-window.vg = { get race() { return race; }, RACE_START, RACE_LAPS, zombies, setNight() { timeOfDay = 0.85; }, lightState, get netXmas() { return netXmas; }, NET, netLeave, POL, policeAction, startDuct, lockCell, shootBall, startClimb, get fp() { return fpOn; }, places, WASH, PAINT, paintCar, get washing() { return washing; }, FARM, farmAnimals, eggs, spawnEgg, isFreeSpot, startParty, blowCandles, get party() { return party; }, canBuildSnowman, snowmanAction, xmasOn, snowmen, snowballs, get snowCover() { return snowCover; }, buildSnowman, startRace, get race() { return race; }, rivals, raceKart, RACE_WP, camera, scene, THREE, GARDEN, plots, plant, waterPlot, harvest, plotStage, refreshPlot, addXp, STICKERS, startHide, get hideGame() { return hideGame; }, startQuiz, get quiz() { return quiz; }, petTrick, get myPet() { return myPet; }, BUS_STOPS, get taskObj() { return task; }, train, boardTrain, leaveTrain, startFireworks, fireworks, trackAt, STATIONS, startEmote, get emote() { return player.emote; }, kids2: kids, get swimming() { return swimming; }, get fishing() { return fishing; }, startFishing, DOCK, LAKE, renderer, colliders, roadSegs, rides, player, houses, vehicles, teleport, enterVehicle, coins, save, workers, kids, weather, get task() { return task; }, buildingAtTest: buildingAt, roofTops, gifts, peds, workersList: workers, newTask: () => { clearTask(); task = newTask(); if (task) setBeaconIcon(task.icon); return !!task; }, get tag() { return tagGame; }, get action() { return currentAction; }, setCam(y, p, d) { camYaw = y; camPitch = p; camDist = d; camFreeLook = -999; } };
+window.vg = { FAB, SQUISH, fabRefresh, fabStep, factoryAction, sellSquish, get carry() { return save.carry; }, get race() { return race; }, RACE_START, RACE_LAPS, zombies, setNight() { timeOfDay = 0.85; }, lightState, get netXmas() { return netXmas; }, NET, netLeave, POL, policeAction, startDuct, lockCell, shootBall, startClimb, get fp() { return fpOn; }, places, WASH, PAINT, paintCar, get washing() { return washing; }, FARM, farmAnimals, eggs, spawnEgg, isFreeSpot, startParty, blowCandles, get party() { return party; }, canBuildSnowman, snowmanAction, xmasOn, snowmen, snowballs, get snowCover() { return snowCover; }, buildSnowman, startRace, get race() { return race; }, rivals, raceKart, RACE_WP, camera, scene, THREE, GARDEN, plots, plant, waterPlot, harvest, plotStage, refreshPlot, addXp, STICKERS, startHide, get hideGame() { return hideGame; }, startQuiz, get quiz() { return quiz; }, petTrick, get myPet() { return myPet; }, BUS_STOPS, get taskObj() { return task; }, train, boardTrain, leaveTrain, startFireworks, fireworks, trackAt, STATIONS, startEmote, get emote() { return player.emote; }, kids2: kids, get swimming() { return swimming; }, get fishing() { return fishing; }, startFishing, DOCK, LAKE, renderer, colliders, roadSegs, rides, player, houses, vehicles, teleport, enterVehicle, coins, save, workers, kids, weather, get task() { return task; }, buildingAtTest: buildingAt, roofTops, gifts, peds, workersList: workers, newTask: () => { clearTask(); task = newTask(); if (task) setBeaconIcon(task.icon); return !!task; }, get tag() { return tagGame; }, get action() { return currentAction; }, setCam(y, p, d) { camYaw = y; camPitch = p; camDist = d; camFreeLook = -999; } };
