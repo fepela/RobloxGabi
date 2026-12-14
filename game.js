@@ -1764,8 +1764,9 @@ const SHIRT_STYLES = [['camiseta', 'Camiseta', '👕'], ['moletom', 'Moletom', '
 const PANTS_STYLES = [['calca', 'Calça', '👖'], ['shorts', 'Shorts', '🩳'], ['saia', 'Saia', '👗']];
 const ACCESSORIES = [['nenhum', 'Nenhum', '🚫'], ['bone', 'Boné', '🧢'], ['cartola', 'Cartola', '🎩'], ['cowboy', 'Cowboy', '🤠'], ['festa', 'Festa', '🥳'], ['gorro', 'Gorro', '🧶'], ['bruxa', 'Mágico', '🧙'], ['palha', 'Palha', '👒'], ['laco', 'Laço', '🎀'], ['fones', 'Fones', '🎧'], ['coroa', 'Coroa', '👑'], ['tiara', 'Tiara', '✨'], ['orelhas', 'Orelhas de gato', '🐱'], ['colar', 'Colar', '📿']];
 const HATS = new Set(['bone', 'cartola', 'cowboy', 'festa', 'gorro', 'bruxa', 'palha']);
+const RIG_SCALE = 0.75; // bonecos menores que as casas e portas (como nos jogos de blocos)
 function makeRig(look, zombie = false) {
-  const g = new THREE.Group();
+  const g = new THREE.Group(); g.scale.setScalar(RIG_SCALE);
   const skinM = mat(look.skin);
   const shirtM = mat(look.shirt);
   const pantsM = mat(look.pants);
@@ -4462,7 +4463,7 @@ for (let i = 0; i < KID_NAMES.length; i++) {
     shoes: ['#ffffff', '#ff4a4a', '#ffffff', '#333333', '#ff7ad9', '#ffffff', '#ffffff', '#3aa0ff', '#ffffff', '#ffd34a'][i % 10],
   };
   look.back = ['nenhum', 'nenhum', 'capa', 'asas', 'mochila', 'nenhum', 'anjo', 'mochila', 'nenhum', 'capa'][i % 10];
-  const rig = makeRig(look); dressBack(rig, look); rig.group.scale.setScalar(0.82); scene.add(rig.group);
+  const rig = makeRig(look); dressBack(rig, look); rig.group.scale.multiplyScalar(0.82); scene.add(rig.group);
   const tag = textSprite(KID_NAMES[i], '#bfe6ff'); tag.position.y = 3.4 / 0.82; rig.group.add(tag); nearTags.push(tag);
   const placeList = Object.values(places);
   const start = placeList[i % placeList.length];
@@ -4810,7 +4811,7 @@ for (let i = 0; i < 16; i++) {
   const side = i % 2 ? 1 : -1;
   const [x, z] = segPoint(s, rand(0.1, 0.9), side);
   const rig = makeRig(randomLook(i % 6 === 0 ? { job: randOf(['policial', 'medico', 'construtor', 'bombeiro']) } : {}));
-  rig.group.scale.setScalar(1.1); scene.add(rig.group);
+  rig.group.scale.multiplyScalar(1.1); scene.add(rig.group);
   const p = { rig, pos: new THREE.Vector3(x, 0, z), target: new THREE.Vector3(), seg: s, heading: 0, wait: 0, speed: rand(2.0, 2.8), bubble: null, bubbleT: 0, chatCd: rand(3, 10) };
   const a = segPoint(s, 0, side), b = segPoint(s, 1, side); const end = Math.random() < 0.5 ? a : b; p.target.set(end[0], 0, end[1]);
   peds.push(p);
@@ -4866,7 +4867,7 @@ const WORKERS = [
   [-98, 121, Math.PI / 2, { shirt: '#b05aff', accessory: 'festa', accColor: '#ffd34a' }, 'Vem brincar na roda-gigante! 🎡'],
 ];
 const workers = WORKERS.map(([x, z, h, look, line]) => {
-  const rig = makeRig(randomLook(Object.assign({ accessory: 'nenhum' }, look))); rig.group.scale.setScalar(1.1);
+  const rig = makeRig(randomLook(Object.assign({ accessory: 'nenhum' }, look))); rig.group.scale.multiplyScalar(1.1);
   rig.group.position.set(x, 0, z); rig.group.rotation.y = h; scene.add(rig.group);
   return { rig, pos: new THREE.Vector3(x, 0, z), heading: h, line, bubble: null, bubbleT: 0, cd: 0, wave: 0 };
 });
@@ -4915,7 +4916,7 @@ const xmasLights = [];
 let santa = null;
 {
   const rig = makeRig({ skin: '#f1c27d', shirt: '#d62a3a', pants: '#d62a3a', hair: 'curto', hairColor: '#ffffff', expr: 'feliz', shoes: '#222', shoeStyle: 'bota', accessory: 'gorro', accColor: '#d62a3a' });
-  rig.group.scale.setScalar(1.15);
+  rig.group.scale.multiplyScalar(1.15);
   box(0.86, 0.5, 0.2, '#ffffff', 0, -0.32, 0.38, rig.head); box(0.6, 0.3, 0.18, '#ffffff', 0, -0.62, 0.36, rig.head);
   box(1.04, 0.16, 0.54, '#222', 0, -0.2, 0, rig.torso); box(0.26, 0.2, 0.06, '#ffd34a', 0, -0.2, 0.28, rig.torso);
   const sack = new THREE.Mesh(new THREE.SphereGeometry(0.75, 10, 8), mat('#8a5a2a')); sack.position.set(-0.9, -0.1, -0.5); sack.scale.y = 1.2; rig.torso.add(sack);
@@ -5685,6 +5686,14 @@ function updateMusic() {
     music.step++; music.next += 0.24;
   }
 }
+// botão da câmera: 1ª pessoa (olhos do boneco) ou 3ª pessoa (câmera atrás)
+const viewBtn = document.createElement('button'); viewBtn.id = 'btnView'; viewBtn.title = 'Trocar câmera: 1ª ou 3ª pessoa'; viewBtn.innerHTML = '🧍<b>3ª</b>';
+document.body.appendChild(viewBtn);
+viewBtn.addEventListener('pointerdown', ev => {
+  ev.preventDefault(); ev.stopPropagation(); audioOn();
+  save.view = fpOn ? 'tp' : 'fp'; persist(); sfx('pop');
+  toast(save.view === 'fp' ? '👁️ Primeira pessoa: você vê pelos olhos do boneco' : '🧍 Terceira pessoa: a câmera fica atrás do boneco');
+});
 // foto
 {
   const btn = document.createElement('button'); btn.id = 'btnPhoto'; btn.textContent = '📷'; btn.title = 'Tirar foto';
@@ -5795,7 +5804,7 @@ const BUS_STOPS = (() => {
 function spawnPassengers(st, n, line) {
   const list = [];
   for (let i = 0; i < n; i++) {
-    const rig = makeRig(randomLook()); rig.group.scale.setScalar(0.85); scene.add(rig.group);
+    const rig = makeRig(randomLook()); rig.group.scale.multiplyScalar(0.85); scene.add(rig.group);
     const o = { rig, bubble: null, bubbleT: 0 };
     rig.group.position.set(st.x + (i - (n - 1) / 2) * 1.1, 0, st.z); rig.group.rotation.y = Math.random() * 6;
     if (line && i === 0) sayOver(o, line, 4);
@@ -5842,7 +5851,7 @@ function newTask() {
   if (job === 'salvavidas') {
     let p = null;
     for (let i = 0; i < 30 && !p; i++) { const an = rand(0, 6.28), r = Math.sqrt(Math.random()) * 0.75, x = LAKE.x + Math.cos(an) * LAKE.rx * r, z = LAKE.z + Math.sin(an) * LAKE.rz * r; if (Math.hypot(x - DOCK.x, z - DOCK.z2) > 8) p = new THREE.Vector3(x, 0, z); }
-    const rig = makeRig(randomLook()); rig.group.scale.setScalar(0.85); scene.add(rig.group);
+    const rig = makeRig(randomLook()); rig.group.scale.multiplyScalar(0.85); scene.add(rig.group);
     const ring = new THREE.Mesh(new THREE.TorusGeometry(0.75, 0.22, 8, 18), mat('#ff5a1a')); ring.rotation.x = Math.PI / 2; ring.position.y = 0.95; rig.group.add(ring);
     const who = { rig, bubble: null, bubbleT: 0, pos: p }; sayOver(who, 'Socorro! Me ajuda! 🛟', 4);
     return { kind: 'resgate', who, icon: '🛟', reward: 4, text: 'Alguém precisa de ajuda no lago! Nade ou vá de barco 🛟', target: () => p };
@@ -6243,7 +6252,7 @@ const RIVAL_COLORS = ['#ff4a4a', '#3ad16a', '#ffb22a'];
 const rivals = RIVAL_COLORS.map((c, i) => {
   const v = makeVehicle('kart', RACE_START.x - 6 - i * 3.4, RACE_START.z - 7, Math.PI / 2, c);
   v.racer = true; v.home = { x: v.pos.x, z: v.pos.z, heading: v.heading };
-  const rig = makeRig(randomLook({ accessory: 'nenhum' })); rig.group.scale.setScalar(0.85); scene.add(rig.group);
+  const rig = makeRig(randomLook({ accessory: 'nenhum' })); rig.group.scale.multiplyScalar(0.85); scene.add(rig.group);
   return { v, rig, name: ['Lia', 'Theo', 'Nina'][i], lane: (i - 1) * 2.2, wp: 0, lap: 0, done: 0, base: [22.5, 21, 19.5][i] };
 });
 const raceKart = makeVehicle('kart', RACE_START.x - 6, RACE_START.z + 7, Math.PI / 2, '#b05aff');
@@ -6967,7 +6976,7 @@ function prisMakeAnims() {
   if (PRIS.anims) return;
   PRIS.anims = PRIS.ANIM.map(([c, hc, hair], i) => {
     const rig = makeRig(Object.assign({}, defaultSave, { skin: i === 4 ? '#8d5524' : '#ffdbac', shirt: c, pants: c, hairColor: hc, hair, shoes: '#222222', expr: 'feliz', accessory: 'nenhum', glasses: 'nenhum' }));
-    rig.head.scale.setScalar(1.5); rig.group.scale.setScalar(0.85);
+    rig.head.scale.setScalar(1.5); rig.group.scale.multiplyScalar(0.85);
     PRIS.g.add(rig.group);
     return { rig, ph: i * 1.3, pos: new THREE.Vector3(), heading: 0 };
   });
@@ -8453,7 +8462,7 @@ function updateVehicles(dt, t) {
 let fpOn = false, camSnap = false;
 const _fpLook = new THREE.Vector3();
 function updateCamera(dt) {
-  const target = tmpV.copy(player.pos); target.y += player.vehicle ? 2 : 2.2;
+  const target = tmpV.copy(player.pos); target.y += player.vehicle ? 2 : 2.2 * RIG_SCALE;
   // dentro de um prédio: 1ª pessoa (ou, se desligada, câmera de cima sem o telhado)
   let inside = null, trulyIn = false;
   if (PRIS.on) { inside = PRIS.b; trulyIn = true; }
@@ -8462,7 +8471,7 @@ function updateCamera(dt) {
     if (bb && player.pos.y < (bb.topY || 2.2)) { inside = bb; trulyIn = true; }
     else if (player.pos.y < 2.2) for (const b of buildings) { if (Math.hypot(player.pos.x - b.door.x, player.pos.z - b.door.z) < 2.6) { inside = b; break; } }
   }
-  const fp = !player.vehicle && !player.movie && !player.ride && !player.train && (!!player.duct || !!player.climb || !!player.crawl || (trulyIn && !PRIS.on && save.fpInside !== false));
+  const fp = !player.vehicle && !player.movie && !player.ride && !player.train && (!!player.duct || !!player.climb || !!player.crawl || save.view === 'fp' || (save.view !== 'tp' && trulyIn && !PRIS.on && save.fpInside !== false));
   const roofOff = fp || PRIS.on ? null : inside;
   if (roofOff !== player.roofOff) {
     const o = player.roofOff;
@@ -8479,14 +8488,14 @@ function updateCamera(dt) {
     player.inside = inside;
   }
   if (fp !== fpOn) {
-    fpOn = fp;
+    fpOn = fp; viewBtn.innerHTML = fp ? '👁️<b>1ª</b>' : '🧍<b>3ª</b>';
     camera.near = fp ? 0.05 : 0.1; camera.updateProjectionMatrix();
     if (!player.vehicle) player.rig.group.visible = !fp;
     if (!fp) { camSnap = true; for (const s of nearTags) if (s.userData.fpHid) { s.userData.fpHid = false; s.visible = true; } }
   }
   if (fp) {
     const d = player.duct;
-    const eye = d ? 0.25 + 1.95 * (1 - d.up) : player.crawl ? 0.6 : 2.2;
+    const eye = d ? 0.25 + 1.95 * (1 - d.up) : player.crawl ? 0.6 : 2.2 * RIG_SCALE;
     const lp = d || player.crawl ? 0.03 : player.climb ? -0.2 : camPitch < 0.38 ? (camPitch - 0.38) * 2.4 : Math.min(0.95, camPitch - 0.38);
     camera.position.set(player.pos.x, player.pos.y + eye, player.pos.z);
     _fpLook.set(player.pos.x - Math.sin(camYaw) * Math.cos(lp), player.pos.y + eye - Math.sin(lp), player.pos.z - Math.cos(camYaw) * Math.cos(lp));
