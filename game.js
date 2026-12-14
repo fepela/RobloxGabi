@@ -3736,7 +3736,7 @@ const PRIS = { y: 300, x0: -12, x1: 12, z0: -9, z1: 9, H: 6, on: false, bars: 0 
   }
   const grateTex = canvasTex(64, 64, (c) => { c.fillStyle = '#ffc21a'; c.fillRect(0, 0, 64, 64); c.fillStyle = '#9aa3ad'; c.fillRect(5, 5, 54, 54); c.fillStyle = '#3a3f46'; for (let i = 9; i < 56; i += 12) for (let j = 9; j < 56; j += 12) c.fillRect(i, j, 8, 8); });
   const grateM = new THREE.MeshLambertMaterial({ map: grateTex });
-  const plat = (x, z, top, s = 2.2) => { const m = new THREE.Mesh(new THREE.BoxGeometry(s, 0.3, s), grateM); m.position.set(x, top - 0.15, z); m.castShadow = m.receiveShadow = true; g.add(m); const p = { minX: x - s / 2, maxX: x + s / 2, minZ: z - s / 2, maxZ: z + s / 2, top }; platforms.push(p); return { m, p }; };
+  const plat = (x, z, top, s = 2.5) => { const m = new THREE.Mesh(new THREE.BoxGeometry(s, 0.3, s), grateM); m.position.set(x, top - 0.15, z); m.castShadow = m.receiveShadow = true; g.add(m); const p = { minX: x - s / 2, maxX: x + s / 2, minZ: z - s / 2, maxZ: z + s / 2, top }; platforms.push(p); return { m, p }; };
   // bordas: começo e fim
   box(4.5, 0.6, 6, '#6a707b', JX0 + 2.25, Y - 0.3, 0, g); platforms.push({ minX: JX0, maxX: JX0 + 4.5, minZ: -3, maxZ: 3, top: Y });
   box(5.5, 0.6, 6, '#6a707b', JX1 - 2.75, Y + 2.2, 0, g); platforms.push({ minX: JX1 - 5.5, maxX: JX1, minZ: -3, maxZ: 3, top: Y + 2.5 });
@@ -7154,7 +7154,7 @@ function updatePrison(dt, t) {
   if (PRIS.stage === 'cave') {
     for (const c of PRIS.cavePads) if (Math.hypot(p.x - c.x, p.z - c.z) < 0.9 && Math.abs(p.y - c.y) < 0.6) prisCheckpoint(c.x, c.y, c.z, '💾 Lugar salvo!');
     for (const k of PRIS.planks) {
-      if (!k.gone && k.t < 0 && player.onGround && Math.abs(p.y - k.p.top) < 0.2 && p.x > k.p.minX && p.x < k.p.maxX && p.z > k.p.minZ && p.z < k.p.maxZ) { k.t = 0; tone(200, 0.08, 'triangle', 0.06); }
+      if (!k.gone && k.t < 0 && player.onGround && Math.abs(p.y - k.p.top) < 0.2 && p.x > k.p.minX - 0.3 && p.x < k.p.maxX + 0.3 && p.z > k.p.minZ - 0.3 && p.z < k.p.maxZ + 0.3) { k.t = 0; tone(200, 0.08, 'triangle', 0.06); }
       if (k.t >= 0 && !k.gone) { k.t += dt; if (k.t > 0.2) k.m.rotation.z = Math.sin(k.t * 45) * 0.08; if (k.t > 0.5) { k.gone = true; k.p.top = -9999; k.vy = 0; tone(120, 0.2, 'sawtooth', 0.06); } }
       if (k.gone && k.m.visible) { k.vy -= 25 * dt; k.m.position.y += k.vy * dt; k.m.rotation.x += dt * 3; if (k.m.position.y < PRIS.cave.y - 6) k.m.visible = false; }
     }
@@ -7178,7 +7178,7 @@ function updatePrison(dt, t) {
     if (axis === 'z') { o.m.position.z = v; o.p.minZ = v - half; o.p.maxZ = v + half; }
     else { o.m.position.x = v; o.p.minX = v - half; o.p.maxX = v + half; }
     const d = o.p[axis === 'z' ? 'minZ' : 'minX'] - old;
-    if (player.onGround && Math.abs(p.y - o.p.top) < 0.15 && p.x > o.p.minX - 0.1 && p.x < o.p.maxX + 0.1 && p.z > o.p.minZ - 0.1 && p.z < o.p.maxZ + 0.1) { if (axis === 'z') p.z += d; else p.x += d; }
+    if (player.onGround && Math.abs(p.y - o.p.top) < 0.15 && p.x > o.p.minX - 0.35 && p.x < o.p.maxX + 0.35 && p.z > o.p.minZ - 0.35 && p.z < o.p.maxZ + 0.35) { if (axis === 'z') p.z += d; else p.x += d; }
   };
   mv(PRIS.mover, 'z', 2.2, 1.1); mv(PRIS.mover2, 'x', 1.4, 0.9);
   // lata de energia: super pulo
@@ -8230,7 +8230,8 @@ function updatePlayer(dt) {
     if (player.pos.x > r.minX && player.pos.x < r.maxX && player.pos.z > r.minZ && player.pos.z < r.maxZ && Math.max(prevY, player.pos.y) >= r.top - 0.3) floor = Math.max(floor, r.top);
   }
   if (onDock(player.pos.x, player.pos.z) && Math.max(prevY, player.pos.y) >= DOCK.top - 0.45) floor = Math.max(floor, DOCK.top);
-  for (const pl of platforms) if (player.pos.x > pl.minX && player.pos.x < pl.maxX && player.pos.z > pl.minZ && player.pos.z < pl.maxZ && Math.max(prevY, player.pos.y) >= pl.top - 0.5) floor = Math.max(floor, pl.top);
+  const PM = 0.3; // os pés têm largura: dá para pisar na beirada
+  for (const pl of platforms) if (player.pos.x > pl.minX - PM && player.pos.x < pl.maxX + PM && player.pos.z > pl.minZ - PM && player.pos.z < pl.maxZ + PM && Math.max(prevY, player.pos.y) >= pl.top - 0.5) floor = Math.max(floor, pl.top);
   if (player.pos.y <= floor) { player.pos.y = floor; player.vy = 0; player.onGround = true; player.parachute = false; }
   for (const tp of trampolines) if (player.onGround && Math.hypot(player.pos.x - tp.x, player.pos.z - tp.z) < 1.4) { player.vy = 17; player.onGround = false; sfx('boing'); }
   chute.visible = !!player.parachute;
