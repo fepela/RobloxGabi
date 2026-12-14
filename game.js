@@ -3912,9 +3912,9 @@ const PRIS = { y: 300, x0: -12, x1: 12, z0: -9, z1: 9, H: 6, on: false, bars: 0 
   const colY = (minX, maxX, minZ, maxZ, y0, y1) => colliders.push({ minX, maxX, minZ, maxZ, minY: y0, maxY: y1 });
   const emis = (c, e = '#2a2a2a') => new THREE.MeshLambertMaterial({ color: c, emissive: e });
   // sala fechada genérica: piso (opcional), 4 paredes e teto
-  const room = (x0, x1, z0, z1, y, h, wallM, floorM, ceilM, floor = true, noZ = false) => {
+  const room = (x0, x1, z0, z1, y, h, wallM, floorM, ceilM, floor = true, noZ = false, noX1 = false) => {
     if (floor) { box(x1 - x0, 0.4, z1 - z0, floorM, (x0 + x1) / 2, y - 0.2, (z0 + z1) / 2, g); platforms.push({ minX: x0, maxX: x1, minZ: z0, maxZ: z1, top: y }); }
-    const ws = [[0.4, z1 - z0, x0 - 0.2, (z0 + z1) / 2], [0.4, z1 - z0, x1 + 0.2, (z0 + z1) / 2]];
+    const ws = [[0.4, z1 - z0, x0 - 0.2, (z0 + z1) / 2]]; if (!noX1) ws.push([0.4, z1 - z0, x1 + 0.2, (z0 + z1) / 2]);
     if (!noZ) ws.push([x1 - x0 + 0.6, 0.4, (x0 + x1) / 2, z0 - 0.2], [x1 - x0 + 0.6, 0.4, (x0 + x1) / 2, z1 + 0.2]);
     for (const [w, d, px, pz] of ws) {
       box(w, h + 12, d, wallM, px, y - 6 + h / 2 + 3, pz, g); colY(px - w / 2, px + w / 2, pz - d / 2, pz + d / 2, y - 12, y + h + 3);
@@ -3968,7 +3968,7 @@ const PRIS = { y: 300, x0: -12, x1: 12, z0: -9, z1: 9, H: 6, on: false, bars: 0 
     const gt = canvasTex(64, 64, (c) => { c.fillStyle = '#3fae45'; c.fillRect(0, 0, 64, 64); c.strokeStyle = '#2e8f36'; c.lineWidth = 3; for (let i = 0; i < 6; i++) { c.beginPath(); c.ellipse(Math.random() * 64, Math.random() * 64, 10, 7, Math.random(), 0, 7); c.stroke(); } });
     gt.wrapS = gt.wrapT = THREE.RepeatWrapping; gt.repeat.set(18, 2);
     const wallG = emis('#9fcf6a', '#2a3a18');
-    room(X0, X1, Z0, Z1, Y, 6, wallG, new THREE.MeshLambertMaterial({ map: gt, emissive: '#183a18' }), emis('#7a7ad8', '#202060'), true, true);
+    room(X0, X1, Z0, Z1, Y, 6, wallG, new THREE.MeshLambertMaterial({ map: gt, emissive: '#183a18' }), emis('#7a7ad8', '#202060'), true, true, true); // fim aberto para a Sala da Escada
     // paredes compridas com aberturas para os nichos
     const gaps = []; for (let x = X0 + 10; x < X1 - 6; x += 11) gaps.push(x);
     for (const pz of [Z0 - 0.2, Z1 + 0.2]) { let cur = X0 - 0.3; for (const gx of [...gaps, X1 + 1.6]) { const a = cur, b2 = gx - 1.3; if (b2 > a) { box(b2 - a, 8, 0.4, wallG, (a + b2) / 2, Y + 2, pz, g); colY(a, b2, pz - 0.2, pz + 0.2, Y - 6, Y + 9); } cur = gx + 1.3; } }
@@ -7319,11 +7319,11 @@ function updatePrison2(dt, t) {
   const Mn = PRIS.melon;
   if (st === 'melon' || st === 'skel') PRIS.torches.forEach((f, k) => f.scale.setScalar(1 + Math.sin(t * 18 + k) * 0.25));
   if (st === 'melon') {
-    if (Mn.wait > 0) { Mn.wait -= dt; Mn.g.visible = false; Mn.x = PRIS.melonRange.x1 + 4; }
+    if (Mn.wait > 0) { Mn.wait -= dt; Mn.g.visible = false; Mn.x = PRIS.melonRange.x1 - 3; }
     else {
       Mn.g.visible = true; Mn.x -= 13 * dt; Mn.ball.rotation.z += 13 * dt / 2.6;
       if (Mn.x < PRIS.melonRange.x0 - 4) Mn.wait = 2.2;
-      const inCorr = p.z > 70 && p.z < 78;
+      const inCorr = p.z > 70 && p.z < 78 && p.x < PRIS.melonRange.x1;
       if (inCorr && Math.abs(p.x - Mn.x) < 3.0 && p.y < Mn.y + 2.5) { Mn.wait = 1.5; prisRespawn('🍉 A melancia te atropelou! Esconda-se nos cantinhos amarelos'); }
     }
     Mn.g.position.set(Mn.x, Mn.y, Mn.z);
