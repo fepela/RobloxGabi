@@ -1,6 +1,6 @@
 {
-  "v": 64,
+  "v": 65,
   "date": "14/12/2026",
-  "news": "Corredor da Melancia: agora dá para sair para a Sala da Escada",
+  "news": "Prisão caprichada: Guarda Grandão, terceira pessoa, saída pelos dutos e ventilador, zumbi no banheiro",
   "files": ["index.html", "game.js", "style.css", "sw.js", "manifest.json", "version.json", "lib/three.module.min.js", "lib/THREE-LICENSE", "icons/icon-192.png", "icons/icon-512.png"]
 }
