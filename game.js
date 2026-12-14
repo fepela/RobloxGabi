@@ -1571,7 +1571,7 @@ function updateWeather(dt) {
     sun.intensity *= 1 - a * 0.55;
   }
   const snowy = xmasOn();
-  rain.visible = a > 0.05 && !snowy;
+  rain.visible = a > 0.05 && !snowy && !PRIS.on;
   snow.visible = a > 0.05 && snowy;
   if (snow.visible) {
     const n = Math.floor(RAIN_N * a * (save.lightLevel >= 2 ? 0.5 : 1));
@@ -3535,6 +3535,377 @@ function makeSquish(color, scale = 1, face = true) {
   });
   const sell = textSprite('🧸 Leve os squishes para vender na rua!', '#fff', 0.7); sell.material.depthTest = true; sell.position.set(-38, 4.0, Z0 + 0.6); scene.add(sell); FAB.sellTip = sell;
 }
+// ---- Mod "Prisão dos Animadinhos": portal na cela 3 da delegacia leva para uma prisão secreta no alto ----
+const PRIS = { y: 300, x0: -12, x1: 12, z0: -9, z1: 9, H: 6, on: false, bars: 0 };
+{
+  const { y, x0, x1, z0, z1, H } = PRIS, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, W = x1 - x0, D = z1 - z0;
+  const g = new THREE.Group(); g.userData.noBatch = true; g.visible = false; scene.add(g); PRIS.g = g;
+  const roof = new THREE.Group(); roof.userData.noBatch = true; g.add(roof); PRIS.roof = roof;
+  const colY = (minX, maxX, minZ, maxZ) => colliders.push({ minX, maxX, minZ, maxZ, minY: y - 3, maxY: y + H + 3 });
+  // piso de tábuas
+  const planks = canvasTex(64, 64, (c) => { c.fillStyle = '#b07a46'; c.fillRect(0, 0, 64, 64); c.strokeStyle = '#8a5a30'; c.lineWidth = 2; for (let i = 0; i <= 64; i += 16) { c.beginPath(); c.moveTo(0, i); c.lineTo(64, i); c.stroke(); } c.beginPath(); c.moveTo(20, 0); c.lineTo(20, 16); c.moveTo(44, 16); c.lineTo(44, 32); c.moveTo(12, 32); c.lineTo(12, 48); c.moveTo(50, 48); c.lineTo(50, 64); c.stroke(); });
+  planks.wrapS = planks.wrapT = THREE.RepeatWrapping; planks.repeat.set(W / 3, D / 3);
+  const fl = new THREE.Mesh(new THREE.BoxGeometry(W, 0.4, D), new THREE.MeshLambertMaterial({ map: planks })); fl.position.set(cx, y - 0.2, cz); fl.receiveShadow = true; g.add(fl);
+  platforms.push({ minX: x0, maxX: x1, minZ: z0, maxZ: z1, top: y });
+  // paredes de concreto com faixa amarela, teto com luminárias
+  const wallM = new THREE.MeshLambertMaterial({ color: '#dfe3e8', emissive: '#2a2c30' });
+  for (const [w, d, px, pz] of [[W + 0.6, 0.4, cx, z0 - 0.2], [W + 0.6, 0.4, cx, z1 + 0.2], [0.4, D, x0 - 0.2, cz], [0.4, D, x1 + 0.2, cz]]) {
+    box(w, H, d, wallM, px, y + H / 2, pz, g); colY(px - w / 2, px + w / 2, pz - d / 2, pz + d / 2);
+    box(w + (d > w ? 0.02 : 0), 0.5, d + (w > d ? 0.02 : 0), '#ffd34a', px, y + 1.6, pz, g, false);
+  }
+  box(W + 0.6, 0.3, D + 0.6, new THREE.MeshLambertMaterial({ color: '#f4f6f8', emissive: '#6a6c70' }), cx, y + H + 0.15, cz, roof, false);
+  const lampM = new THREE.MeshLambertMaterial({ color: '#fffbe6', emissive: '#fff3c0' });
+  for (let lx = x0 + 4; lx < x1; lx += 8) for (const lz of [-5, 4]) box(2, 0.12, 0.5, lampM, lx, y + H - 0.1, lz, roof, false);
+  // cela com grades (z = -3) e porta de grade
+  for (let bx = x0 + 0.3; bx < x1; bx += 0.45) if (Math.abs(bx - 0) > 0.9) box(0.1, H - 0.4, 0.1, '#6a707b', bx, y + (H - 0.4) / 2, -3, g, false);
+  box(W, 0.18, 0.18, '#6a707b', cx, y + 0.1, -3, g, false); box(W, 0.18, 0.18, '#6a707b', cx, y + 2.6, -3, g, false); box(W, 0.18, 0.18, '#6a707b', cx, y + H - 0.4, -3, g, false);
+  colY(x0, -0.9, -3.15, -2.85); colY(0.9, x1, -3.15, -2.85);
+  const door = new THREE.Group(); g.add(door); PRIS.door = door;
+  for (let k = -0.7; k <= 0.71; k += 0.35) box(0.1, H - 0.4, 0.1, '#4a505b', k, y + (H - 0.4) / 2, -3.05, door, false);
+  box(1.9, 0.2, 0.14, '#4a505b', 0, y + 1.3, -3.05, door, false); box(0.3, 0.4, 0.2, '#ffd34a', 0.6, y + 1.3, -3.15, door, false);
+  PRIS.doorCol = { minX: -0.9, maxX: 0.9, minZ: -3.2, maxZ: -2.8, minY: y - 3, maxY: y + H + 3 }; colliders.push(PRIS.doorCol);
+  // camas e privada na cela, mesa e armário do vigia no corredor
+  for (const bx of [-9, -6]) { box(2.2, 0.5, 1.1, '#8a96a6', bx, y + 0.25, -8, g); box(2.0, 0.18, 1.0, '#e8eef6', bx, y + 0.58, -8, g, false); colY(bx - 1.1, bx + 1.1, -8.6, -7.4); }
+  box(0.7, 0.5, 0.7, '#ffffff', 10.5, y + 0.25, -8, g); colY(10.1, 10.9, -8.4, -7.6);
+  box(2.4, 1.0, 1.2, '#6a4020', -8, y + 0.5, 7.6, g); box(0.5, 0.3, 0.4, '#222', -8.4, y + 1.15, 7.6, g, false); colY(-9.2, -6.8, 7.0, 8.2);
+  box(1.2, 2.4, 0.6, '#5e7fb8', 10.6, y + 1.2, 8.4, g); colY(10, 11.2, 8.1, 8.7);
+  // placa
+  const sg = addSign('PRISÃO DOS ANIMADINHOS', cx, y + 4.5, z0 + 0.03, 0, 9, '#2a2c30', '#ffd34a', '🔒'); g.add(sg);
+  mergeChildren(g);
+  // portal de volta (no canto da cela)
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(1.0, 0.14, 8, 28), new THREE.MeshBasicMaterial({ color: '#b05aff' }));
+  ring.position.set(-10.6, y + 1.5, -5.2); ring.rotation.y = Math.PI / 2; g.add(ring);
+  const swirl = canvasTex(128, 128, (c) => { const gr = c.createRadialGradient(64, 64, 4, 64, 64, 64); gr.addColorStop(0, '#ffffff'); gr.addColorStop(0.3, '#7fe0ff'); gr.addColorStop(0.7, '#b05aff'); gr.addColorStop(1, '#b05aff00'); c.fillStyle = gr; c.fillRect(0, 0, 128, 128); c.strokeStyle = '#ffffffaa'; c.lineWidth = 5; c.beginPath(); for (let a = 0; a < 18; a += 0.2) c.lineTo(64 + Math.cos(a) * a * 3.3, 64 + Math.sin(a) * a * 3.3); c.stroke(); });
+  PRIS.swirlTex = swirl;
+  const disk = new THREE.Mesh(new THREE.CircleGeometry(0.95, 28), new THREE.MeshBasicMaterial({ map: swirl, transparent: true, side: THREE.DoubleSide })); disk.position.copy(ring.position); disk.rotation.y = Math.PI / 2; g.add(disk);
+  PRIS.backPortal = { x: -10.6, z: -5.2, disk };
+  // os Animadinhos: bonequinhos de cabeça grande e cores fortes
+  const ANIM = [['#ff4a4a', '#222222', 'curto'], ['#ff7ad9', '#ffd34a', 'longo'], ['#ffd34a', '#ff7a2a', 'espetado'], ['#2fbf5b', '#2fbf5b', 'moicano'], ['#3aa0ff', '#ff4a4a', 'cacheado'], ['#b05aff', '#111111', 'longo']];
+  PRIS.ANIM = ANIM; PRIS.anims = null; // criados na primeira visita
+  // o Robô Vigia: prateado e laranja, com sirene e olho-lanterna
+  const rb = new THREE.Group(); rb.position.set(0, y, 3.5); g.add(rb);
+  box(1.5, 1.6, 1.0, '#c9ced6', 0, 1.9, 0, rb); box(1.6, 0.25, 1.1, '#ff8a2a', 0, 2.6, 0, rb, false); box(0.5, 0.4, 0.05, '#ffd34a', 0, 2.1, 0.52, rb, false);
+  const rhead = new THREE.Group(); rhead.position.set(0, 3.1, 0); rb.add(rhead);
+  box(1.0, 0.8, 0.9, '#c9ced6', 0, 0.4, 0, rhead); const eye = box(0.7, 0.22, 0.06, new THREE.MeshBasicMaterial({ color: '#ffb02a' }), 0, 0.45, 0.47, rhead, false);
+  box(0.08, 0.4, 0.08, '#555', 0, 1.0, 0, rhead, false); const siren = box(0.26, 0.2, 0.26, new THREE.MeshLambertMaterial({ color: '#ff3030', emissive: '#000' }), 0, 1.25, 0, rhead, false);
+  const legs = [-0.35, 0.35].map(sx => { const l = new THREE.Group(); l.position.set(sx, 1.1, 0); rb.add(l); box(0.4, 1.1, 0.45, '#8a96a6', 0, -0.55, 0, l); box(0.5, 0.2, 0.6, '#ff8a2a', 0, -1.05, 0.05, l, false); return l; });
+  const arms = [-0.95, 0.95].map(sx => { const a = new THREE.Group(); a.position.set(sx, 2.5, 0); rb.add(a); box(0.35, 1.2, 0.35, '#8a96a6', 0, -0.6, 0, a); box(0.42, 0.3, 0.42, '#ff8a2a', 0, -1.25, 0, a, false); return a; });
+  // lanterna: cone de luz amarela no chão
+  const beam = new THREE.Mesh(new THREE.ConeGeometry(1.2, 3.2, 16, 1, true), new THREE.MeshBasicMaterial({ color: '#fff1a0', transparent: true, opacity: 0.18, depthWrite: false, side: THREE.DoubleSide }));
+  beam.rotation.x = -Math.PI / 2 - 0.5; beam.position.set(0, -0.4, 1.7); rhead.add(beam);
+  PRIS.robot = { g: rb, head: rhead, legs, arms, siren, eye, dir: 1, x: 0 };
+  colliders.push(PRIS.robotCol = { minX: -0.8, maxX: 0.8, minZ: 3, maxZ: 4, minY: y - 3, maxY: y + H + 3 });
+  // o objeto "prédio" só para a câmera (1ª pessoa / telhado escondido)
+  PRIS.b = { name: 'Prisão dos Animadinhos', inner: { minX: x0, maxX: x1, minZ: z0, maxZ: z1 }, roof, door: { x: 0, z: 0 }, h: H };
+}
+// portal na cela 3 da delegacia
+{
+  const c = POL.cells[2], px = 63.7, pz = c.z1 - 1.1;
+  const g = new THREE.Group(); g.userData.noBatch = true; scene.add(g);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.13, 8, 28), new THREE.MeshBasicMaterial({ color: '#b05aff' })); ring.position.set(px, 1.45, pz); ring.rotation.y = Math.PI / 2; g.add(ring);
+  const disk = new THREE.Mesh(new THREE.CircleGeometry(0.9, 28), new THREE.MeshBasicMaterial({ map: PRIS.swirlTex, transparent: true, side: THREE.DoubleSide })); disk.position.copy(ring.position); disk.rotation.y = Math.PI / 2; g.add(disk);
+  const tag = textSprite('🌀 Portal secreto', '#e0b0ff', 0.8); tag.material.depthTest = true; tag.position.set(px, 2.9, pz); g.add(tag);
+  PRIS.portal = { x: px, z: pz, disk };
+}
+
+// ---- Prisão: duto da cela, Sala dos Pulos, duto que desce e Saguão da festa ----
+{
+  const Y = PRIS.y, g = PRIS.g;
+  const colY = (minX, maxX, minZ, maxZ, y0 = Y - 30, y1 = Y + 20) => colliders.push({ minX, maxX, minZ, maxZ, minY: y0, maxY: y1 });
+  const concrete = new THREE.MeshLambertMaterial({ color: '#8f959e', emissive: '#1c1e22' });
+  const dark = new THREE.MeshLambertMaterial({ color: '#4a4f57', emissive: '#121418' });
+  const glowBlue = new THREE.MeshBasicMaterial({ color: '#2fb8ff' });
+  // seta amarela brilhando e grade do duto na parede da cela
+  const arrow = new THREE.Group(); arrow.position.set(1.2, Y + 1.3, -8.75); g.add(arrow);
+  { const am = new THREE.MeshBasicMaterial({ color: '#ffe066' }); box(1.0, 0.35, 0.05, am, -0.3, 0, 0, arrow, false); const tri = new THREE.Mesh(new THREE.ConeGeometry(0.45, 0.6, 3), am); tri.rotation.z = -Math.PI / 2; tri.position.set(0.45, 0, 0); arrow.add(tri); }
+  PRIS.arrow = arrow;
+  const vent = new THREE.Group(); vent.position.set(3.2, Y + 1.2, -8.78); g.add(vent);
+  box(1.4, 1.2, 0.08, '#2a2c30', 0, 0, 0, vent, false); box(1.6, 0.12, 0.12, '#cfd5de', 0, 0.62, 0.02, vent, false); box(1.6, 0.12, 0.12, '#cfd5de', 0, -0.62, 0.02, vent, false);
+  for (const sx of [-0.78, 0.78]) box(0.12, 1.36, 0.12, '#cfd5de', sx, 0, 0.02, vent, false);
+  for (let k = -0.45; k <= 0.46; k += 0.3) box(0.07, 1.1, 0.07, '#9aa3ad', k, 0, 0.06, vent, false);
+  PRIS.ventSpot = { x: 3.2, z: -8.2 };
+  // túneis dos dutos (dá para ver por dentro quando a câmera passa)
+  const ductM = new THREE.MeshBasicMaterial({ color: '#c9c5b3' }), ductD = new THREE.MeshBasicMaterial({ color: '#a8a492' }), ductL = new THREE.MeshBasicMaterial({ color: '#dcd8c6' });
+  const tube = (ax, a0, a1, c1, c2, y) => { // ax 'x' = ao longo de x (c1 = z); 'z' = ao longo de z (c1 = x)
+    const L = Math.abs(a1 - a0) + 1.2, m = (a0 + a1) / 2;
+    if (ax === 'x') { box(L, 0.05, 1.2, ductD, m, y, c1, g, false); box(L, 0.05, 1.2, ductL, m, y + 1.2, c1, g, false); box(L, 1.2, 0.05, ductM, m, y + 0.6, c1 - 0.6, g, false); box(L, 1.2, 0.05, ductM, m, y + 0.6, c1 + 0.6, g, false); }
+    else { box(1.2, 0.05, L, ductD, c1, y, m, g, false); box(1.2, 0.05, L, ductL, c1, y + 1.2, m, g, false); box(0.05, 1.2, L, ductM, c1 - 0.6, y + 0.6, m, g, false); box(0.05, 1.2, L, ductM, c1 + 0.6, y + 0.6, m, g, false); }
+  };
+  tube('z', -9.4, -11.2, 3.2, 0, Y + 0.6); tube('x', 3.2, 14.6, -11.2, 0, Y + 0.6); tube('z', -11.2, 0, 14.6, 0, Y + 0.6);
+  PRIS.crawl1 = [[3.2, Y + 0.6, -8.6], [3.2, Y + 0.6, -11.2], [14.6, Y + 0.6, -11.2], [14.6, Y + 0.6, 0], [17.4, Y + 0.6, 0]];
+
+  // ===== Sala dos Pulos (x 16..58): abismo, grades flutuantes, uma que anda, pads azuis e lata de energia
+  const JX0 = 16, JX1 = 58, JZ0 = -8, JZ1 = 8, JB = Y - 14, JT = Y + 12;
+  PRIS.jump = { x0: JX0, x1: JX1, z0: JZ0, z1: JZ1 };
+  box(JX1 - JX0, 0.5, JZ1 - JZ0, '#1a1c20', (JX0 + JX1) / 2, JB, 0, g, false); // fundo do abismo
+  for (const [w, d, px, pz] of [[JX1 - JX0 + 0.6, 0.4, (JX0 + JX1) / 2, JZ0 - 0.2], [JX1 - JX0 + 0.6, 0.4, (JX0 + JX1) / 2, JZ1 + 0.2], [0.4, JZ1 - JZ0, JX0 - 0.2, 0], [0.4, JZ1 - JZ0, JX1 + 0.2, 0]]) {
+    box(w, JT - JB, d, concrete, px, (JT + JB) / 2, pz, g); colY(px - w / 2, px + w / 2, pz - d / 2, pz + d / 2);
+  }
+  box(JX1 - JX0 + 0.6, 0.3, JZ1 - JZ0 + 0.6, new THREE.MeshLambertMaterial({ color: '#5a6068', emissive: '#202226' }), (JX0 + JX1) / 2, JT, 0, g, false);
+  // painéis de espuma (pirâmides) nas paredes
+  for (let px = JX0 + 3; px < JX1 - 2; px += 4) for (const pz of [JZ0 + 0.3, JZ1 - 0.3]) { const pyr = new THREE.Mesh(new THREE.ConeGeometry(0.7, 0.6, 4), dark); pyr.rotation.x = pz < 0 ? Math.PI / 2 : -Math.PI / 2; pyr.rotation.y = Math.PI / 4; pyr.position.set(px, Y + 6, pz); g.add(pyr); }
+  // ventilador gigante na parede do fundo
+  const fan = new THREE.Group(); fan.position.set(JX1 - 0.4, Y + 6, 0); g.add(fan);
+  for (let k = 0; k < 4; k++) { const bl = box(0.1, 2.6, 0.6, '#9aa3ad', 0, 0, 0, fan, false); bl.rotation.x = k * Math.PI / 2; bl.geometry = bl.geometry; }
+  PRIS.fan = fan;
+  for (let k = -1.6; k <= 1.6; k += 0.4) box(0.1, 0.08, 3.4, '#6a707b', JX1 - 0.25, Y + 6 + k, 0, g, false);
+  const grateTex = canvasTex(64, 64, (c) => { c.fillStyle = '#2c2f35'; c.fillRect(0, 0, 64, 64); c.fillStyle = '#16181c'; for (let i = 6; i < 64; i += 14) for (let j = 6; j < 64; j += 14) c.fillRect(i, j, 9, 9); });
+  const grateM = new THREE.MeshLambertMaterial({ map: grateTex });
+  const plat = (x, z, top, s = 2.2) => { const m = new THREE.Mesh(new THREE.BoxGeometry(s, 0.3, s), grateM); m.position.set(x, top - 0.15, z); m.castShadow = m.receiveShadow = true; g.add(m); const p = { minX: x - s / 2, maxX: x + s / 2, minZ: z - s / 2, maxZ: z + s / 2, top }; platforms.push(p); return { m, p }; };
+  // bordas: começo e fim
+  box(4.5, 0.6, 6, '#6a707b', JX0 + 2.25, Y - 0.3, 0, g); platforms.push({ minX: JX0, maxX: JX0 + 4.5, minZ: -3, maxZ: 3, top: Y });
+  box(5.5, 0.6, 6, '#6a707b', JX1 - 2.75, Y + 2.2, 0, g); platforms.push({ minX: JX1 - 5.5, maxX: JX1, minZ: -3, maxZ: 3, top: Y + 2.5 });
+  for (const ex of [JX0 + 4.5, JX1 - 5.5]) for (const s of [-3, 3]) box(0.12, 1.1, 0.12, '#cfd5de', ex, (ex < 30 ? Y : Y + 2.5) + 0.55, s, g, false);
+  PRIS.jumpGrates = [plat(23.5, -1, Y + 0.2), plat(27, 1.5, Y + 0.7), plat(30.5, -0.5, Y + 1.2)];
+  PRIS.mover = plat(34.2, 0, Y + 1.2); PRIS.mover.z0 = 0;
+  const cpPlat = plat(38.4, 0, Y + 1.2, 3.2);
+  PRIS.jumpGrates.push(plat(42.2, 2, Y + 1.7), plat(45.8, -1, Y + 2.2));
+  PRIS.mover2 = plat(49.5, 0, Y + 2.5); PRIS.mover2.x0 = 49.5;
+  // pads azuis de salvar (checkpoint)
+  const pad = (x, z, top) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 0.08, 18), glowBlue); m.position.set(x, top + 0.05, z); g.add(m); return { x, z, y: top, m }; };
+  PRIS.cps = [pad(JX0 + 2, 0, Y), pad(38.4, 0, Y + 1.2), pad(JX1 - 2, 1.5, Y + 2.5)];
+  // lata de energia (super pulo)
+  const can = new THREE.Group(); can.position.set(42.2, Y + 2.5, 2); g.add(can);
+  { const c1 = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.7, 14), new THREE.MeshLambertMaterial({ color: '#4fb4ff', emissive: '#103050' })); can.add(c1); const c2 = new THREE.Mesh(new THREE.CylinderGeometry(0.29, 0.29, 0.08, 14), mat('#cfd5de')); c2.position.y = 0.37; can.add(c2); box(0.06, 0.4, 0.02, '#ffffff', 0, 0, 0.29, can, false); }
+  PRIS.can = can;
+  // duto de saída no fim (desce para o Saguão)
+  box(1.6, 1.6, 0.3, '#cfd5de', JX1 - 0.25, Y + 3.4, 1.5, g, false); box(1.2, 1.2, 0.32, '#16181c', JX1 - 0.2, Y + 3.4, 1.5, g, false);
+  PRIS.exitSpot = { x: JX1 - 0.9, z: 1.5 };
+  // duto que desce até o Saguão (Y - 6)
+  const LY = Y - 6;
+  tube('x', JX1, JX1 + 3, 1.5, 0, Y + 2.8); tube('z', 1.5, 16, JX1 + 3, 0, Y + 2.8);
+  PRIS.crawl2 = [[JX1 - 0.6, Y + 2.8, 1.5], [JX1 + 3, Y + 2.8, 1.5], [JX1 + 3, Y + 2.8, 15.5], [JX1 + 3, LY + 1.2, 17.5], [JX1 + 1, LY, 19]];
+
+  // ===== Saguão principal (x 30..64, z 14..44, piso em Y-6) com a festa
+  const SX0 = 30, SX1 = 64, SZ0 = 14, SZ1 = 44, SH = 9;
+  PRIS.lobby = { x0: SX0, x1: SX1, z0: SZ0, z1: SZ1, y: LY };
+  const floorM = new THREE.MeshLambertMaterial({ color: '#6a7079', emissive: '#16181c' });
+  box(SX1 - SX0, 0.4, SZ1 - SZ0, floorM, (SX0 + SX1) / 2, LY - 0.2, (SZ0 + SZ1) / 2, g); platforms.push({ minX: SX0, maxX: SX1, minZ: SZ0, maxZ: SZ1, top: LY });
+  const wallS = new THREE.MeshLambertMaterial({ color: '#cfd3d9', emissive: '#2a2c30' });
+  for (const [w, d, px, pz] of [[SX1 - SX0 + 0.6, 0.4, (SX0 + SX1) / 2, SZ0 - 0.2], [SX1 - SX0 + 0.6, 0.4, (SX0 + SX1) / 2, SZ1 + 0.2], [0.4, SZ1 - SZ0, SX0 - 0.2, (SZ0 + SZ1) / 2], [0.4, SZ1 - SZ0, SX1 + 0.2, (SZ0 + SZ1) / 2]]) {
+    box(w, SH, d, wallS, px, LY + SH / 2, pz, g); colY(px - w / 2, px + w / 2, pz - d / 2, pz + d / 2, LY - 3, LY + SH + 3);
+    box(w + (d > w ? 0.04 : 0), 1.2, d + (w > d ? 0.04 : 0), '#e8b830', px, LY + 1.6, pz, g, false);
+  }
+  box(SX1 - SX0 + 0.6, 0.3, SZ1 - SZ0 + 0.6, new THREE.MeshLambertMaterial({ color: '#4a4f57', emissive: '#202226' }), (SX0 + SX1) / 2, LY + SH, (SZ0 + SZ1) / 2, PRIS.roof, false);
+  for (let lx = SX0 + 5; lx < SX1; lx += 8) for (const lz of [20, 32]) { box(0.08, 1.2, 0.08, '#333', lx, LY + SH - 0.6, lz, g, false); const sh = new THREE.Mesh(new THREE.ConeGeometry(0.6, 0.5, 12, 1, true), mat('#555b66')); sh.position.set(lx, LY + SH - 1.4, lz); g.add(sh); box(0.5, 0.1, 0.5, new THREE.MeshBasicMaterial({ color: '#fff7d0' }), lx, LY + SH - 1.6, lz, g, false); }
+  // ventilador na parede e pads azuis no chão (onde os Animadinhos ficam)
+  { const vf = new THREE.Group(); vf.position.set(SX0 + 0.25, LY + 5.5, 19); g.add(vf); box(0.1, 2.4, 2.4, '#cfd5de', 0, 0, 0, vf, false); PRIS.lobbyFan = new THREE.Group(); vf.add(PRIS.lobbyFan); for (let k = 0; k < 4; k++) { const bl = box(0.06, 2.0, 0.4, '#9aa3ad', 0.1, 0, 0, PRIS.lobbyFan, false); bl.rotation.x = k * Math.PI / 2; } }
+  PRIS.lobbyPads = [];
+  for (let k = 0; k < 6; k++) { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.06, 18), glowBlue); m.position.set(34 + k * 2.2, LY + 0.05, 16.5 + (k % 2) * 1.4); g.add(m); PRIS.lobbyPads.push(m); }
+  // palco da festa: piso de madeira, pista de dança que muda de cor, arco-íris, DJ, bolo, presentes e balões
+  const stX0 = 40, stX1 = 63.5, stZ0 = 34, stZ1 = 43.6;
+  box(stX1 - stX0, 0.3, stZ1 - stZ0, '#b07a46', (stX0 + stX1) / 2, LY + 0.15, (stZ0 + stZ1) / 2, g); platforms.push({ minX: stX0, maxX: stX1, minZ: stZ0, maxZ: stZ1, top: LY + 0.3 });
+  PRIS.dance = [];
+  for (let i = 0; i < 6; i++) for (let j = 0; j < 3; j++) { const tm = new THREE.MeshBasicMaterial({ color: '#ffffff' }); const t = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.06, 1.45), tm); t.position.set(46 + i * 1.5, LY + 0.33, 36.5 + j * 1.5); g.add(t); PRIS.dance.push(tm); }
+  // arco-íris
+  ['#ff4a4a', '#ff9a3a', '#ffd34a', '#2fdf5b', '#3aa0ff', '#b05aff'].forEach((c, k) => { const r = new THREE.Mesh(new THREE.TorusGeometry(3.2 - k * 0.3, 0.15, 6, 24, Math.PI), new THREE.MeshBasicMaterial({ color: c })); r.position.set(58, LY + 3.8, SZ1 - 0.35); g.add(r); });
+  for (const sx of [54.3, 61.7]) for (let k = 0; k < 3; k++) { const cl = new THREE.Mesh(new THREE.SphereGeometry(0.55, 10, 8), mat('#ffffff')); cl.position.set(sx + (k - 1) * 0.5, LY + 3.9 + (k === 1 ? 0.25 : 0), SZ1 - 0.6); g.add(cl); }
+  // cabine do DJ
+  box(3.4, 1.3, 1.2, '#2a2c30', 44, LY + 0.95, 42.3, g); box(3.4, 0.5, 0.06, '#ff4fa0', 44, LY + 1.2, 41.68, g, false);
+  for (const sx of [42, 46]) { box(1.0, 1.9, 0.9, '#111', sx + (sx < 44 ? -1.7 : 1.7), LY + 1.25, 42.5, g); const sp = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.06, 14), mat('#444')); sp.rotation.x = Math.PI / 2; sp.position.set(sx + (sx < 44 ? -1.7 : 1.7), LY + 1.5, 42.03); g.add(sp); }
+  { const dj = addSign('DJ ANIMA', 44, LY + 2.1, 41.62, Math.PI, 2.6, '#ff4fa0', '#fff', '🎧'); g.add(dj); }
+  colY(40.5, 49, 41.6, 43.6, LY - 3, LY + 6);
+  // mesa do bolo e presentes
+  box(2.6, 0.9, 1.2, '#ffffff', 52, LY + 0.75, 36, g); colY(50.7, 53.3, 35.4, 36.6, LY - 3, LY + 6);
+  box(0.9, 0.5, 0.9, '#ffd0e6', 52, LY + 1.45, 36, g, false); box(0.65, 0.4, 0.65, '#ff8ac8', 52, LY + 1.9, 36, g, false);
+  for (let k = 0; k < 4; k++) box(0.06, 0.25, 0.06, '#ffd34a', 51.8 + (k % 2) * 0.4, LY + 2.2, 35.8 + (k > 1 ? 0.4 : 0), g, false);
+  for (const [px, pz, c, r] of [[48.5, 35.2, '#2fbf5b', '#ff4a4a'], [49.4, 35.0, '#3aa0ff', '#ffd34a'], [55.5, 35.3, '#ff4a4a', '#ffffff']]) { box(0.7, 0.6, 0.7, c, px, LY + 0.6, pz, g); box(0.74, 0.12, 0.2, r, px, LY + 0.92, pz, g, false); }
+  // cartaz e portas para os próximos desafios
+  { const ps = addSign('FESTA DOS ANIMADINHOS', 36, LY + 4.8, SZ1 - 0.25, Math.PI, 6, '#ffd34a', '#c2187a', '🎉'); g.add(ps); }
+  for (const [px, label] of [[SX1 - 0.25, 'PRÓXIMO DESAFIO']]) { box(0.2, 3.6, 2.6, '#9aa3ad', px, LY + 1.8, 26, g); box(0.22, 0.3, 2.9, '#ffd34a', px, LY + 3.7, 26, g, false); const s2 = addSign(label, px - 0.14, LY + 4.4, 26, -Math.PI / 2, 3.2, '#2a2c30', '#ffd34a', '🚧'); g.add(s2); }
+  // portal de volta para a Vila (no Saguão)
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(1.0, 0.14, 8, 28), new THREE.MeshBasicMaterial({ color: '#b05aff' })); ring.position.set(SX0 + 0.8, LY + 1.5, 38); ring.rotation.y = Math.PI / 2; g.add(ring);
+  const disk = new THREE.Mesh(new THREE.CircleGeometry(0.95, 28), new THREE.MeshBasicMaterial({ map: PRIS.swirlTex, transparent: true, side: THREE.DoubleSide })); disk.position.copy(ring.position); disk.rotation.y = Math.PI / 2; g.add(disk);
+  const pt = addSign('VOLTAR PARA A VILA', SX0 + 0.25, LY + 3.2, 38, Math.PI / 2, 2.6, '#b05aff', '#fff', '🌀'); g.add(pt);
+  PRIS.lobbyPortal = { x: SX0 + 0.8, z: 38, disk };
+  mergeChildren(g);
+  // balões que balançam
+  PRIS.balloons = [];
+  for (let k = 0; k < 14; k++) {
+    const c = ['#ff4a4a', '#ffd34a', '#3aa0ff', '#ff7ad9', '#2fdf5b', '#b05aff', '#ff9a3a'][k % 7];
+    const bg = new THREE.Group(); bg.position.set(41 + Math.random() * 22, LY + 4.2 + Math.random() * 3, 34.5 + Math.random() * 9); g.add(bg);
+    const bl = new THREE.Mesh(new THREE.SphereGeometry(0.4, 10, 8), mat(c)); bl.scale.set(1, 1.2, 1); bg.add(bl); box(0.02, 1.4, 0.02, '#ffffff', 0, -1.1, 0, bg, false);
+    PRIS.balloons.push({ g: bg, ph: Math.random() * 6, y: bg.position.y });
+  }
+  // canhões de luz coloridos que giram
+  PRIS.spots = [];
+  for (let k = 0; k < 5; k++) {
+    const c = ['#ff4fa0', '#ffd34a', '#2fb8ff', '#b05aff', '#2fdf5b'][k];
+    const sg = new THREE.Group(); sg.position.set(42 + k * 5, LY + SH - 0.5, 40); g.add(sg);
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(1.3, SH - 1, 14, 1, true), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide }));
+    cone.position.y = -(SH - 1) / 2; sg.add(cone); PRIS.spots.push({ g: sg, ph: k });
+  }
+}
+// ---- Saguão: escada de caixotes até a sacada com o duto de fuga, e o Robô Vigia de festa que persegue ----
+{
+  const g = PRIS.g, LY = PRIS.lobby.y;
+  const crateM = mat('#c08a52'), crateD = mat('#8a5a32');
+  const steps = [[45, 15.4, 1.0], [42, 15.4, 2.0], [39, 15.4, 3.0], [36, 15.4, 4.0]];
+  for (const [x, z, h] of steps) {
+    box(1.9, h, 1.9, crateM, x, LY + h / 2, z, g); box(1.95, 0.12, 1.95, crateD, x, LY + h - 0.06, z, g, false); box(0.12, h, 1.95, crateD, x, LY + h / 2, z, g, false);
+    platforms.push({ minX: x - 0.95, maxX: x + 0.95, minZ: z - 0.95, maxZ: z + 0.95, top: LY + h });
+    colliders.push({ minX: x - 0.95, maxX: x + 0.95, minZ: z - 0.95, maxZ: z + 0.95, minY: LY - 3, maxY: LY + h - 0.6 });
+  }
+  // sacada lá no alto, com grade, e o duto de fuga
+  box(3.6, 0.4, 6.2, '#9aa3ad', 31.8, LY + 4.8, 17.1, g); platforms.push({ minX: 30, maxX: 33.6, minZ: 14, maxZ: 20.2, top: LY + 5.0 });
+  colliders.push({ minX: 30, maxX: 33.6, minZ: 14, maxZ: 20.2, minY: LY - 3, maxY: LY + 4.4 });
+  for (let z = 14.3; z <= 20.2; z += 0.6) box(0.06, 1.0, 0.06, '#cfd5de', 33.55, LY + 5.5, z, g, false);
+  box(0.08, 0.08, 6, '#cfd5de', 33.55, LY + 6.0, 17.2, g, false);
+  box(0.3, 1.7, 1.7, '#cfd5de', 30.25, LY + 5.9, 17.5, g, false); box(0.32, 1.3, 1.3, '#16181c', 30.3, LY + 5.9, 17.5, g, false);
+  { const s = addSign('FUGA', 30.45, LY + 7.2, 17.5, Math.PI / 2, 1.6, '#2fdf5b', '#fff', '🏃'); g.add(s); }
+  PRIS.escapeSpot = { x: 30.9, z: 17.5, y: LY + 5.0 };
+  PRIS.lobbyIn = { x: 59, y: LY, z: 19 };
+  // Robô Vigia da festa (de chapéu de festa)
+  const rb = new THREE.Group(); rb.position.set(52, LY, 33); g.add(rb);
+  box(1.5, 1.6, 1.0, '#c9ced6', 0, 1.9, 0, rb); box(1.6, 0.25, 1.1, '#ff8a2a', 0, 2.6, 0, rb, false); box(0.5, 0.4, 0.05, '#ffd34a', 0, 2.1, 0.52, rb, false);
+  const head = new THREE.Group(); head.position.set(0, 3.1, 0); rb.add(head);
+  box(1.0, 0.8, 0.9, '#c9ced6', 0, 0.4, 0, head); box(0.7, 0.22, 0.06, new THREE.MeshBasicMaterial({ color: '#ffb02a' }), 0, 0.45, 0.47, head, false);
+  const hat = new THREE.Mesh(new THREE.ConeGeometry(0.35, 0.8, 12), mat('#ff4fa0')); hat.position.set(0, 1.2, 0); head.add(hat);
+  const siren = box(0.18, 0.18, 0.18, new THREE.MeshLambertMaterial({ color: '#ffd34a', emissive: '#000' }), 0, 1.65, 0, head, false);
+  const legs = [-0.35, 0.35].map(sx => { const l = new THREE.Group(); l.position.set(sx, 1.1, 0); rb.add(l); box(0.4, 1.1, 0.45, '#8a96a6', 0, -0.55, 0, l); box(0.5, 0.2, 0.6, '#ff8a2a', 0, -1.05, 0.05, l, false); return l; });
+  const arms = [-0.95, 0.95].map(sx => { const a = new THREE.Group(); a.position.set(sx, 2.5, 0); rb.add(a); box(0.35, 1.2, 0.35, '#8a96a6', 0, -0.6, 0, a); box(0.42, 0.3, 0.42, '#ff8a2a', 0, -1.25, 0, a, false); return a; });
+  PRIS.guard = { g: rb, head, legs, arms, siren, home: new THREE.Vector3(52, LY, 33), pos: new THREE.Vector3(52, LY, 33), heading: 0, chase: false, alarm: 0 };
+}
+// ---- Banheiro: 4 portas, um buraco de fuga e monstros de papel higiênico ----
+{
+  const g = PRIS.g, LY = PRIS.lobby.y, BY = LY;
+  const BX0 = 2, BX1 = 26, BZ0 = 16, BZ1 = 36, BH = 5;
+  PRIS.bath = { x0: BX0, x1: BX1, z0: BZ0, z1: BZ1, y: BY };
+  const colY = (minX, maxX, minZ, maxZ, y0 = BY - 3, y1 = BY + BH + 3) => colliders.push({ minX, maxX, minZ, maxZ, minY: y0, maxY: y1 });
+  // duto do Saguão até o banheiro
+  const ductM = new THREE.MeshBasicMaterial({ color: '#c9c5b3' }), ductD = new THREE.MeshBasicMaterial({ color: '#a8a492' }), ductL = new THREE.MeshBasicMaterial({ color: '#dcd8c6' });
+  const tz = (x, z0, z1, y) => { const L = Math.abs(z1 - z0) + 1.2, m = (z0 + z1) / 2; box(1.2, 0.05, L, ductD, x, y, m, g, false); box(1.2, 0.05, L, ductL, x, y + 1.2, m, g, false); box(0.05, 1.2, L, ductM, x - 0.6, y + 0.6, m, g, false); box(0.05, 1.2, L, ductM, x + 0.6, y + 0.6, m, g, false); };
+  const tx = (x0, x1, z, y) => { const L = Math.abs(x1 - x0) + 1.2, m = (x0 + x1) / 2; box(L, 0.05, 1.2, ductD, m, y, z, g, false); box(L, 0.05, 1.2, ductL, m, y + 1.2, z, g, false); box(L, 1.2, 0.05, ductM, m, y + 0.6, z - 0.6, g, false); box(L, 1.2, 0.05, ductM, m, y + 0.6, z + 0.6, g, false); };
+  tx(28, 30.2, 17.5, LY + 5); tz(28, 17.5, 26, LY + 5);
+  PRIS.crawl3 = [[30.6, LY + 5, 17.5], [28, LY + 5, 17.5], [28, LY + 5, 26], [26.2, LY + 3, 26], [24.5, BY, 26]];
+  // azulejos brancos
+  const tiles = canvasTex(64, 64, (c) => { c.fillStyle = '#f4f6f8'; c.fillRect(0, 0, 64, 64); c.strokeStyle = '#d5dbe2'; c.lineWidth = 2; for (let i = 0; i <= 64; i += 16) { c.beginPath(); c.moveTo(i, 0); c.lineTo(i, 64); c.moveTo(0, i); c.lineTo(64, i); c.stroke(); } });
+  tiles.wrapS = tiles.wrapT = THREE.RepeatWrapping;
+  const floorT = tiles.clone(); floorT.needsUpdate = true; floorT.repeat.set((BX1 - BX0) / 2, (BZ1 - BZ0) / 2);
+  const fl = new THREE.Mesh(new THREE.BoxGeometry(BX1 - BX0, 0.4, BZ1 - BZ0), new THREE.MeshLambertMaterial({ map: floorT, emissive: '#303438' })); fl.position.set((BX0 + BX1) / 2, BY - 0.2, (BZ0 + BZ1) / 2); g.add(fl);
+  platforms.push({ minX: BX0, maxX: BX1, minZ: BZ0, maxZ: BZ1, top: BY });
+  const wallT = tiles.clone(); wallT.needsUpdate = true; wallT.repeat.set(10, 3);
+  const wallM = new THREE.MeshLambertMaterial({ map: wallT, emissive: '#3a3e44' });
+  for (const [w, d, px, pz] of [[BX1 - BX0 + 0.6, 0.4, (BX0 + BX1) / 2, BZ0 - 0.2], [BX1 - BX0 + 0.6, 0.4, (BX0 + BX1) / 2, BZ1 + 0.2], [0.4, BZ1 - BZ0, BX0 - 0.2, (BZ0 + BZ1) / 2], [0.4, BZ1 - BZ0, BX1 + 0.2, (BZ0 + BZ1) / 2]]) {
+    box(w, BH, d, wallM, px, BY + BH / 2, pz, g); colY(px - w / 2, px + w / 2, pz - d / 2, pz + d / 2);
+  }
+  box(BX1 - BX0 + 0.6, 0.3, BZ1 - BZ0 + 0.6, new THREE.MeshLambertMaterial({ color: '#f4f6f8', emissive: '#6a6c70' }), (BX0 + BX1) / 2, BY + BH, (BZ0 + BZ1) / 2, PRIS.roof, false);
+  for (let lx = BX0 + 4; lx < BX1; lx += 7) box(1.8, 0.1, 0.5, new THREE.MeshBasicMaterial({ color: '#fffbe6' }), lx, BY + BH - 0.1, 26, PRIS.roof, false);
+  // pias e espelho (parede norte)
+  box(9, 0.25, 1.1, '#ffffff', 13, BY + 1.0, BZ0 + 0.6, g); box(9, 0.8, 0.12, '#e8eef6', 13, BY + 0.55, BZ0 + 1.1, g); colY(8.5, 17.5, BZ0, BZ0 + 1.2);
+  for (const sx of [10, 13, 16]) { box(0.8, 0.12, 0.6, '#cfd8e2', sx, BY + 1.1, BZ0 + 0.6, g, false); box(0.08, 0.35, 0.08, '#9aa3ad', sx, BY + 1.35, BZ0 + 0.25, g, false); box(0.3, 0.06, 0.08, '#9aa3ad', sx, BY + 1.5, BZ0 + 0.35, g, false); }
+  box(8.4, 2.0, 0.06, new THREE.MeshLambertMaterial({ color: '#cfe6f4', emissive: '#4a5a66' }), 13, BY + 2.6, BZ0 + 0.04, g, false); box(8.7, 2.3, 0.04, '#5a606b', 13, BY + 2.6, BZ0 + 0.02, g, false);
+  box(0.7, 0.9, 0.3, '#ffffff', 19.5, BY + 2.2, BZ0 + 0.17, g, false); box(0.3, 0.3, 0.2, '#ffffff', 7.2, BY + 2.0, BZ0 + 0.12, g, false);
+  // cartaz (parede sul): os Animadinhos na festa
+  { const pt = canvasTex(256, 160, (c) => { c.fillStyle = '#2a62ff'; c.fillRect(0, 0, 256, 160); c.fillStyle = '#ffd34a'; c.font = 'bold 22px sans-serif'; c.textAlign = 'center'; c.fillText('ANIMADINHOS', 128, 28);
+      ['#ff4a4a', '#ff7ad9', '#ffd34a', '#2fbf5b', '#3aa0ff', '#b05aff'].forEach((cc, k) => { const x = 28 + k * 40, y = 100; c.fillStyle = cc; c.fillRect(x - 12, y, 24, 40); c.fillStyle = '#ffdbac'; c.beginPath(); c.arc(x, y - 14, 17, 0, 7); c.fill(); c.fillStyle = '#222'; c.fillRect(x - 7, y - 18, 4, 6); c.fillRect(x + 3, y - 18, 4, 6); c.fillStyle = '#c0392b'; c.fillRect(x - 5, y - 8, 10, 4); });
+      c.fillStyle = '#c9ced6'; c.fillRect(200, 40, 40, 50); c.fillStyle = '#ffb02a'; c.fillRect(205, 50, 30, 8); });
+    const p = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 2.6), new THREE.MeshLambertMaterial({ map: pt })); p.rotation.y = Math.PI; p.position.set(14, BY + 2.6, BZ1 - 0.02); g.add(p); }
+  // 4 cabines na parede oeste (portas viradas para o leste)
+  PRIS.stalls = [];
+  const SW = 2.4, sz0 = 19.5;
+  for (let i = 0; i < 4; i++) {
+    const z0 = sz0 + i * SW, zc = z0 + SW / 2;
+    box(3.6, 3.0, 0.1, '#e9edf3', BX0 + 1.8, BY + 1.6, z0, g); colY(BX0, BX0 + 3.6, z0 - 0.06, z0 + 0.06);
+    if (i === 3) { box(3.6, 3.0, 0.1, '#e9edf3', BX0 + 1.8, BY + 1.6, z0 + SW, g); colY(BX0, BX0 + 3.6, z0 + SW - 0.06, z0 + SW + 0.06); }
+    // vaso sanitário
+    box(0.6, 0.45, 0.7, '#ffffff', BX0 + 0.7, BY + 0.23, zc); box(0.25, 0.7, 0.65, '#ffffff', BX0 + 0.25, BY + 0.6, zc, g, false);
+    // porta (dobradiça no lado norte)
+    const door = new THREE.Group(); door.position.set(BX0 + 3.6, BY, z0 + 0.05); g.add(door);
+    box(0.08, 2.6, SW - 0.15, '#dfe5ec', 0, 1.5, (SW - 0.15) / 2, door, false); box(0.12, 0.08, 0.3, '#9aa3ad', 0.08, 1.4, SW - 0.45, door, false);
+    const dc = { minX: BX0 + 3.5, maxX: BX0 + 3.7, minZ: z0, maxZ: z0 + SW, minY: BY - 3, maxY: BY + BH + 3 }; colliders.push(dc);
+    const num = addSign(String(i + 1), BX0 + 3.66, BY + 3.0, zc, Math.PI / 2, 0.7, '#2a2c30', '#ffd34a'); g.add(num);
+    // buraco no chão (só aparece na cabine certa)
+    const hole = new THREE.Group(); hole.position.set(BX0 + 1.9, BY + 0.03, zc); hole.visible = false; g.add(hole);
+    const hd = new THREE.Mesh(new THREE.CircleGeometry(0.75, 18), new THREE.MeshBasicMaterial({ color: '#0b0c0e' })); hd.rotation.x = -Math.PI / 2; hole.add(hd);
+    for (let k = 0; k < 7; k++) { const a = k / 7 * Math.PI * 2; const ch = box(0.35, 0.08, 0.25, '#cfd5de', Math.cos(a) * 0.9, 0.04, Math.sin(a) * 0.9, hole, false); ch.rotation.y = a; }
+    PRIS.stalls.push({ i, z0, zc, door, dc, hole, open: 0, opened: false, x: BX0 + 1.8 });
+  }
+  PRIS.bathIn = { x: 24, y: BY, z: 26 };
+  // monstro de papel higiênico
+  const mg = new THREE.Group(); mg.visible = false; g.add(mg);
+  const body = new THREE.Mesh(new THREE.SphereGeometry(0.9, 14, 10), new THREE.MeshLambertMaterial({ color: '#f8f8f2', emissive: '#2a2a28' })); body.scale.set(1, 1.35, 1); body.position.y = 1.25; mg.add(body);
+  for (let k = 0; k < 5; k++) { const st = new THREE.Mesh(new THREE.TorusGeometry(0.86 - Math.abs(k - 2) * 0.12, 0.05, 6, 20), mat('#e0e0d4')); st.rotation.x = Math.PI / 2 + (k % 2 ? 0.15 : -0.15); st.position.y = 0.6 + k * 0.35; mg.add(st); }
+  for (const s of [-1, 1]) { const ew = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 8), mat('#ffffff')); ew.position.set(s * 0.32, 1.85, 0.72); mg.add(ew); const pu = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 6), mat('#111')); pu.position.set(s * 0.32, 1.85, 0.97); mg.add(pu); }
+  const mouth = new THREE.Mesh(new THREE.SphereGeometry(0.3, 10, 8), mat('#3a0a10')); mouth.scale.set(1.3, 0.8, 0.5); mouth.position.set(0, 1.3, 0.82); mg.add(mouth);
+  const marms = [-1, 1].map(s => { const a = new THREE.Group(); a.position.set(s * 0.85, 1.5, 0); mg.add(a); box(0.28, 0.9, 0.28, '#f8f8f2', 0, 0.4, 0, a, false); return a; });
+  const tail = box(0.25, 0.04, 1.4, '#f8f8f2', 0, 0.05, -0.9, mg, false);
+  PRIS.monster = { g: mg, arms: marms, pos: new THREE.Vector3(), on: false, t: 0, stall: null };
+}
+// ---- Caverna de Areia: pilares de pedra sobre areia movediça, cachoeira de areia e ponte de corda ----
+{
+  const g = PRIS.g, CY = PRIS.lobby.y - 12;
+  const CX0 = 2, CX1 = 56, CZ0 = 42, CZ1 = 62, CB = CY - 5, CT = CY + 11;
+  PRIS.cave = { x0: CX0, x1: CX1, z0: CZ0, z1: CZ1, y: CY };
+  const colY = (minX, maxX, minZ, maxZ, y0 = CB - 3, y1 = CT + 3) => colliders.push({ minX, maxX, minZ, maxZ, minY: y0, maxY: y1 });
+  const sand = canvasTex(64, 64, (c) => { c.fillStyle = '#d9a85a'; c.fillRect(0, 0, 64, 64); for (let i = 0; i < 160; i++) { c.fillStyle = Math.random() < 0.5 ? '#c99848' : '#e8bd72'; c.fillRect(Math.random() * 64, Math.random() * 64, 2, 2); } });
+  sand.wrapS = sand.wrapT = THREE.RepeatWrapping; sand.repeat.set(3, 3);
+  const rockM = new THREE.MeshLambertMaterial({ map: sand, color: '#ffffff', emissive: '#3a2a10' });
+  const rockD = new THREE.MeshLambertMaterial({ map: sand, color: '#c9a070', emissive: '#2a1a08' });
+  // areia movediça lá embaixo
+  const qs = canvasTex(64, 64, (c) => { c.fillStyle = '#a8783a'; c.fillRect(0, 0, 64, 64); c.strokeStyle = '#8a5f2a'; c.lineWidth = 3; for (let r = 6; r < 64; r += 10) { c.beginPath(); c.arc(32, 32, r, 0, 7); c.stroke(); } });
+  qs.wrapS = qs.wrapT = THREE.RepeatWrapping; qs.repeat.set(6, 3); PRIS.quickTex = qs;
+  box(CX1 - CX0, 0.4, CZ1 - CZ0, new THREE.MeshLambertMaterial({ map: qs, emissive: '#2a1a08' }), (CX0 + CX1) / 2, CB, (CZ0 + CZ1) / 2, g, false);
+  // paredes e teto de rocha (com pedras saltadas)
+  for (const [w, d, px, pz] of [[CX1 - CX0 + 0.6, 0.6, (CX0 + CX1) / 2, CZ0 - 0.3], [CX1 - CX0 + 0.6, 0.6, (CX0 + CX1) / 2, CZ1 + 0.3], [0.6, CZ1 - CZ0, CX0 - 0.3, (CZ0 + CZ1) / 2], [0.6, CZ1 - CZ0, CX1 + 0.3, (CZ0 + CZ1) / 2]]) {
+    box(w, CT - CB, d, rockM, px, (CT + CB) / 2, pz, g); colY(px - w / 2, px + w / 2, pz - d / 2, pz + d / 2);
+  }
+  box(CX1 - CX0 + 0.6, 0.5, CZ1 - CZ0 + 0.6, rockD, (CX0 + CX1) / 2, CT, (CZ0 + CZ1) / 2, PRIS.roof, false);
+  for (let k = 0; k < 16; k++) { const r = box(rand(2, 4), rand(2, 6), rand(1, 2.5), rockD, rand(CX0 + 2, CX1 - 2), rand(CY, CT - 2), k % 2 ? CZ0 + 0.6 : CZ1 - 0.6, g, false); r.rotation.y = rand(-0.4, 0.4); }
+  for (let k = 0; k < 14; k++) { const st = new THREE.Mesh(new THREE.ConeGeometry(rand(0.3, 0.7), rand(1.2, 3), 6), rockD); st.rotation.x = Math.PI; st.position.set(rand(CX0 + 3, CX1 - 3), CT - 1, rand(CZ0 + 2, CZ1 - 2)); g.add(st); }
+  // borda de começo, pilares, meio e chegada
+  const ledge = (x0, x1, z0, z1, top) => { box(x1 - x0, top - CB, z1 - z0, rockM, (x0 + x1) / 2, (top + CB) / 2, (z0 + z1) / 2, g); platforms.push({ minX: x0, maxX: x1, minZ: z0, maxZ: z1, top }); colY(x0, x1, z0, z1, CB - 3, top - 0.6); };
+  ledge(CX0, CX0 + 6, 47, 57, CY);
+  const pillar = (x, z, top, r = 1.05) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 1.15, top - CB, 9), rockM); m.position.set(x, (top + CB) / 2, z); m.castShadow = m.receiveShadow = true; g.add(m); platforms.push({ minX: x - r * 0.9, maxX: x + r * 0.9, minZ: z - r * 0.9, maxZ: z + r * 0.9, top }); };
+  pillar(11, 50, CY + 0.3); pillar(14.2, 52.8, CY + 0.8); pillar(17.6, 50.6, CY + 1.3); pillar(20.8, 53, CY + 1.3);
+  ledge(23.5, 28, 49, 56, CY + 1.3);
+  pillar(31, 50.5, CY + 1.9); pillar(34.2, 52.8, CY + 2.4);
+  ledge(36.5, 39, 50, 54, CY + 2.4);
+  ledge(46.5, CX1, 46, 58, CY + 2.4);
+  // ponte de corda até a porta laranja
+  PRIS.cavePads = [];
+  const glowBlue = new THREE.MeshBasicMaterial({ color: '#2fb8ff' });
+  const pad = (x, z, top) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 0.08, 18), glowBlue); m.position.set(x, top + 0.05, z); g.add(m); PRIS.cavePads.push({ x, z, y: top, m }); };
+  pad(CX0 + 2.5, 52, CY); pad(25.8, 52.5, CY + 1.3); pad(37.7, 52, CY + 2.4);
+  // porta laranja no fim
+  box(0.3, 3.4, 2.2, '#ff8a2a', CX1 - 0.15, CY + 2.4 + 1.7, 52, g, false); box(0.32, 0.2, 0.2, '#ffd34a', CX1 - 0.32, CY + 2.4 + 1.6, 51.3, g, false);
+  { const s = addSign('SAÍDA', CX1 - 0.32, CY + 2.4 + 3.9, 52, -Math.PI / 2, 2, '#2fdf5b', '#fff', '🚪'); g.add(s); }
+  PRIS.caveDoor = { x: CX1 - 1.2, z: 52, y: CY + 2.4 };
+  // cachoeira de areia
+  const sf = canvasTex(32, 64, (c) => { c.fillStyle = '#e8bd72'; c.fillRect(0, 0, 32, 64); c.fillStyle = '#f4d59a'; for (let i = 0; i < 40; i++) c.fillRect(Math.random() * 32, Math.random() * 64, 1, 6); });
+  sf.wrapS = sf.wrapT = THREE.RepeatWrapping; PRIS.sandFallTex = sf;
+  const fall = new THREE.Mesh(new THREE.PlaneGeometry(1.8, CT - CB - 1), new THREE.MeshBasicMaterial({ map: sf, transparent: true, opacity: 0.85 })); fall.position.set(22, (CT + CB) / 2 - 0.5, CZ1 - 0.7); fall.rotation.y = Math.PI; g.add(fall);
+  box(2.2, 0.3, 0.6, '#5a4a30', 22, CT - 1.2, CZ1 - 0.6, g, false);
+  // cartazes dos Animadinhos nas paredes de rocha
+  { const pt = canvasTex(128, 96, (c) => { c.fillStyle = '#fff'; c.fillRect(0, 0, 128, 96); ['#ff4a4a', '#ff7ad9', '#ffd34a', '#2fbf5b'].forEach((cc, k) => { const x = 20 + k * 29; c.fillStyle = cc; c.fillRect(x - 9, 52, 18, 30); c.fillStyle = '#ffdbac'; c.beginPath(); c.arc(x, 40, 13, 0, 7); c.fill(); c.fillStyle = '#222'; c.fillRect(x - 5, 37, 3, 5); c.fillRect(x + 2, 37, 3, 5); }); c.fillStyle = '#c2187a'; c.font = 'bold 14px sans-serif'; c.textAlign = 'center'; c.fillText('FUJA!', 64, 18); });
+    for (const [px, pz, ry] of [[12, CZ0 + 0.02, 0], [36, CZ1 - 0.02, Math.PI]]) { const p = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 1.35), new THREE.MeshLambertMaterial({ map: pt })); p.position.set(px, CY + 3.2, pz); p.rotation.y = ry; g.add(p); } }
+  // Múmia Dorminhoca num ressalto (só ronca)
+  ledge(26.5, 30.5, CZ1 - 3.2, CZ1, CY + 4.5);
+  const mm = new THREE.Group(); mm.position.set(28.5, CY + 4.5, CZ1 - 1.6); g.add(mm);
+  box(0.9, 1.6, 0.6, '#f1ead8', 0, 0.8, 0, mm); box(0.75, 0.7, 0.65, '#f1ead8', 0, 1.95, 0, mm);
+  for (let k = 0; k < 6; k++) box(0.95, 0.06, 0.66, '#d9cfb4', 0, 0.3 + k * 0.32, 0, mm, false);
+  box(0.4, 0.06, 0.02, '#222', -0.15, 2.0, -0.34, mm, false); box(0.4, 0.06, 0.02, '#222', 0.15, 2.0, -0.34, mm, false);
+  const zzz = textSprite('💤', '#fff', 0.9); zzz.material.depthTest = true; zzz.position.set(0.4, 2.8, 0); mm.add(zzz); PRIS.mummyZ = zzz;
+  mm.rotation.y = Math.PI;
+  mergeChildren(g);
+  // ponte de corda: as tábuas quebram logo depois de pisar!
+  PRIS.planks = [];
+  for (let k = 0; k < 10; k++) {
+    const x = 39.4 + k * 0.72, m = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.12, 1.5), mat(k % 2 ? '#8a5a32' : '#9a6a3e')); m.position.set(x, CY + 2.34, 52); m.castShadow = true; g.add(m);
+    const p = { minX: x - 0.36, maxX: x + 0.36, minZ: 51.25, maxZ: 52.75, top: CY + 2.4 }; platforms.push(p);
+    PRIS.planks.push({ m, p, x, t: -1, gone: false });
+  }
+  for (const s2 of [-0.8, 0.8]) { box(7.4, 0.05, 0.05, '#e8dcc4', 42.8, CY + 3.3, 52 + s2, g, false); for (let k = 0; k <= 10; k++) box(0.03, 0.9, 0.03, '#e8dcc4', 39.1 + k * 0.72, CY + 2.85, 52 + s2, g, false); }
+  for (const [px, pz] of [[38.9, 51.1], [38.9, 52.9], [46.7, 51.1], [46.7, 52.9]]) { const ps = box(0.22, 1.5, 0.22, '#6a4020', px, CY + 3.1, pz, g, false); ps.rotation.z = px < 40 ? 0.12 : -0.12; }
+  // fim da caverna: os Animadinhos esperam com bolo e velas
+  box(2.0, 0.8, 2.0, '#ffffff', 51, CY + 2.8, 52); { const ck = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.75, 0.5, 16), mat('#ff8ac8')); ck.position.set(51, CY + 3.45, 52); g.add(ck); const ck2 = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.35, 16), mat('#7fd0ff')); ck2.position.set(51, CY + 3.85, 52); g.add(ck2); }
+  colliders.push({ minX: 50, maxX: 52, minZ: 51, maxZ: 53, minY: CB, maxY: CT });
+  PRIS.flames = [];
+  for (const [cx2, cz2] of [[50.8, 51.9], [51.2, 52.1], [55.2, 47.2], [55.2, 56.8]]) { box(0.08, 0.35, 0.08, '#fff7d0', cx2, (cx2 > 54 ? CY + 2.6 : CY + 4.2), cz2, g, false); const f = new THREE.Mesh(new THREE.SphereGeometry(0.07, 6, 5), new THREE.MeshBasicMaterial({ color: '#ffb02a' })); f.position.set(cx2, (cx2 > 54 ? CY + 2.85 : CY + 4.45), cz2); g.add(f); PRIS.flames.push(f); }
+  PRIS.caveParty = { x: 51, z: 52, y: CY + 2.4 };
+  PRIS.caveIn = { x: CX0 + 2.5, y: CY, z: 52 };
+}
+
 // peças paradas do lago e das estações também viram instâncias
 batchStatic(scene.children.slice(lateStaticMark).filter(o => o.isMesh));
 // ---------------------------------------------------------------------------
@@ -3884,7 +4255,7 @@ const STICKERS = [
   ['festa', '🥳', 'Festeiro', 'candles', 1], ['festa5', '🎂', 'Rei da festa', 'candles', 5],
   ['ovos', '🥚', 'Catador de ovos', 'egg', 10], ['leite', '🥛', 'Leiteiro', 'milk', 3], ['bichos', '🐄', 'Amigo dos bichos', 'farmpet', 15],
   ['lavar', '🫧', 'Carro brilhando', 'wash', 3], ['pintar', '🎨', 'Artista', 'paint', 5],
-  ['voo', '🤸', 'Voo livre (de brincadeira!)', 'fly_npc', 10],
+  ['voo', '🤸', 'Voo livre (de brincadeira!)', 'fly_npc', 10], ['portal', '🌀', 'Portal secreto', 'prison', 1], ['banheiro', '🚽', 'Fugiu do banheiro', 'prison_bath', 1], ['caverna', '🏜️', 'Atravessou a caverna', 'prison_cave', 1],
   ['fabrica', '🏭', 'Dono de fábrica', 'factory', 1], ['ajudante', '👷', 'Chefe de equipe', 'factory_hire', 3],
   ['squish100', '🧸', 'Vendedor de squish', 'squish_sell', 100], ['maquina', '✨', 'Máquina nova', 'factory_up', 1],
   ['cela', '🔒', 'Trancado na cela', 'cell', 1], ['fuga', '🕳️', 'Grande fuga', 'escape', 3],
@@ -4814,7 +5185,7 @@ const music = { next: 0, step: 0, mel: 0 };
 const midiF = (m) => 440 * Math.pow(2, (m - 69) / 12);
 const PROG = [0, 7, 9, 5], PENTA = [0, 2, 4, 7, 9, 12, 14, 16];
 function updateMusic() {
-  const want = actx && save.sound && save.radio !== false && (player.vehicle || (player.emote && player.emote.id === 'danca') || (party && party.phase === 'fun'));
+  const want = actx && save.sound && save.radio !== false && (player.vehicle || (player.emote && player.emote.id === 'danca') || (party && party.phase === 'fun') || (PRIS.on && PRIS.stage === 'lobby'));
   if (!want) { music.next = 0; return; }
   const now = actx.currentTime;
   if (music.next < now) music.next = now + 0.05;
@@ -6103,6 +6474,300 @@ function netSquishSync() {
     }
   }
 }
+// ---------------------------------------------------------------------------
+// Prisão dos Animadinhos: a fuga (cela → duto → Sala dos Pulos → Saguão da festa → banheiro)
+// ---------------------------------------------------------------------------
+function prisMakeAnims() {
+  if (PRIS.anims) return;
+  PRIS.anims = PRIS.ANIM.map(([c, hc, hair], i) => {
+    const rig = makeRig(Object.assign({}, defaultSave, { skin: i === 4 ? '#8d5524' : '#ffdbac', shirt: c, pants: c, hairColor: hc, hair, shoes: '#222222', expr: 'feliz', accessory: 'nenhum', glasses: 'nenhum' }));
+    rig.head.scale.setScalar(1.5); rig.group.scale.setScalar(0.85);
+    PRIS.g.add(rig.group);
+    return { rig, ph: i * 1.3, pos: new THREE.Vector3(), heading: 0 };
+  });
+}
+function prisAnimsToCell() {
+  PRIS.anims.forEach((a, i) => { a.pos.set(-4 + i * 1.6, PRIS.y, -6.5 + (i % 2) * 1.4); a.rig.group.position.copy(a.pos); });
+  PRIS.trail = [];
+}
+let prisUI = null;
+function prisOverlay(title, sub, buttons) {
+  if (!prisUI) { prisUI = document.createElement('div'); prisUI.id = 'prisUI'; document.body.appendChild(prisUI); }
+  prisUI.innerHTML = `<div class="pt">${title}</div><div class="ps">${sub}</div>` + buttons.map((b, i) => `<button data-i="${i}" class="${b[2] || ''}">${b[0]}</button>`).join('');
+  prisUI.querySelectorAll('button').forEach(el => { el.onclick = () => { prisUI.style.display = 'none'; buttons[+el.dataset.i][1](); }; });
+  prisUI.style.display = 'flex';
+}
+function prisShowTitle() {
+  prisOverlay('🔒 PRISÃO DOS<br>ANIMADINHOS', 'Os Animadinhos foram presos pelo Robô Vigia!<br>Fuja pelos dutos e leve todo mundo com você.',
+    [['▶ JOGAR', prisStart], ['🌀 Voltar para a Vila', exitPrison, 'alt']]);
+}
+function prisFade(fn) {
+  const f = document.getElementById('fade'); f.style.opacity = 1;
+  setTimeout(() => { fn(); setTimeout(() => { f.style.opacity = 0; }, 150); }, 300);
+}
+function enterPrison() {
+  if (PRIS.on) return;
+  stopEmote(); if (player.vehicle) exitVehicle(); if (player.passenger) netEndRide(true);
+  PRIS.on = true; PRIS.arrived = false; sfx('boing'); tone(300, 0.6, 'sine', 0.06, 0, 900);
+  prisFade(() => {
+    PRIS.arrived = true; PRIS.cp = { x: -8, y: PRIS.y, z: -5 };
+    prisMakeAnims(); prisAnimsToCell();
+    PRIS.g.visible = true; PRIS.stage = 'cell'; PRIS.running = false;
+    player.pos.set(-8, PRIS.y + 0.1, -5); player.vy = 0; player.heading = 0; camYaw = Math.PI;
+    if (myPet) myPet.rig.group.visible = false;
+    prisShowTitle(); mission('prison');
+  });
+}
+function exitPrison() {
+  if (!PRIS.on) return;
+  prisFade(() => {
+    PRIS.on = false; PRIS.arrived = false; PRIS.g.visible = false; PRIS.running = false; player.crawl = null; tagHud.style.display = 'none';
+    if (prisUI) prisUI.style.display = 'none';
+    player.pos.set(PRIS.portal.x - 2.2, 0, PRIS.portal.z); player.vy = 0; player.heading = -Math.PI / 2; camYaw = Math.PI / 2;
+    if (myPet) { myPet.rig.group.visible = true; myPet.pos.set(player.pos.x - 1, 0, player.pos.z); }
+    sfx('boing'); toast('🌀 Você voltou para a delegacia da Vila!');
+  });
+}
+function prisStart() {
+  PRIS.stage = 'cell'; PRIS.running = true; PRIS.time = 0; PRIS.superT = 0;
+  player.pos.set(-8, PRIS.y + 0.1, -5); player.vy = 0; camYaw = Math.PI; player.crawl = null;
+  PRIS.cp = { x: -8, y: PRIS.y, z: -5 };
+  PRIS.can.visible = true; PRIS.guard.chase = false; PRIS.guard.pos.copy(PRIS.guard.home);
+  prisAnimsToCell(); prisBathReset();
+  sfx('click'); toast('🔒 Siga a seta amarela! Fuja pela grade do duto 🕳️');
+}
+function prisCheckpoint(x, y, z, msg) {
+  if (PRIS.cp && Math.hypot(PRIS.cp.x - x, PRIS.cp.z - z) < 0.5 && Math.abs(PRIS.cp.y - y) < 0.5) return;
+  PRIS.cp = { x, y, z }; sfx('buy'); if (msg) toast(msg);
+}
+function prisRespawn(msg) {
+  const c = PRIS.cp; if (!c) return; player.pos.set(c.x, c.y + 0.1, c.z); player.vy = 0; player.onGround = true;
+  poof(player.pos, '#2fb8ff', 12); sfx('boing'); toast(msg);
+}
+// rastejar pelo duto (caminho em 3D, câmera em 1ª pessoa)
+function prisCrawl(path, onEnd) {
+  stopEmote(); player.crawl = { path, seg: 0, s: 0, onEnd, clank: 0 };
+  sfx('click');
+}
+function updateCrawl(dt) {
+  const c = player.crawl; if (!c) return false;
+  const a = c.path[c.seg], b = c.path[c.seg + 1];
+  const L = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) || 0.01;
+  c.s += 4 * dt;
+  if (c.s >= L) {
+    c.s -= L; c.seg++;
+    if (c.seg >= c.path.length - 1) { const e = c.path[c.path.length - 1]; player.pos.set(e[0], e[1], e[2]); player.crawl = null; player.vy = 0; c.onEnd(); return true; }
+    return true;
+  }
+  const k = c.s / L;
+  player.pos.set(a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k); player.vy = 0; player.onGround = true;
+  if (Math.hypot(b[0] - a[0], b[2] - a[2]) > 0.3) camYaw = angLerp(camYaw, Math.atan2(-(b[0] - a[0]), -(b[2] - a[2])), Math.min(1, dt * 6));
+  c.clank -= dt; if (c.clank <= 0) { c.clank = 0.35; tone(90 + Math.random() * 40, 0.06, 'square', 0.035); }
+  return true;
+}
+// botões da fuga
+function prisonAction() {
+  if (!PRIS.on || player.crawl) return null;
+  const p = player.pos, near = (o, r = 1.4) => Math.hypot(p.x - o.x, p.z - o.z) < r;
+  if (PRIS.stage === 'cell' && PRIS.running && near(PRIS.ventSpot, 1.6)) return { icon: '🕳️', label: 'Fugir pelo duto', run: () => prisCrawl(PRIS.crawl1, () => {
+    PRIS.stage = 'jump'; prisCheckpoint(PRIS.cps[0].x, PRIS.cps[0].y, PRIS.cps[0].z); camYaw = -Math.PI / 2;
+    toast('🦘 Desafio dos Pulos! Pule nas grades sem cair. Os pads azuis salvam o lugar');
+  }) };
+  if (PRIS.stage === 'jump' && near(PRIS.exitSpot, 1.5) && p.y > PRIS.y + 2) return { icon: '🕳️', label: 'Entrar no duto', run: () => prisCrawl(PRIS.crawl2, () => {
+    PRIS.stage = 'lobby'; prisCheckpoint(PRIS.lobbyIn.x, PRIS.lobbyIn.y, PRIS.lobbyIn.z);
+    PRIS.trail = []; PRIS.anims.forEach((a, i) => a.pos.set(PRIS.lobbyIn.x + 1 + i * 0.9, PRIS.lobbyIn.y, PRIS.lobbyIn.z - 1));
+    PRIS.guard.chase = false; PRIS.guard.alarm = 3.5; PRIS.guard.pos.copy(PRIS.guard.home);
+    toast('🎉 Os Animadinhos fugiram com você! Cuidado com o Robô Vigia da festa... ache o duto de FUGA lá no alto!');
+  }) };
+  if (PRIS.stage === 'lobby' && near(PRIS.escapeSpot, 1.6) && p.y > PRIS.escapeSpot.y - 0.5) return { icon: '🕳️', label: 'Fugir pelo duto', run: () => prisCrawl(PRIS.crawl3, () => {
+    PRIS.stage = 'bath'; prisCheckpoint(PRIS.bathIn.x, PRIS.bathIn.y, PRIS.bathIn.z); prisBathReset(); camYaw = Math.PI / 2;
+    PRIS.trail = []; PRIS.anims.forEach((a, i) => a.pos.set(PRIS.bathIn.x + 0.5, PRIS.bathIn.y, PRIS.bathIn.z + 1 + i * 0.8));
+    toast('🚽 O banheiro! Uma das 4 portas tem o buraco da fuga... nas outras mora o Monstro do Papel! 😱');
+  }) };
+  if (PRIS.stage === 'cave' && PRIS.party && near(PRIS.caveDoor, 2.2) && p.y > PRIS.caveDoor.y - 0.5) return { icon: '🚪', label: 'Continuar a fuga', run: prisCaveEnd };
+  if (PRIS.stage === 'bath') {
+    for (const s of PRIS.stalls) {
+      const doorSpot = { x: PRIS.bath.x0 + 4.4, z: s.zc };
+      if (!s.opened && near(doorSpot, 1.3)) return { icon: '🚪', label: `Abrir a porta ${s.i + 1}`, run: () => prisOpenStall(s) };
+      if (s.opened && s.i === PRIS.goodStall && near({ x: s.x, z: s.zc }, 1.5)) return { icon: '🕳️', label: 'Pular no buraco', run: prisBathDone };
+    }
+  }
+  return null;
+}
+// ---- banheiro
+function prisBathReset() {
+  PRIS.goodStall = Math.floor(Math.random() * 4);
+  for (const s of PRIS.stalls) { s.opened = false; s.dc.off = false; s.hole.visible = false; }
+  PRIS.monster.on = false; PRIS.monster.g.visible = false;
+}
+function prisOpenStall(s) {
+  s.opened = true; s.dc.off = true; sfx('door');
+  if (s.i === PRIS.goodStall) { s.hole.visible = true; sfx('yay'); toast('🕳️ ACHOU! Tem um buraco no chão! Pule nele para fugir!'); return; }
+  const M = PRIS.monster;
+  M.on = true; M.t = 0; M.stall = s; M.pos.set(s.x, PRIS.bath.y, s.zc); M.g.visible = true; M.g.scale.setScalar(0.2);
+  tone(140, 0.5, 'sawtooth', 0.09, 0, 60); tone(90, 0.6, 'square', 0.06, 0.1, 50);
+  toast('😱 O MONSTRO DO PAPEL! Corre!!!');
+}
+function prisBathDone() {
+  sfx('boing'); tone(500, 0.8, 'sine', 0.06, 0, 120); mission('prison_bath');
+  prisFade(() => {
+    PRIS.stage = 'cave'; prisCaveReset(); const c = PRIS.caveIn; prisCheckpoint(c.x, c.y, c.z);
+    player.pos.set(c.x, c.y + 0.1, c.z); player.vy = 0; camYaw = -Math.PI / 2;
+    PRIS.anims.forEach((a, i) => { const ang = -1.2 + i * 0.5; a.pos.set(PRIS.caveParty.x + Math.cos(ang) * 1.9, PRIS.caveParty.y, PRIS.caveParty.z + Math.sin(ang) * 1.9); a.heading = -Math.PI / 2; });
+    toast('🏜️ Caverna de Areia! Pule nos pilares e atravesse a ponte RÁPIDO: as tábuas quebram!');
+  });
+}
+function prisCaveReset() {
+  for (const k of PRIS.planks) { k.gone = false; k.t = -1; k.vy = 0; k.p.top = PRIS.cave.y + 2.4; k.m.visible = true; k.m.position.set(k.x, PRIS.cave.y + 2.34, 52); k.m.rotation.set(0, 0, 0); }
+  PRIS.party = false;
+}
+function prisCaveEnd() {
+  sfx('yay'); poof(player.pos, '#ffd34a', 30); poof(player.pos, '#ff8af0', 20); mission('prison_cave');
+  PRIS.running = false; PRIS.stage = 'done'; tagHud.style.display = 'none';
+  const tm = `${Math.floor(PRIS.time / 60)}:${String(Math.floor(PRIS.time % 60)).padStart(2, '0')}`;
+  if (!save.prisBest || PRIS.time < save.prisBest) { save.prisBest = PRIS.time; persist(); }
+  save.coins += 20; persist(); updateHUD();
+  prisOverlay('🎉 VOCÊ PASSOU<br>DA CAVERNA!', `Tempo: <b>${tm}</b> • +20 🪙<br>A fuga continua... o próximo desafio está chegando! 🚧`,
+    [['🔁 Jogar de novo', prisStart], ['🌀 Voltar para a Vila', exitPrison, 'alt']]);
+}
+function updatePrison(dt, t) {
+  const spin = t * 1.5;
+  PRIS.portal.disk.rotation.z = spin;
+  if (!PRIS.on) {
+    const p = player.pos, P = PRIS.portal;
+    if (!player.vehicle && p.y < 2.5 && Math.abs(p.x - P.x) < 0.5 && Math.abs(p.z - P.z) < 0.85) enterPrison();
+    return;
+  }
+  if (!PRIS.arrived) return; // ainda está na passagem do portal
+  const p = player.pos;
+  PRIS.backPortal.disk.rotation.z = -spin; PRIS.lobbyPortal.disk.rotation.z = spin;
+  if (Math.hypot(p.x - PRIS.backPortal.x, p.z - PRIS.backPortal.z) < 0.8 && Math.abs(p.y - PRIS.y) < 2) exitPrison();
+  if (Math.hypot(p.x - PRIS.lobbyPortal.x, p.z - PRIS.lobbyPortal.z) < 0.8 && Math.abs(p.y - PRIS.lobby.y) < 2) exitPrison();
+  // tempo da fuga
+  if (PRIS.running) {
+    PRIS.time += dt;
+    tagHud.style.display = 'block';
+    tagHud.textContent = `⏱️ ${Math.floor(PRIS.time / 60)}:${String(Math.floor(PRIS.time % 60)).padStart(2, '0')} • ${{ cell: '🔒 Cela', jump: '🦘 Pulos', lobby: '🎉 Saguão', bath: '🚽 Banheiro', cave: '🏜️ Caverna' }[PRIS.stage] || ''}`;
+  }
+  // caiu no abismo da Sala dos Pulos
+  if (PRIS.stage === 'jump' && p.y < PRIS.y - 6 && !player.crawl) prisRespawn('😵 Caiu! Volte para o último pad azul');
+  if (PRIS.stage === 'cave' && p.y < PRIS.cave.y - 3 && !player.crawl) { prisCaveReset(); prisRespawn('😵 Caiu na areia movediça! As tábuas voltaram, tente de novo'); }
+  if (p.y < PRIS.y - 30 && PRIS.stage !== 'cave') prisRespawn('😵 Ops!');
+  if (PRIS.stage === 'cave') {
+    for (const c of PRIS.cavePads) if (Math.hypot(p.x - c.x, p.z - c.z) < 0.9 && Math.abs(p.y - c.y) < 0.6) prisCheckpoint(c.x, c.y, c.z, '💾 Lugar salvo!');
+    for (const k of PRIS.planks) {
+      if (!k.gone && k.t < 0 && player.onGround && Math.abs(p.y - k.p.top) < 0.2 && p.x > k.p.minX && p.x < k.p.maxX && p.z > k.p.minZ && p.z < k.p.maxZ) { k.t = 0; tone(200, 0.08, 'triangle', 0.06); }
+      if (k.t >= 0 && !k.gone) { k.t += dt; if (k.t > 0.2) k.m.rotation.z = Math.sin(k.t * 45) * 0.08; if (k.t > 0.5) { k.gone = true; k.p.top = -9999; k.vy = 0; tone(120, 0.2, 'sawtooth', 0.06); } }
+      if (k.gone && k.m.visible) { k.vy -= 25 * dt; k.m.position.y += k.vy * dt; k.m.rotation.x += dt * 3; if (k.m.position.y < PRIS.cave.y - 6) k.m.visible = false; }
+    }
+    if (!PRIS.party && p.x > 46.6 && p.y > PRIS.cave.y + 2.2) {
+      PRIS.party = true; sfx('yay'); for (let k = 0; k < 4; k++) poof({ x: PRIS.caveParty.x + rand(-2, 2), z: PRIS.caveParty.z + rand(-2, 2) }, ['#ff4a4a', '#ffd34a', '#3aa0ff', '#ff7ad9'][k], 14);
+      prisCheckpoint(48, PRIS.cave.y + 2.4, 52);
+      toast('🎂 Os Animadinhos estavam te esperando com um bolo! Vá até a porta para continuar');
+    }
+    PRIS.flames.forEach((f, k) => f.scale.setScalar(1 + Math.sin(t * 20 + k) * 0.25));
+    PRIS.quickTex.offset.x = t * 0.03; PRIS.sandFallTex.offset.y = t * 1.5;
+    PRIS.mummyZ.position.y = 2.8 + Math.sin(t * 2) * 0.15;
+  }
+  // seta e pads
+  PRIS.arrow.position.x = 1.2 + Math.sin(t * 5) * 0.25;
+  for (const c of PRIS.cps) { c.m.scale.setScalar(1 + Math.sin(t * 4) * 0.08); if (PRIS.stage === 'jump' && Math.hypot(p.x - c.x, p.z - c.z) < 0.9 && Math.abs(p.y - c.y) < 0.6) prisCheckpoint(c.x, c.y, c.z, '💾 Lugar salvo!'); }
+  PRIS.fan.rotation.x += dt * 6;
+  // grades que andam (e levam o jogador junto)
+  const mv = (o, axis, amp, speed) => {
+    const old = o.p[axis === 'z' ? 'minZ' : 'minX'];
+    const c0 = axis === 'z' ? o.z0 : o.x0, v = c0 + Math.sin(t * speed) * amp, half = (o.p.maxX - o.p.minX) / 2;
+    if (axis === 'z') { o.m.position.z = v; o.p.minZ = v - half; o.p.maxZ = v + half; }
+    else { o.m.position.x = v; o.p.minX = v - half; o.p.maxX = v + half; }
+    const d = o.p[axis === 'z' ? 'minZ' : 'minX'] - old;
+    if (player.onGround && Math.abs(p.y - o.p.top) < 0.15 && p.x > o.p.minX - 0.1 && p.x < o.p.maxX + 0.1 && p.z > o.p.minZ - 0.1 && p.z < o.p.maxZ + 0.1) { if (axis === 'z') p.z += d; else p.x += d; }
+  };
+  mv(PRIS.mover, 'z', 2.2, 1.1); mv(PRIS.mover2, 'x', 1.4, 0.9);
+  // lata de energia: super pulo
+  if (PRIS.can.visible) {
+    PRIS.can.rotation.y += dt * 2.5; PRIS.can.position.y = PRIS.y + 2.5 + Math.sin(t * 3) * 0.12;
+    if (Math.hypot(p.x - PRIS.can.position.x, p.z - PRIS.can.position.z) < 0.9 && Math.abs(p.y - (PRIS.y + 1.7)) < 1.4) { PRIS.can.visible = false; PRIS.superT = 12; sfx('yay'); toast('⚡ Super pulo por 12 segundos!'); }
+  }
+  if (PRIS.superT > 0) PRIS.superT -= dt;
+  // Animadinhos: na cela pulam de alegria; depois seguem você em fila
+  if (PRIS.anims) {
+    if (PRIS.stage === 'cave' || (PRIS.stage === 'done' && PRIS.party)) PRIS.anims.forEach((a) => {
+      const r = a.rig, s2 = PRIS.party ? Math.abs(Math.sin(t * 4 + a.ph)) : 0;
+      r.group.position.set(a.pos.x, a.pos.y + s2 * 0.35, a.pos.z); r.group.rotation.y = Math.atan2(p.x - a.pos.x, p.z - a.pos.z);
+      r.armL.rotation.x = PRIS.party ? -2.7 + Math.sin(t * 6 + a.ph) * 0.4 : -0.3; r.armR.rotation.x = PRIS.party ? -2.7 - Math.sin(t * 6 + a.ph) * 0.4 : -0.3;
+    });
+    else if (PRIS.stage === 'lobby' || PRIS.stage === 'bath' || PRIS.stage === 'done') {
+      const tr = PRIS.trail; tr.unshift({ x: p.x, y: Math.max(p.y, PRIS.lobby.y), z: p.z }); if (tr.length > 80) tr.pop();
+      PRIS.anims.forEach((a, i) => {
+        const tp = tr[Math.min(tr.length - 1, 8 + i * 8)]; if (!tp) return;
+        const dx = tp.x - a.pos.x, dz = tp.z - a.pos.z, dd = Math.hypot(dx, dz);
+        const sp = dd > 0.3 ? Math.min(9, dd * 4) : 0;
+        if (dd > 15) a.pos.set(tp.x, tp.y, tp.z); else if (sp) { a.pos.x += dx / dd * sp * dt; a.pos.z += dz / dd * sp * dt; a.heading = angLerp(a.heading, Math.atan2(dx, dz), Math.min(1, dt * 8)); }
+        a.pos.y += (tp.y - a.pos.y) * Math.min(1, dt * 8);
+        a.rig.group.position.copy(a.pos); a.rig.group.rotation.y = a.heading; animateRig(a.rig, sp, dt);
+      });
+    } else PRIS.anims.forEach((a) => {
+      const r = a.rig, s = Math.abs(Math.sin(t * 3 + a.ph));
+      r.group.position.set(a.pos.x, PRIS.y + s * 0.25, a.pos.z);
+      r.armL.rotation.x = -2.6 + Math.sin(t * 5 + a.ph) * 0.4; r.armR.rotation.x = -2.6 - Math.sin(t * 5 + a.ph) * 0.4;
+      r.group.rotation.y = Math.atan2(p.x - a.pos.x, p.z - a.pos.z) * 0.6;
+    });
+  }
+  // Robô Vigia do corredor
+  const R = PRIS.robot;
+  R.x += R.dir * dt * 1.6; if (Math.abs(R.x) > 9) { R.dir *= -1; R.x = Math.sign(R.x) * 9; }
+  R.g.position.x = R.x; R.g.rotation.y = R.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
+  const w = Math.sin(t * 6);
+  R.legs[0].rotation.x = w * 0.5; R.legs[1].rotation.x = -w * 0.5; R.arms[0].rotation.x = -w * 0.4; R.arms[1].rotation.x = w * 0.4;
+  R.head.rotation.y = Math.sin(t * 0.8) * 0.6; R.siren.material.emissive.set(Math.floor(t * 4) % 2 ? '#ff3030' : '#000000');
+  PRIS.robotCol.minX = R.x - 0.8; PRIS.robotCol.maxX = R.x + 0.8;
+  // Saguão: festa, luzes, balões e o Robô Vigia que persegue
+  const LY = PRIS.lobby.y;
+  PRIS.dance.forEach((m, k) => m.color.setHSL(((k * 0.13 + t * 0.4) % 1), 0.9, 0.6));
+  PRIS.spots.forEach(s => { s.g.rotation.z = Math.sin(t * 1.2 + s.ph) * 0.5; s.g.rotation.x = Math.cos(t * 0.9 + s.ph) * 0.35; });
+  PRIS.balloons.forEach(b => { b.g.position.y = b.y + Math.sin(t * 1.3 + b.ph) * 0.25; b.g.rotation.z = Math.sin(t + b.ph) * 0.1; });
+  PRIS.lobbyFan.rotation.x += dt * 5;
+  const G = PRIS.guard;
+  let gsp = 0;
+  if (PRIS.stage === 'lobby' && PRIS.running) {
+    if (G.alarm > 0) { G.alarm -= dt; if (G.alarm <= 0) { G.chase = true; toast('🚨 O Robô Vigia te viu! CORRE!'); tone(660, 0.25, 'square', 0.08); tone(440, 0.25, 'square', 0.08, 0.25); } }
+    if (G.chase && !player.crawl) {
+      const dx = p.x - G.pos.x, dz = p.z - G.pos.z, d = Math.hypot(dx, dz);
+      if (p.y < LY + 1.2) { gsp = 4.6; G.pos.x += dx / d * gsp * dt; G.pos.z += dz / d * gsp * dt; }
+      G.heading = Math.atan2(dx, dz);
+      if (d < 1.3 && p.y < LY + 1.2) { G.pos.copy(G.home); G.chase = false; G.alarm = 3; prisRespawn('🤖 O Robô Vigia te pegou! Volte para a entrada do Saguão'); }
+    }
+  } else if (PRIS.stage !== 'lobby') { G.chase = false; }
+  if (!G.chase) { // dança na festa
+    G.pos.x += (G.home.x - G.pos.x) * Math.min(1, dt * 2); G.pos.z += (G.home.z - G.pos.z) * Math.min(1, dt * 2);
+    G.heading = Math.sin(t * 2) * 0.6;
+  }
+  G.g.position.set(G.pos.x, LY + (G.chase ? 0 : Math.abs(Math.sin(t * 4)) * 0.15), G.pos.z); G.g.rotation.y = G.heading;
+  const gw = Math.sin(t * (gsp ? 9 : 4));
+  G.legs[0].rotation.x = gw * (gsp ? 0.6 : 0.2); G.legs[1].rotation.x = -gw * (gsp ? 0.6 : 0.2);
+  G.arms[0].rotation.x = gsp ? -1.4 : -2.6 + gw * 0.3; G.arms[1].rotation.x = gsp ? -1.4 : -2.6 - gw * 0.3;
+  G.siren.material.emissive.set(G.chase && Math.floor(t * 5) % 2 ? '#ff3030' : '#000000');
+  // banheiro: portas e monstro
+  for (const s of PRIS.stalls) { s.open += ((s.opened ? 1 : 0) - s.open) * Math.min(1, dt * 6); s.door.rotation.y = s.open * 1.4; }
+  const M = PRIS.monster;
+  if (M.on) {
+    M.t += dt;
+    M.g.scale.setScalar(Math.min(1.15, 0.2 + M.t * 3));
+    const dx = p.x - M.pos.x, dz = p.z - M.pos.z, d = Math.hypot(dx, dz);
+    if (M.t > 0.5 && M.t < 7) { M.pos.x += dx / d * 6.2 * dt; M.pos.z += dz / d * 6.2 * dt; }
+    else if (M.t >= 7) { // cansou: volta para a cabine e a porta fecha
+      const s = M.stall, hx = s.x - M.pos.x, hz = s.zc - M.pos.z, hd = Math.hypot(hx, hz);
+      if (hd > 0.3) { M.pos.x += hx / hd * 5 * dt; M.pos.z += hz / hd * 5 * dt; } else { M.on = false; M.g.visible = false; s.opened = false; s.dc.off = false; }
+    }
+    M.g.position.set(M.pos.x, PRIS.bath.y + Math.abs(Math.sin(M.t * 9)) * 0.2, M.pos.z); M.g.rotation.y = Math.atan2(dx, dz);
+    M.arms.forEach((a, k) => { a.rotation.z = (k ? -1 : 1) * (0.3 + Math.sin(M.t * 12) * 0.4); });
+    if (d < 1.3 && M.t > 0.5 && M.t < 7) {
+      M.on = false; M.g.visible = false; prisBathReset();
+      PRIS.trail = []; PRIS.anims.forEach((a, i) => a.pos.set(PRIS.bathIn.x + 0.5, PRIS.bathIn.y, PRIS.bathIn.z + 1 + i * 0.8));
+      prisRespawn('😱 O Monstro do Papel te pegou! Tente outra porta...');
+    }
+  }
+}
 function findAction() {
   if (player.sleeping > 0) return null;
   if (player.train) return { icon: '🚶', label: 'Descer', run: leaveTrain };
@@ -6115,6 +6780,7 @@ function findAction() {
   { const ja = jobAction(); if (ja) return ja; }
   { const pa = policeAction(); if (pa) return pa; }
   { const fa = factoryAction(); if (fa) return fa; }
+  { const pr = prisonAction(); if (pr) return pr; }
   { const na = netAction(); if (na) return na; }
   { const ga = gardenAction(); if (ga) return ga; }
   { const fa = farmAction(); if (fa) return fa; }
@@ -6325,6 +6991,7 @@ function teleport(x, z) {
   if (player.ride) stopRide();
   if (player.movie) stopMovie();
   player.slide = null; player.duct = null; player.climb = null;
+  if (PRIS.on) { PRIS.on = false; PRIS.g.visible = false; if (prisUI) prisUI.style.display = 'none'; if (myPet) myPet.rig.group.visible = true; }
   if (player.passenger) { player.passenger = null; player.rig.group.visible = true; }
   player.pos.set(x, 0, z); player.vy = 0;
   resolveCircle(player.pos, 0.6);
@@ -6740,6 +7407,7 @@ function updatePlayer(dt) {
   }
   if (updateSleep(dt)) return;
   if (netRide(dt)) return;
+  if (updateCrawl(dt)) return;
   if (updateDuct(dt) || updateClimb(dt)) { if (player.duct) player.rig.group.position.copy(player.pos); return; }
   if (updateMovie(dt, mag)) return;
   if (updateSlide(dt)) return;
@@ -6762,7 +7430,7 @@ function updatePlayer(dt) {
   }
   camFreeLook += dt;
   // jump & gravity
-  if (input.jump && player.onGround) { player.vy = swimming ? 7 : 11; player.onGround = false; sfx('jump'); mission('jump'); }
+  if (input.jump && player.onGround) { player.vy = swimming ? 7 : (PRIS.on && PRIS.superT > 0 ? 15 : 11); player.onGround = false; sfx('jump'); mission('jump'); }
   player.vy -= 32 * dt;
   const holdUp = held.up || keys.Space;
   let backMode = player.onGround ? 'ground' : 'air';
@@ -6841,7 +7509,7 @@ function hurtPlayer() {
 function updateZombies(dt) {
   if (NET.on && !NET.host && netHost()) { netZombies(dt); return; } // online: os zumbis vêm de quem criou a sala
   const targets = netZTargets();
-  const want = save.zombies && isNight();
+  const want = save.zombies && isNight() && !PRIS.on;
   const max = (save.zombieLevel === 'normal' ? 10 : 5) + (targets.length - 1) * 3;
   if (want) {
     zombieTimer -= dt;
@@ -7017,12 +7685,13 @@ function updateCamera(dt) {
   const target = tmpV.copy(player.pos); target.y += player.vehicle ? 2 : 2.2;
   // dentro de um prédio: 1ª pessoa (ou, se desligada, câmera de cima sem o telhado)
   let inside = null, trulyIn = false;
-  if (!player.vehicle) {
+  if (PRIS.on) { inside = PRIS.b; trulyIn = true; }
+  else if (!player.vehicle) {
     const bb = buildingAt(player.pos.x, player.pos.z);
     if (bb && player.pos.y < (bb.topY || 2.2)) { inside = bb; trulyIn = true; }
     else if (player.pos.y < 2.2) for (const b of buildings) { if (Math.hypot(player.pos.x - b.door.x, player.pos.z - b.door.z) < 2.6) { inside = b; break; } }
   }
-  const fp = !player.vehicle && !player.movie && !player.ride && !player.train && (!!player.duct || !!player.climb || (trulyIn && save.fpInside !== false));
+  const fp = !player.vehicle && !player.movie && !player.ride && !player.train && (!!player.duct || !!player.climb || !!player.crawl || (trulyIn && save.fpInside !== false));
   const roofOff = fp ? null : inside;
   if (roofOff !== player.roofOff) {
     const o = player.roofOff;
@@ -7046,8 +7715,8 @@ function updateCamera(dt) {
   }
   if (fp) {
     const d = player.duct;
-    const eye = d ? 0.25 + 1.95 * (1 - d.up) : 2.2;
-    const lp = d ? 0.03 : player.climb ? -0.2 : camPitch < 0.38 ? (camPitch - 0.38) * 2.4 : Math.min(0.95, camPitch - 0.38);
+    const eye = d ? 0.25 + 1.95 * (1 - d.up) : player.crawl ? 0.6 : 2.2;
+    const lp = d || player.crawl ? 0.03 : player.climb ? -0.2 : camPitch < 0.38 ? (camPitch - 0.38) * 2.4 : Math.min(0.95, camPitch - 0.38);
     camera.position.set(player.pos.x, player.pos.y + eye, player.pos.z);
     _fpLook.set(player.pos.x - Math.sin(camYaw) * Math.cos(lp), player.pos.y + eye - Math.sin(lp), player.pos.z - Math.cos(camYaw) * Math.cos(lp));
     camera.lookAt(_fpLook);
@@ -7149,7 +7818,7 @@ function loop() {
     updateDecor(t);
     updateLake(dt, t);
     updateMusic(); tickBubble(player, dt);
-    updateTrain(dt); updateFireworks(dt); updateGarden(dt); updateFarm(dt); updateWash(dt); updateRace(dt); updateParty(dt); updatePolice(dt, t); updateNet(dt); updateFactory(dt, t);
+    updateTrain(dt); updateFireworks(dt); updateGarden(dt); updateFarm(dt); updateWash(dt); updateRace(dt); updateParty(dt); updatePolice(dt, t); updateNet(dt); updateFactory(dt, t); updatePrison(dt, t);
     updateXmas(dt, t); updateSnow(dt);
     updateWorkers(dt, t);
     cullFar(dt);
@@ -7353,6 +8022,7 @@ function updateNet(dt) {
     r.pos.x += (tx - r.pos.x) * k; r.pos.y += ((d.y || 0) - r.pos.y) * k; r.pos.z += (tz - r.pos.z) * k;
     r.heading = angLerp(r.heading, d.h || 0, k);
     const g = r.rig.group;
+    if ((r.pos.y > 200) !== PRIS.on) { g.visible = false; if (r.pet) r.pet.rig.group.visible = false; continue; } // amigo em outro mundo (prisão ou vila)
     if (d.pg) { netShowPassenger(r); continue; }
     if (r.pgTag) r.pgTag.visible = false;
     // carro compartilhado: o mesmo veículo existe nos dois tablets (mesma ordem de criação)
@@ -7825,4 +8495,4 @@ updateHUD();
 refreshMyPet();
 fabRefresh(); updateSquishHud();
 loop();
-window.vg = { FAB, SQUISH, fabRefresh, fabStep, factoryAction, sellSquish, get carry() { return save.carry; }, get race() { return race; }, RACE_START, RACE_LAPS, zombies, setNight() { timeOfDay = 0.85; }, lightState, get netXmas() { return netXmas; }, NET, netLeave, POL, policeAction, startDuct, lockCell, shootBall, startClimb, get fp() { return fpOn; }, places, WASH, PAINT, paintCar, get washing() { return washing; }, FARM, farmAnimals, eggs, spawnEgg, isFreeSpot, startParty, blowCandles, get party() { return party; }, canBuildSnowman, snowmanAction, xmasOn, snowmen, snowballs, get snowCover() { return snowCover; }, buildSnowman, startRace, get race() { return race; }, rivals, raceKart, RACE_WP, camera, scene, THREE, GARDEN, plots, plant, waterPlot, harvest, plotStage, refreshPlot, addXp, STICKERS, startHide, get hideGame() { return hideGame; }, startQuiz, get quiz() { return quiz; }, petTrick, get myPet() { return myPet; }, BUS_STOPS, get taskObj() { return task; }, train, boardTrain, leaveTrain, startFireworks, fireworks, trackAt, STATIONS, startEmote, get emote() { return player.emote; }, kids2: kids, get swimming() { return swimming; }, get fishing() { return fishing; }, startFishing, DOCK, LAKE, renderer, colliders, roadSegs, rides, player, houses, vehicles, teleport, enterVehicle, coins, save, workers, kids, weather, get task() { return task; }, buildingAtTest: buildingAt, roofTops, gifts, peds, workersList: workers, newTask: () => { clearTask(); task = newTask(); if (task) setBeaconIcon(task.icon); return !!task; }, get tag() { return tagGame; }, get action() { return currentAction; }, setCam(y, p, d) { camYaw = y; camPitch = p; camDist = d; camFreeLook = -999; } };
+window.vg = { PRIS, enterPrison, exitPrison, prisStart, prisonAction, prisOpenStall, prisBathDone, prisCaveEnd, FAB, SQUISH, fabRefresh, fabStep, factoryAction, sellSquish, get carry() { return save.carry; }, get race() { return race; }, RACE_START, RACE_LAPS, zombies, setNight() { timeOfDay = 0.85; }, lightState, get netXmas() { return netXmas; }, NET, netLeave, POL, policeAction, startDuct, lockCell, shootBall, startClimb, get fp() { return fpOn; }, places, WASH, PAINT, paintCar, get washing() { return washing; }, FARM, farmAnimals, eggs, spawnEgg, isFreeSpot, startParty, blowCandles, get party() { return party; }, canBuildSnowman, snowmanAction, xmasOn, snowmen, snowballs, get snowCover() { return snowCover; }, buildSnowman, startRace, get race() { return race; }, rivals, raceKart, RACE_WP, camera, scene, THREE, GARDEN, plots, plant, waterPlot, harvest, plotStage, refreshPlot, addXp, STICKERS, startHide, get hideGame() { return hideGame; }, startQuiz, get quiz() { return quiz; }, petTrick, get myPet() { return myPet; }, BUS_STOPS, get taskObj() { return task; }, train, boardTrain, leaveTrain, startFireworks, fireworks, trackAt, STATIONS, startEmote, get emote() { return player.emote; }, kids2: kids, get swimming() { return swimming; }, get fishing() { return fishing; }, startFishing, DOCK, LAKE, renderer, colliders, roadSegs, rides, player, houses, vehicles, teleport, enterVehicle, coins, save, workers, kids, weather, get task() { return task; }, buildingAtTest: buildingAt, roofTops, gifts, peds, workersList: workers, newTask: () => { clearTask(); task = newTask(); if (task) setBeaconIcon(task.icon); return !!task; }, get tag() { return tagGame; }, get action() { return currentAction; }, setCam(y, p, d) { camYaw = y; camPitch = p; camDist = d; camFreeLook = -999; } };

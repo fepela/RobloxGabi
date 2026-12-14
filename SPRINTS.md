@@ -249,3 +249,12 @@ sem perder o desempenho no tablet.
 - [x] Online: "🧸 Vender squish para fulano": o amigo recebe a oferta e escolhe comprar ou não; o squish vai para a coleção dele
 - [x] Missões e figurinhas: Dono de fábrica 🏭, Chefe de equipe 👷, Máquina nova ✨, Vendedor de squish 🧸
 - [x] (Versão 61) Fábrica caprichada (pedido do Gabi): janelas de vidro de verdade em todas as paredes (dá para ver a rua e a Escola), teto claro com vigas de aço e luminárias penduradas, piso de fábrica com faixas amarelas de segurança, portão com moldura amarela e toldo listrado, silo rosa e um squish gigante no telhado. Máquinas: "Fazedor de Squish" com carinha, funil e cano até o teto; esteira com rolos, trilhos e pernas; arco de bolhas com caixa d'água; arco de pintura com bicos coloridos; caixas de papelão e paletes; relógio e cartazes. Placas de preço viraram painéis (sem texto gigante na frente da câmera) e os ajudantes ficam ao lado da máquina
+
+## Sprint 30: Mod "Prisão dos Animadinhos" 🔒🌀 (Versão 62)
+- [x] Portal secreto 🌀 dentro da cela 3 da delegacia leva para a Prisão dos Animadinhos (um mundo à parte); tela de título com JOGAR e portais de volta para a Vila
+- [x] Cela: os Animadinhos presos (bonequinhos de cabeça grande), Robô Vigia patrulhando o corredor, seta amarela apontando a grade do duto
+- [x] Duto (rastejando em 1ª pessoa) até a Sala dos Pulos: grades flutuantes sobre o abismo, grades que andam, pads azuis que salvam o lugar e lata de energia ⚡ (super pulo)
+- [x] Duto que desce até o Saguão da festa: palco com DJ, arco-íris, balões, luzes coloridas e pista que muda de cor; os Animadinhos seguem você em fila; o Robô Vigia de chapéu de festa te persegue; escada de caixotes até a sacada com o duto de FUGA
+- [x] Banheiro: 4 portas; numa delas o buraco da fuga (muda a cada partida), nas outras sai o Monstro do Papel 😱 (se encostar, volta para a entrada)
+- [x] Caverna de Areia: pilares sobre areia movediça, cachoeira de areia, Múmia Dorminhoca, ponte de corda cujas tábuas quebram (tem que correr!) e, no fim, os Animadinhos esperando com bolo e velas
+- [x] Cronômetro da fuga e recompensa ao passar da caverna

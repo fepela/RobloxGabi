@@ -135,3 +135,9 @@ button { font-family: inherit; cursor: pointer; }
 #offerBox .ob { font-size: 20px; color: #234; margin-bottom: 12px; }
 #offerBox button { font-size: 20px; font-weight: bold; border: none; border-radius: 14px; padding: 10px 18px; margin: 0 6px; color: #fff; background: #ff4fa0; box-shadow: 0 4px 0 #b8226c; }
 #offerBox #obNo { background: #8a96a6; box-shadow: 0 4px 0 #5d6775; }
+#prisUI { display: none; position: fixed; inset: 0; z-index: 15; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: radial-gradient(circle, #2a1b4ecc, #0b0820ee); font-family: "Trebuchet MS", sans-serif; text-align: center; }
+#prisUI .pt { font-size: 46px; font-weight: 900; color: #ffd34a; text-shadow: 0 5px 0 #8a3b00, 0 0 24px #ff9a3a; letter-spacing: 2px; line-height: 1.05; }
+#prisUI .ps { font-size: 19px; color: #fff; max-width: 460px; }
+#prisUI button { font-size: 26px; font-weight: bold; border: none; border-radius: 18px; padding: 12px 34px; color: #fff; background: #2a62ff; box-shadow: 0 5px 0 #1a3fb0; }
+#prisUI #prisBack { font-size: 18px; padding: 8px 20px; background: #b05aff; box-shadow: 0 4px 0 #6a2aa0; }
+#prisUI button.alt { font-size: 18px; padding: 8px 20px; background: #b05aff; box-shadow: 0 4px 0 #6a2aa0; }
