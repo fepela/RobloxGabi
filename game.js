@@ -3906,6 +3906,391 @@ const PRIS = { y: 300, x0: -12, x1: 12, z0: -9, z1: 9, H: 6, on: false, bars: 0 
   PRIS.caveIn = { x: CX0 + 2.5, y: CY, z: 52 };
 }
 
+// ---- Prisão, parte 2: Boca Gigante, Corredor da Melancia, Sala da Escada, Esqueletos, Torre, Elevador, Dois Caminhos e Praia ----
+{
+  const g = PRIS.g, M = PRIS.cave.y; // 282
+  const colY = (minX, maxX, minZ, maxZ, y0, y1) => colliders.push({ minX, maxX, minZ, maxZ, minY: y0, maxY: y1 });
+  const emis = (c, e = '#2a2a2a') => new THREE.MeshLambertMaterial({ color: c, emissive: e });
+  // sala fechada genérica: piso (opcional), 4 paredes e teto
+  const room = (x0, x1, z0, z1, y, h, wallM, floorM, ceilM, floor = true, noZ = false) => {
+    if (floor) { box(x1 - x0, 0.4, z1 - z0, floorM, (x0 + x1) / 2, y - 0.2, (z0 + z1) / 2, g); platforms.push({ minX: x0, maxX: x1, minZ: z0, maxZ: z1, top: y }); }
+    const ws = [[0.4, z1 - z0, x0 - 0.2, (z0 + z1) / 2], [0.4, z1 - z0, x1 + 0.2, (z0 + z1) / 2]];
+    if (!noZ) ws.push([x1 - x0 + 0.6, 0.4, (x0 + x1) / 2, z0 - 0.2], [x1 - x0 + 0.6, 0.4, (x0 + x1) / 2, z1 + 0.2]);
+    for (const [w, d, px, pz] of ws) {
+      box(w, h + 12, d, wallM, px, y - 6 + h / 2 + 3, pz, g); colY(px - w / 2, px + w / 2, pz - d / 2, pz + d / 2, y - 12, y + h + 3);
+    }
+    box(x1 - x0 + 0.6, 0.3, z1 - z0 + 0.6, ceilM, (x0 + x1) / 2, y + h, (z0 + z1) / 2, PRIS.roof, false);
+  };
+  const plat = (x, z, top, w, d, m, hh = 0.6) => { box(w, hh, d, m, x, top - hh / 2, z, g); const p = { minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2, top }; platforms.push(p); return p; };
+  const glowBlue = new THREE.MeshBasicMaterial({ color: '#2fb8ff' });
+  PRIS.pads2 = [];
+  const pad = (x, z, top, stage) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 0.08, 18), glowBlue); m.position.set(x, top + 0.05, z); g.add(m); PRIS.pads2.push({ x, z, y: top, m, stage }); };
+  const door = (x, y, z, rotY, color, label, icon) => { const dg = new THREE.Group(); dg.position.set(x, y, z); dg.rotation.y = rotY; g.add(dg); box(2.2, 3.4, 0.25, color, 0, 1.7, 0, dg, false); box(0.2, 0.2, 0.3, '#ffd34a', 0.7, 1.6, 0.1, dg, false); if (label) { const s = addSign(label, 0, 4.0, 0.15, 0, 2.4, '#2a2c30', '#ffd34a', icon); dg.add(s); } return { x, y, z }; };
+
+  // ===== 🦷 Boca Gigante (x 70..112, z 40..60)
+  {
+    const X0 = 70, X1 = 112, Z0 = 42, Z1 = 58, Y = M;
+    room(X0, X1, Z0, Z1, Y, 10, emis('#e0405a', '#4a0a14'), null, emis('#c02a44', '#3a0610'), false);
+    // fundo cheio de espinhos
+    box(X1 - X0, 0.4, Z1 - Z0, emis('#ff8aa0', '#3a0a14'), (X0 + X1) / 2, Y - 6, (Z0 + Z1) / 2, g, false);
+    const spikeM = mat('#ffffff');
+    for (let x = X0 + 1; x < X1; x += 1.6) for (let z = Z0 + 1; z < Z1; z += 1.6) { const sp = new THREE.Mesh(new THREE.ConeGeometry(0.35, 1.2, 6), spikeM); sp.position.set(x + rand(-0.2, 0.2), Y - 5.2, z + rand(-0.2, 0.2)); g.add(sp); }
+    // gengivas e língua nas paredes
+    for (const pz of [Z0 + 0.4, Z1 - 0.4]) for (let x = X0 + 1; x < X1; x += 2.2) { const gu = new THREE.Mesh(new THREE.SphereGeometry(0.9, 10, 8), emis('#ff9ab0', '#4a1020')); gu.scale.set(1.2, 0.7, 0.6); gu.position.set(x, Y + 8.8, pz); g.add(gu); const t = new THREE.Mesh(new THREE.ConeGeometry(0.4, 1.3, 6), spikeM); t.rotation.x = Math.PI; t.position.set(x, Y + 7.9, pz); g.add(t); }
+    const teethM = emis('#ffffff', '#4a4a4a'), rotM = emis('#e8c840', '#3a3010');
+    plat(X0 + 3, 50, Y, 6, 10, teethM, 6);
+    const T = [[79, 49, Y + 0.2], [83, 51.5, Y + 0.6], [87, 49.5, Y + 1.0], [91.5, 50.5, Y + 1.0], [96, 49, Y + 1.4], [100.5, 51, Y + 1.8]];
+    for (const [x, z, top] of T) { plat(x, z, top, 2.6, 2.8, teethM, 6); box(2.7, 0.15, 2.9, '#ff9ab0', x, top - 5.8, z, g, false); }
+    // dente podre (bravo, com espinhos): pisar nele = volta
+    const rot = plat(91.5, 54.5, Y + 2.2, 2.4, 2.4, rotM, 6.6); PRIS.rotTooth = rot;
+    for (const [sx, sz] of [[-0.9, -0.9], [0.9, -0.9], [-0.9, 0.9], [0.9, 0.9], [0, -1.05]]) { const sp = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.7, 6), spikeM); sp.position.set(91.5 + sx, Y + 2.55, 54.5 + sz); g.add(sp); }
+    for (const [hx, hy] of [[-0.6, 1.5], [0.5, 0.8], [-0.2, 0.3]]) box(0.4, 0.4, 0.06, '#5a3a10', 91.5 + hx, Y - 1 + hy, 53.27, g, false);
+    box(0.5, 0.12, 0.06, '#222', 91.1, Y + 1.5, 53.25, g, false).rotation.z = -0.4; box(0.5, 0.12, 0.06, '#222', 91.9, Y + 1.5, 53.25, g, false).rotation.z = 0.4;
+    { const s = addSign('DENTE PODRE!', 91.5, Y + 4.0, 53.2, Math.PI, 3, '#ffd34a', '#c0392b', '⚠️'); g.add(s); }
+    plat(107, 50, Y + 1.8, 9, 12, teethM, 7.8);
+    pad(X0 + 2, 50, Y, 'mouth'); pad(91.5, 50.5, Y + 1.0, 'mouth');
+    // escovas de dente que vão e voltam
+    PRIS.brushes = [];
+    for (const [x, top, ph] of [[83, Y + 0.6, 0], [96, Y + 1.4, 1.7], [100.5, Y + 1.8, 3.1]]) {
+      const bg = new THREE.Group(); bg.position.set(x, top + 0.75, 50); g.add(bg);
+      box(0.5, 0.35, 5.5, ph > 2 ? '#ff9a3a' : '#2fdf5b', 0, 0.2, 0, bg, false); box(0.48, 0.3, 1.0, '#ffffff', 0, 0.3, 2.2, bg, false);
+      for (let k = -0.35; k <= 0.36; k += 0.14) box(0.08, 0.45, 0.9, '#e8f6ff', k, -0.2, 2.2, bg, false);
+      PRIS.brushes.push({ g: bg, x, top, ph });
+    }
+    PRIS.mouthIn = { x: X0 + 2, y: Y, z: 50 };
+    PRIS.mouthOut = door(X1 - 0.3, Y + 1.8, 50, -Math.PI / 2, '#ff4fa0', 'SAÍDA', '🚪');
+    PRIS.mouthKillY = Y - 4;
+  }
+
+  // ===== 🍉 Corredor da Melancia (x 70..142, z 70..78) + Sala da Escada (x 142..152)
+  {
+    const X0 = 70, X1 = 142, Z0 = 70, Z1 = 78, Y = M;
+    const gt = canvasTex(64, 64, (c) => { c.fillStyle = '#3fae45'; c.fillRect(0, 0, 64, 64); c.strokeStyle = '#2e8f36'; c.lineWidth = 3; for (let i = 0; i < 6; i++) { c.beginPath(); c.ellipse(Math.random() * 64, Math.random() * 64, 10, 7, Math.random(), 0, 7); c.stroke(); } });
+    gt.wrapS = gt.wrapT = THREE.RepeatWrapping; gt.repeat.set(18, 2);
+    const wallG = emis('#9fcf6a', '#2a3a18');
+    room(X0, X1, Z0, Z1, Y, 6, wallG, new THREE.MeshLambertMaterial({ map: gt, emissive: '#183a18' }), emis('#7a7ad8', '#202060'), true, true);
+    // paredes compridas com aberturas para os nichos
+    const gaps = []; for (let x = X0 + 10; x < X1 - 6; x += 11) gaps.push(x);
+    for (const pz of [Z0 - 0.2, Z1 + 0.2]) { let cur = X0 - 0.3; for (const gx of [...gaps, X1 + 1.6]) { const a = cur, b2 = gx - 1.3; if (b2 > a) { box(b2 - a, 8, 0.4, wallG, (a + b2) / 2, Y + 2, pz, g); colY(a, b2, pz - 0.2, pz + 0.2, Y - 6, Y + 9); } cur = gx + 1.3; } }
+    // nichos amarelos dos dois lados (esconderijos)
+    PRIS.niches = [];
+    for (let x = X0 + 10; x < X1 - 6; x += 11) for (const side of [-1, 1]) {
+      const nz = side < 0 ? Z0 - 1.6 : Z1 + 1.6;
+      box(2.6, 0.4, 3.2, '#e8d860', x, Y - 0.2, nz, g); platforms.push({ minX: x - 1.3, maxX: x + 1.3, minZ: nz - 1.6, maxZ: nz + 1.6, top: Y });
+      box(2.6, 6, 0.3, emis('#f4e880', '#3a3a10'), x, Y + 3, side < 0 ? Z0 - 3.2 : Z1 + 3.2, g, false);
+      for (const sx of [-1.35, 1.35]) { box(0.3, 6, 3.2, emis('#f4e880', '#3a3a10'), x + sx, Y + 3, nz, g, false); colY(x + sx - 0.15, x + sx + 0.15, Math.min(nz - 1.6, nz + 1.6), Math.max(nz - 1.6, nz + 1.6), Y - 3, Y + 8); }
+      PRIS.niches.push({ x, z: nz });
+    }
+    // fatias de melancia nas paredes
+    const sliceM = mat('#ff3a4a');
+    for (let x = X0 + 4; x < X1 - 2; x += 3.5) for (const pz of [Z0 + 0.3, Z1 - 0.3]) { const sl = new THREE.Mesh(new THREE.ConeGeometry(0.45, 1.1, 3), sliceM); sl.rotation.z = Math.PI; sl.position.set(x, Y + 3 + Math.random() * 2, pz); g.add(sl); }
+    // a melancia gigante
+    const mel = new THREE.Group(); g.add(mel);
+    const mt = canvasTex(128, 64, (c) => { c.fillStyle = '#2f9a3a'; c.fillRect(0, 0, 128, 64); c.fillStyle = '#1d6a26'; for (let i = 0; i < 128; i += 16) c.fillRect(i, 0, 6, 64); });
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(2.6, 20, 14), new THREE.MeshLambertMaterial({ map: mt, emissive: '#0a2a0a' })); mel.add(ball);
+    const face = new THREE.Group(); mel.add(face);
+    for (const s of [-1, 1]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.5, 10, 8), mat('#fff3d6')); e.position.set(-2.3, 0.8, s * 0.7); face.add(e); const pu = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 6), mat('#111')); pu.position.set(-2.72, 0.8, s * 0.7); face.add(pu); }
+    const mo = new THREE.Mesh(new THREE.SphereGeometry(0.8, 12, 8), mat('#111')); mo.scale.set(0.4, 0.6, 1.2); mo.position.set(-2.35, -0.5, 0); face.add(mo);
+    PRIS.melon = { g: mel, ball, x: X1 + 5, y: Y + 2.6, z: (Z0 + Z1) / 2, t: 0, wait: 2 };
+    mel.position.set(PRIS.melon.x, PRIS.melon.y, PRIS.melon.z);
+    PRIS.melonIn = { x: X0 + 2, y: Y, z: 74 };
+    pad(X0 + 2, 74, Y, 'melon');
+    PRIS.melonRange = { x0: X0, x1: X1 };
+    // Sala da Escada: tochas e escada para cima (do lado do fim do corredor)
+    const LX0 = X1, LX1 = X1 + 10;
+    box(LX1 - LX0, 0.4, Z1 - Z0 + 2, emis('#b090e0', '#302050'), (LX0 + LX1) / 2, Y - 0.2, 74, g); platforms.push({ minX: LX0, maxX: LX1, minZ: Z0 - 1, maxZ: Z1 + 1, top: Y });
+    box(0.4, 10, Z1 - Z0 + 2, emis('#c0a060', '#3a2a10'), LX1 + 0.2, Y + 5, 74, g); colY(LX1, LX1 + 0.4, Z0 - 1, Z1 + 1, Y - 3, Y + 12);
+    for (const pz of [Z0 - 1.2, Z1 + 1.2]) { box(LX1 - LX0, 10, 0.4, emis('#c0d080', '#303a10'), (LX0 + LX1) / 2, Y + 5, pz, g); colY(LX0, LX1, pz - 0.2, pz + 0.2, Y - 3, Y + 12); }
+    for (const s of [-0.5, 0.5]) box(0.15, 8, 0.15, '#5a3a20', LX1 - 0.3, Y + 4, 74 + s, g, false);
+    for (let y = Y + 0.5; y < Y + 8; y += 0.6) box(0.1, 0.08, 1.0, '#8a6a46', LX1 - 0.3, y, 74, g, false);
+    PRIS.torches = [];
+    for (const pz of [71, 77]) { box(0.15, 0.6, 0.15, '#6a4020', LX1 - 0.3, Y + 3, pz, g, false); const f = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 6), new THREE.MeshBasicMaterial({ color: '#ffb02a' })); f.position.set(LX1 - 0.3, Y + 3.45, pz); g.add(f); PRIS.torches.push(f); }
+    PRIS.ladderSpot = { x: LX1 - 1.2, z: 74, y: Y };
+  }
+
+  // ===== ⚔️ Sala dos Esqueletos (x 70..104, z 90..122)
+  {
+    const X0 = 70, X1 = 104, Z0 = 90, Z1 = 122, Y = M;
+    const wt = canvasTex(64, 64, (c) => { c.fillStyle = '#b8a0e0'; c.fillRect(0, 0, 64, 64); c.strokeStyle = '#9a80c8'; c.lineWidth = 3; for (let i = 0; i < 5; i++) { c.beginPath(); c.ellipse(Math.random() * 64, Math.random() * 64, 12, 8, 0, 0, 7); c.stroke(); } });
+    wt.wrapS = wt.wrapT = THREE.RepeatWrapping; wt.repeat.set(8, 3);
+    const ft = canvasTex(64, 64, (c) => { c.fillStyle = '#8a6a46'; c.fillRect(0, 0, 64, 64); c.strokeStyle = '#6a4a2a'; c.lineWidth = 2; for (let i = 0; i <= 64; i += 12) { c.beginPath(); c.moveTo(0, i); c.lineTo(64, i); c.stroke(); } });
+    ft.wrapS = ft.wrapT = THREE.RepeatWrapping; ft.repeat.set(8, 8);
+    room(X0, X1, Z0, Z1, Y, 9, new THREE.MeshLambertMaterial({ map: wt, emissive: '#2a2040' }), new THREE.MeshLambertMaterial({ map: ft, emissive: '#2a1a0a' }), emis('#2a2a6a', '#101030'));
+    // pilares e arcos com grades
+    for (const [px, pz] of [[78, 98], [96, 98], [78, 114], [96, 114]]) { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.8, 9, 12), emis('#e8d8b0', '#3a3020')); c.position.set(px, Y + 4.5, pz); g.add(c); colY(px - 0.75, px + 0.75, pz - 0.75, pz + 0.75, Y - 3, Y + 10); }
+    for (const px of [76, 87, 98]) { box(3, 0.6, 0.4, '#e8d8b0', px, Y + 4.2, Z0 + 0.25, g, false); for (const sx of [-1.3, 1.3]) box(0.5, 4, 0.4, '#e8d8b0', px + sx, Y + 2, Z0 + 0.25, g, false); for (let k = -1; k <= 1; k += 0.4) box(0.08, 3.8, 0.08, '#555', px + k, Y + 1.9, Z0 + 0.35, g, false); }
+    PRIS.torches2 = [];
+    for (const px of [73, 82, 92, 101]) for (const pz of [Z0 + 0.3, Z1 - 0.3]) { box(0.15, 0.6, 0.15, '#6a4020', px, Y + 3.5, pz, g, false); const f = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 6), new THREE.MeshBasicMaterial({ color: '#ffb02a' })); f.position.set(px, Y + 3.95, pz); g.add(f); PRIS.torches2.push(f); }
+    // ossos pelo chão
+    for (let k = 0; k < 10; k++) { const b = box(0.9, 0.18, 0.18, '#f4efe0', rand(X0 + 2, X1 - 2), Y + 0.1, rand(Z0 + 2, Z1 - 2), g, false); b.rotation.y = rand(0, 3); }
+    // portão grande de saída (abre com a manivela)
+    const gate = new THREE.Group(); gate.position.set(87, Y, Z1 - 0.3); g.add(gate);
+    for (let k = -2; k <= 2.01; k += 0.5) box(0.15, 5.5, 0.15, '#444', k, 2.75, 0, gate, false);
+    box(4.6, 0.3, 0.2, '#444', 0, 5.4, 0, gate, false); box(4.6, 0.3, 0.2, '#444', 0, 2.5, 0, gate, false);
+    for (const sx of [-2.8, 2.8]) box(0.9, 6.5, 0.6, '#e8d8b0', 87 + sx, Y + 3.25, Z1 - 0.3, g, false);
+    box(6.5, 0.8, 0.6, '#e8d8b0', 87, Y + 6.3, Z1 - 0.3, g, false);
+    PRIS.gate = { g: gate, k: 0, col: { minX: 84.6, maxX: 89.4, minZ: Z1 - 0.6, maxZ: Z1 + 0.2, minY: Y - 3, maxY: Y + 10 } }; colliders.push(PRIS.gate.col);
+    // manivela na parede
+    const crank = new THREE.Group(); crank.position.set(X1 - 0.5, Y + 1.6, 116); g.add(crank);
+    box(0.3, 1.2, 0.3, '#5a3a20', 0, -0.6, 0, crank, false); const wheel = new THREE.Group(); crank.add(wheel);
+    box(0.1, 1.2, 0.12, '#8a6a46', -0.1, 0, 0, wheel, false); box(0.1, 0.12, 1.2, '#8a6a46', -0.1, 0, 0, wheel, false); box(0.3, 0.12, 0.12, '#c0392b', -0.3, 0.55, 0, wheel, false);
+    for (const s of [-0.3, 0.3]) box(0.04, 4, 0.04, '#8a6a46', X1 - 0.35, Y + 3.8, 116 + s, g, false);
+    PRIS.crank = { wheel, x: X1 - 1.4, z: 116, turns: 0 };
+    // baú do "tesouro" (é armadilha!)
+    const chest = new THREE.Group(); chest.position.set(X0 + 3, Y, 117); g.add(chest);
+    box(1.6, 0.9, 1.0, '#8a4a20', 0, 0.45, 0, chest); box(1.7, 0.12, 1.1, '#ffd34a', 0, 0.9, 0, chest, false);
+    const lid = new THREE.Group(); lid.position.set(0, 0.95, -0.5); chest.add(lid); box(1.6, 0.45, 1.0, '#9a5a28', 0, 0.22, 0.5, lid, false); box(0.25, 0.3, 0.06, '#ffd34a', 0, 0.1, 1.02, lid, false);
+    colY(X0 + 2.1, X0 + 3.9, 116.4, 117.6, Y - 3, Y + 1);
+    PRIS.chest = { g: chest, lid, x: X0 + 3, z: 117, open: 0 };
+    // monstro gigante do baú
+    const big = new THREE.Group(); big.visible = false; big.position.set(X0 + 5, Y, 117); g.add(big);
+    const bb = new THREE.Mesh(new THREE.SphereGeometry(2.2, 14, 10), emis('#6a2aa0', '#200a30')); bb.position.y = 3; bb.scale.set(1, 1.2, 1); big.add(bb);
+    for (const s of [-1, 1]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.55, 10, 8), mat('#ffe066')); e.position.set(s * 0.8, 4, -1.9); big.add(e); const pu = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 6), mat('#111')); pu.position.set(s * 0.8, 4, -2.4); big.add(pu); }
+    const mouth = new THREE.Mesh(new THREE.SphereGeometry(0.9, 12, 8), mat('#2a0010')); mouth.scale.set(1.4, 0.7, 0.5); mouth.position.set(0, 2.5, -1.95); big.add(mouth);
+    for (let k = -2; k <= 2; k++) { const t = new THREE.Mesh(new THREE.ConeGeometry(0.15, 0.4, 5), mat('#fff')); t.rotation.x = Math.PI; t.position.set(k * 0.3, 2.85, -2.2); big.add(t); }
+    PRIS.bigMonster = big;
+    PRIS.skelIn = { x: 87, y: Y, z: Z0 + 2.5 };
+    PRIS.skelSpots = [[76, 104], [98, 104], [87, 108], [80, 112], [94, 112]];
+    PRIS.skelArea = { x0: X0, x1: X1, z0: Z0, z1: Z1, y: Y };
+    PRIS.skelExit = { x: 87, z: Z1 + 0.5 };
+  }
+
+  // ===== 🗼 Torre em Espiral (centro 128,106; base 282, topo 306)
+  {
+    const CX = 128, CZ = 106, R = 10, Y = M, TOP = Y + 24;
+    const bt = canvasTex(64, 64, (c) => { c.fillStyle = '#3a5aa8'; c.fillRect(0, 0, 64, 64); c.fillStyle = '#2e4a90'; for (let i = 4; i < 64; i += 10) for (let j = 4; j < 64; j += 10) c.fillRect(i, j, 4, 4); });
+    bt.wrapS = bt.wrapT = THREE.RepeatWrapping; bt.repeat.set(8, 6);
+    const blueM = new THREE.MeshLambertMaterial({ map: bt, emissive: '#101a40' });
+    const tower = new THREE.Mesh(new THREE.CylinderGeometry(R + 0.4, R + 0.4, TOP - Y + 8, 24, 1, true), new THREE.MeshLambertMaterial({ map: bt, emissive: '#101a40', side: THREE.BackSide })); tower.position.set(CX, (Y + TOP) / 2 + 2, CZ); g.add(tower);
+    for (let k = 0; k < 24; k++) { const a = k / 24 * Math.PI * 2, x = CX + Math.cos(a) * (R + 0.6), z = CZ + Math.sin(a) * (R + 0.6); colY(x - 1.4, x + 1.4, z - 1.4, z + 1.4, Y - 3, TOP + 6); }
+    box(2 * R + 1, 0.4, 2 * R + 1, emis('#8a6a46', '#2a1a0a'), CX, Y - 0.2, CZ, g); platforms.push({ minX: CX - R, maxX: CX + R, minZ: CZ - R, maxZ: CZ + R, top: Y });
+    box(2 * R + 1, 0.3, 2 * R + 1, emis('#1a2a5a', '#0a1020'), CX, TOP + 6, CZ, PRIS.roof, false);
+    const pillar = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.6, TOP - Y + 6, 14), blueM); pillar.position.set(CX, (Y + TOP) / 2 + 3, CZ); g.add(pillar); colY(CX - 1.6, CX + 1.6, CZ - 1.6, CZ + 1.6, Y - 3, TOP + 6);
+    // degraus em espiral (com vãos para pular)
+    PRIS.towerSteps = [];
+    const N = 26;
+    for (let k = 0; k < N; k++) {
+      const a = k * 0.42, r = 6.3, x = CX + Math.cos(a) * r, z = CZ + Math.sin(a) * r, top = Y + 0.9 + k * (TOP - Y - 0.9) / (N - 1);
+      const s = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.5, 2.0), blueM); s.position.set(x, top - 0.25, z); s.rotation.y = -a; s.castShadow = true; g.add(s);
+      platforms.push({ minX: x - 1.0, maxX: x + 1.0, minZ: z - 1.0, maxZ: z + 1.0, top });
+      if (k % 7 === 6) pad(x, z, top, 'tower');
+    }
+    // teias e aranhas fofas
+    const web = canvasTex(64, 64, (c) => { c.strokeStyle = '#ffffff'; c.lineWidth = 2; for (let a = 0; a < 8; a++) { c.beginPath(); c.moveTo(32, 32); c.lineTo(32 + Math.cos(a * Math.PI / 4) * 30, 32 + Math.sin(a * Math.PI / 4) * 30); c.stroke(); } for (let r = 6; r < 30; r += 6) { c.beginPath(); c.arc(32, 32, r, 0, 7); c.stroke(); } });
+    for (let k = 0; k < 6; k++) { const a = k * 1.1, w = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 2.4), new THREE.MeshBasicMaterial({ map: web, transparent: true, side: THREE.DoubleSide })); w.position.set(CX + Math.cos(a) * (R - 0.1), Y + 3 + k * 3.6, CZ + Math.sin(a) * (R - 0.1)); w.lookAt(CX, w.position.y, CZ); g.add(w); }
+    PRIS.spiders = [];
+    for (let k = 0; k < 3; k++) {
+      const sp = new THREE.Group(); const a = 0.8 + k * 2.1; sp.position.set(CX + Math.cos(a) * (R - 0.6), Y + 7 + k * 6, CZ + Math.sin(a) * (R - 0.6)); g.add(sp);
+      const body = new THREE.Mesh(new THREE.SphereGeometry(0.9, 12, 8), emis('#7a3ad8', '#200a40')); sp.add(body);
+      for (const s of [-1, 1]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.3, 8, 6), mat('#ffe066')); e.position.set(s * 0.32, 0.25, 0.75); sp.add(e); const pu = new THREE.Mesh(new THREE.SphereGeometry(0.12, 6, 5), mat('#111')); pu.position.set(s * 0.32, 0.25, 1.0); sp.add(pu); }
+      for (let l = 0; l < 4; l++) for (const s of [-1, 1]) { const leg = box(1.2, 0.1, 0.1, '#111', s * 1.0, -0.2, -0.5 + l * 0.33, sp, false); leg.rotation.z = s * -0.5; }
+      sp.lookAt(CX, sp.position.y, CZ); PRIS.spiders.push({ g: sp, y: sp.position.y, ph: k });
+    }
+    PRIS.towerIn = { x: CX + 6.3, y: Y, z: CZ - 3 };
+    pad(CX + 6.5, CZ - 3, Y, 'tower');
+    PRIS.towerTop = { x: CX + Math.cos((N - 1) * 0.42) * 6.3, z: CZ + Math.sin((N - 1) * 0.42) * 6.3, y: TOP };
+    PRIS.towerKillY = Y - 2;
+  }
+
+  // ===== 🦎 Deserto + elevador (x 140..168, z 88..100, em 306)
+  {
+    const X0 = 140, X1 = 168, Z0 = 88, Z1 = 100, Y = M + 24;
+    room(X0, X1, Z0, Z1, Y, 9, emis('#f0d890', '#3a3010'), emis('#e8c878', '#3a2a10'), emis('#a0d0ff', '#304060'));
+    for (const [px, pz] of [[147, 91], [153, 97.5], [160, 91]]) { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.5, 3.2, 10), emis('#2fae45', '#0a3010')); c.position.set(px, Y + 1.6, pz); g.add(c); for (const s of [-1, 1]) { const arm = box(0.35, 1.2, 0.35, '#2fae45', px + s * 0.7, Y + 2.2, pz, g, false); box(0.6, 0.3, 0.35, '#2fae45', px + s * 0.4, Y + 1.7, pz, g, false); } colY(px - 0.5, px + 0.5, pz - 0.5, pz + 0.5, Y - 3, Y + 4); }
+    for (let k = 0; k < 6; k++) { const r = new THREE.Mesh(new THREE.DodecahedronGeometry(rand(0.4, 0.8)), emis('#d0a050', '#3a2a10')); r.position.set(rand(X0 + 2, X1 - 6), Y + 0.3, k % 2 ? Z0 + 1 : Z1 - 1); g.add(r); }
+    // o lagarto de óculos escuros (só dá tchau)
+    const lz = new THREE.Group(); lz.position.set(158, Y, 98.6); g.add(lz);
+    box(1.0, 1.8, 0.7, '#b8e04a', 0, 1.4, 0, lz); box(0.7, 1.4, 0.05, '#fff8d0', 0, 1.3, -0.36, lz, false);
+    box(1.0, 0.9, 1.0, '#b8e04a', 0, 2.75, -0.1, lz); box(1.1, 0.3, 0.1, '#111', 0, 2.95, -0.62, lz, false);
+    for (const s of [-1, 1]) box(0.3, 0.9, 0.3, '#b8e04a', s * 0.3, 0.45, 0, lz, false);
+    const larm = new THREE.Group(); larm.position.set(0.65, 2.0, 0); lz.add(larm); box(0.25, 0.9, 0.25, '#b8e04a', 0, 0.4, 0, larm, false);
+    box(0.3, 0.3, 1.4, '#b8e04a', 0, 0.6, 0.9, lz, false);
+    lz.rotation.y = Math.PI; PRIS.lizard = { g: lz, arm: larm };
+    // elevador: plataforma de madeira com correntes e alavanca
+    const ev = new THREE.Group(); ev.position.set(X1 - 4, Y, 94); g.add(ev);
+    box(5, 0.3, 5, '#5a3a20', 0, 0.15, 0, ev); for (const [sx, sz] of [[-2.2, -2.2], [2.2, -2.2], [-2.2, 2.2], [2.2, 2.2]]) box(0.25, 12, 0.25, '#6a6a6a', sx, 6, sz, ev, false);
+    box(0.3, 1.0, 0.3, '#5a3a20', 1.8, 0.8, 0, ev, false); const lever = box(0.12, 0.7, 0.12, '#c0392b', 1.8, 1.5, 0, ev, false);
+    PRIS.elevator = { g: ev, lever, x: X1 - 4, z: 94, y: Y, up: 0, on: false };
+    PRIS.deserIn = { x: X0 + 2, y: Y, z: 94 };
+    pad(X0 + 2, 94, Y, 'desert');
+  }
+
+  // ===== Dois caminhos (x 70..100, z 132..148, em 320) e Praia (x 104..166, z 130..150)
+  {
+    const Y = M + 38;
+    const X0 = 70, X1 = 100, Z0 = 132, Z1 = 148;
+    room(X0, X1, Z0, Z1, Y, 7, emis('#2a7ad8', '#0a2050'), emis('#9aa3ad', '#2a2c30'), emis('#1a4a8a', '#0a1a30'));
+    box(X1 - X0, 0.6, 0.06, '#d8b040', (X0 + X1) / 2, Y + 1.8, Z0 + 0.25, g, false);
+    { const s1 = addSign('COZINHA', 85, Y + 4.4, Z0 + 0.27, 0, 4.4, '#2a2c30', '#f0e0a0', '➡️'); g.add(s1); const s2 = addSign('PRAIA DOS ANIMADINHOS', 85, Y + 3.2, Z0 + 0.27, 0, 6.4, '#2a2c30', '#f0e0a0', '⬅️'); g.add(s2); }
+    // máquina de energético
+    const vm = new THREE.Group(); vm.position.set(X0 + 1.5, Y, 136); g.add(vm);
+    box(1.6, 2.6, 1.2, '#f0c020', 0, 1.3, 0, vm); box(0.05, 1.5, 0.9, new THREE.MeshBasicMaterial({ color: '#ff9a2a' }), 0.82, 1.6, -0.1, vm, false); box(0.06, 0.25, 0.25, '#e33', 0.82, 1.0, 0.4, vm, false);
+    { const bolt = addSign('ENERGIA', 0.85, 2.3, -0.1, Math.PI / 2, 1.1, '#ff9a2a', '#fff', '⚡'); vm.add(bolt); }
+    colY(X0 + 0.7, X0 + 2.3, 135.4, 136.6, Y - 3, Y + 4);
+    PRIS.vend = { x: X0 + 2.6, z: 136 };
+    PRIS.hubIn = { x: 85, y: Y, z: Z1 - 2 };
+    PRIS.hubAnim = { x: 85, z: Z0 + 1.6, y: Y };
+    PRIS.kitchenDoor = door(X1 - 0.3, Y, 140, -Math.PI / 2, '#9aa3ad', 'COZINHA', '🚧');
+    PRIS.beachDoor = { x: X0 + 0.8, z: 143 }; door(X0 + 0.3, Y, 143, Math.PI / 2, '#3aa0ff', 'PRAIA', '🏖️');
+    // Praia: piscina azul lá embaixo, caixas, blocos de areia e grades
+    const BX0 = 104, BX1 = 166, BZ0 = 132, BZ1 = 148;
+    room(BX0, BX1, BZ0, BZ1, Y, 10, emis('#6ac8f0', '#103040'), null, emis('#8ad8ff', '#204050'), false);
+    const wt = canvasTex(64, 64, (c) => { c.fillStyle = '#3ab0f0'; c.fillRect(0, 0, 64, 64); c.strokeStyle = '#8ad8ff'; c.lineWidth = 3; for (let i = 0; i < 64; i += 16) { c.beginPath(); c.moveTo(0, i + 4); c.lineTo(64, i + 4); c.stroke(); } });
+    wt.wrapS = wt.wrapT = THREE.RepeatWrapping; wt.repeat.set(12, 4); PRIS.poolTex = wt;
+    box(BX1 - BX0, 0.4, BZ1 - BZ0, new THREE.MeshLambertMaterial({ map: wt, emissive: '#103a50' }), (BX0 + BX1) / 2, Y - 6, (BZ0 + BZ1) / 2, g, false);
+    const sandM = emis('#e8d0a0', '#3a3020'), boxM = emis('#d9b070', '#3a2a10'), grM = new THREE.MeshLambertMaterial({ map: canvasTex(64, 64, (c) => { c.fillStyle = '#3a3f48'; c.fillRect(0, 0, 64, 64); c.fillStyle = '#5ab8f0'; for (let i = 6; i < 64; i += 14) for (let j = 6; j < 64; j += 14) c.fillRect(i, j, 9, 9); }) });
+    plat(BX0 + 3, 140, Y, 6, 10, sandM, 6.4);
+    const P = [[112, 137, Y + 0.5, 3, 3, boxM], [116.5, 142, Y + 1.2, 3, 3, boxM], [121.5, 138.5, Y + 1.2, 3.4, 2.4, grM], [126.5, 141.5, Y + 1.6, 2.6, 2.6, sandM], [131.5, 137.5, Y + 2.2, 3, 3, boxM],
+      [137, 141, Y + 2.2, 3.6, 2.4, grM], [142.5, 144.5, Y + 2.8, 2.6, 2.6, sandM], [148, 140.5, Y + 3.2, 3.4, 2.4, grM], [153.5, 137, Y + 3.6, 3, 3, boxM]];
+    for (const [x, z, top, w, d, m] of P) plat(x, z, top, w, d, m, m === grM ? 0.3 : 4 + (top - Y));
+    plat(161, 140, Y + 3.6, 10, 16, sandM, 9.6);
+    pad(BX0 + 2, 140, Y, 'beach'); pad(131.5, 137.5, Y + 2.2, 'beach');
+    // coqueiros, boias e bola de praia na água
+    for (const [px, pz] of [[118, 146], [140, 134], [150, 146]]) { const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.35, 7, 8), mat('#8a6a46')); tr.position.set(px, Y - 2.5, pz); g.add(tr); for (let k = 0; k < 5; k++) { const lf = box(3, 0.1, 0.7, '#2fae45', px + Math.cos(k * 1.26) * 1.4, Y + 1.2, pz + Math.sin(k * 1.26) * 1.4, g, false); lf.rotation.y = -k * 1.26; lf.rotation.z = -0.3; } }
+    PRIS.floaties = [];
+    for (const [px, pz, c] of [[124, 145, '#ff5a8a'], [135, 134.5, '#ffd34a'], [146, 136, '#ff5a8a']]) { const f = new THREE.Mesh(new THREE.TorusGeometry(0.7, 0.25, 8, 16), mat(c)); f.rotation.x = Math.PI / 2; f.position.set(px, Y - 5.6, pz); g.add(f); PRIS.floaties.push(f); }
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(0.5, 12, 10), new THREE.MeshLambertMaterial({ map: canvasTex(64, 32, (c) => { ['#ff4a4a', '#ffffff', '#3aa0ff', '#ffd34a'].forEach((cc, k) => { c.fillStyle = cc; c.fillRect(k * 16, 0, 16, 32); }); }) })); ball.position.set(129, Y - 5.4, 145); g.add(ball); PRIS.beachBall = ball;
+    // escada no fim
+    for (const s of [-0.5, 0.5]) box(0.15, 8, 0.15, '#5a6a7a', BX1 - 0.35, Y + 7.6, 140 + s, g, false);
+    for (let y = Y + 4; y < Y + 11; y += 0.6) box(0.1, 0.08, 1.0, '#5a6a7a', BX1 - 0.35, y, 140, g, false);
+    PRIS.beachLadder = { x: BX1 - 1.4, z: 140, y: Y + 3.6 };
+    PRIS.beachIn = { x: BX0 + 2.5, y: Y, z: 140 };
+    PRIS.beachKillY = Y - 4;
+    PRIS.hubY = Y;
+  }
+  mergeChildren(g);
+}
+// ---- Prisão, parte 3: Salas dos Ventiladores e a Grande Cozinha com o Chef Panelão ----
+{
+  const g = PRIS.g, Y = PRIS.hubY + 8; // 328
+  const colY = (minX, maxX, minZ, maxZ, y0, y1) => colliders.push({ minX, maxX, minZ, maxZ, minY: y0, maxY: y1 });
+  const emis = (c, e = '#2a2a2a') => new THREE.MeshLambertMaterial({ color: c, emissive: e });
+  const walls = (x0, x1, z0, z1, y, h, wallM, ceilM) => {
+    for (const [w, d, px, pz] of [[x1 - x0 + 0.6, 0.4, (x0 + x1) / 2, z0 - 0.2], [x1 - x0 + 0.6, 0.4, (x0 + x1) / 2, z1 + 0.2], [0.4, z1 - z0, x0 - 0.2, (z0 + z1) / 2], [0.4, z1 - z0, x1 + 0.2, (z0 + z1) / 2]]) {
+      box(w, h + 12, d, wallM, px, y - 6 + h / 2 + 3, pz, g); colY(px - w / 2, px + w / 2, pz - d / 2, pz + d / 2, y - 12, y + h + 3);
+    }
+    box(x1 - x0 + 0.6, 0.3, z1 - z0 + 0.6, ceilM, (x0 + x1) / 2, y + h, (z0 + z1) / 2, PRIS.roof, false);
+  };
+  const plat = (x, z, top, w, d, m, hh = 0.5) => { box(w, hh, d, m, x, top - hh / 2, z, g); platforms.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2, top }); };
+  const glowBlue = new THREE.MeshBasicMaterial({ color: '#2fb8ff' });
+  const pad = (x, z, top, stage) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 0.08, 18), glowBlue); m.position.set(x, top + 0.05, z); g.add(m); PRIS.pads2.push({ x, z, y: top, m, stage }); };
+
+  // ===== 🌀 Salas dos Ventiladores (x 104..166, z 154..170)
+  {
+    const X0 = 104, X1 = 166, Z0 = 154, Z1 = 170;
+    walls(X0, X1, Z0, Z1, Y, 10, emis('#c8d0da', '#2a2e34'), emis('#8a96a6', '#202428'));
+    box(X1 - X0, 0.4, Z1 - Z0, emis('#2a2c30', '#0a0a0c'), (X0 + X1) / 2, Y - 8, (Z0 + Z1) / 2, g, false); // fundo
+    const metal = emis('#9aa3ad', '#2a2c30'), yel = emis('#ffd34a', '#3a3010');
+    plat(X0 + 3, 162, Y, 6, 12, metal, 4);
+    const P = [[112, 160, Y + 0.4, 2.6], [116.5, 163, Y + 0.8, 2.4], [121.5, 160, Y + 1.2, 2.4], [126.5, 163.5, Y + 1.2, 2.2], [131.5, 160.5, Y + 1.6, 2.4], [136.5, 163.5, Y + 2.0, 2.2],
+      [141.5, 160, Y + 2.0, 2.4], [146.5, 163, Y + 2.4, 2.2], [151.5, 160, Y + 2.8, 2.4], [156, 162.5, Y + 3.0, 2.4]];
+    for (const [x, z, top, s] of P) { plat(x, z, top, s, s, yel, 0.4); box(s, 0.06, 0.12, '#222', x, top + 0.01, z, g, false); }
+    plat(162.5, 162, Y + 3.0, 7, 14, metal, 4);
+    pad(X0 + 2, 162, Y, 'fans'); pad(131.5, 160.5, Y + 1.6, 'fans');
+    // ventiladores na parede norte: o vento empurra para o sul
+    PRIS.fans = [];
+    for (const [x, power] of [[119, 7], [134, 8], [149, 9]]) {
+      const fg = new THREE.Group(); fg.position.set(x, Y + 3, Z0 + 0.6); g.add(fg);
+      box(4, 4, 0.5, '#5a606b', 0, 0, -0.2, fg, false); const bl = new THREE.Group(); fg.add(bl);
+      for (let k = 0; k < 4; k++) { const b = box(0.4, 1.8, 0.1, '#cfd5de', 0, 0.9, 0.1, bl, false); const piv = new THREE.Group(); piv.rotation.z = k * Math.PI / 2; piv.add(b); bl.add(piv); }
+      const wind = []; for (let k = 0; k < 8; k++) { const w = box(0.06, 0.06, 1.4, new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.5 }), rand(-1.6, 1.6), rand(-1.6, 1.6) - 1.5, 2, fg, false); wind.push(w); }
+      PRIS.fans.push({ x, power, bl, wind, z0: Z0, z1: Z1 });
+    }
+    PRIS.fanIn = { x: X0 + 2.5, y: Y, z: 162 };
+    PRIS.fanExit = { x: X1 - 1.2, z: 162, y: Y + 3 };
+    PRIS.fanKillY = Y - 6;
+    box(0.25, 3.4, 2.2, '#c0392b', X1 - 0.2, Y + 4.7, 162, g, false);
+    { const s = addSign('COZINHA', X1 - 0.35, Y + 7.0, 162, -Math.PI / 2, 2.6, '#c0392b', '#fff', '🍳'); g.add(s); }
+  }
+
+  // ===== 🍳 A Grande Cozinha (x 70..100, z 152..172) com o Chef Panelão
+  {
+    const X0 = 70, X1 = 100, Z0 = 152, Z1 = 172, KY = Y + 6;
+    box(X1 - X0, 0.4, Z1 - Z0, emis('#c8ccd2', '#303236'), (X0 + X1) / 2, KY - 0.2, (Z0 + Z1) / 2, g); platforms.push({ minX: X0, maxX: X1, minZ: Z0, maxZ: Z1, top: KY });
+    walls(X0, X1, Z0, Z1, KY, 11, emis('#e8ecf0', '#3a3c40'), emis('#d8dce2', '#3a3c40'));
+    box(X1 - X0, 0.5, 0.06, '#6ab0e0', (X0 + X1) / 2, KY + 2, Z0 + 0.25, g, false); box(X1 - X0, 0.5, 0.06, '#6ab0e0', (X0 + X1) / 2, KY + 2, Z1 - 0.25, g, false);
+    // balcões, fogões, panelas, geladeira, pilares e mesas
+    box(10, 1.0, 1.4, '#9aa3ad', 85, KY + 0.5, Z0 + 1.2, g); colY(80, 90, Z0, Z0 + 1.9, KY - 3, KY + 1.2);
+    for (const px of [81, 84, 87]) { box(1.1, 0.1, 1.1, '#222', px, KY + 1.06, Z0 + 1.2, g, false); const pan = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.45, 0.5, 14), mat('#c0392b')); pan.position.set(px, KY + 1.35, Z0 + 1.2); g.add(pan); }
+    box(1.8, 3.2, 1.4, '#f4f6f8', X1 - 1.2, KY + 1.6, Z0 + 2, g); box(0.06, 1.6, 0.08, '#9aa3ad', X1 - 2.13, KY + 1.8, Z0 + 1.6, g, false); colY(X1 - 2.1, X1, Z0 + 1.3, Z0 + 2.7, KY - 3, KY + 4);
+    for (const [px, pz] of [[78, 162], [92, 162]]) { box(1.4, 11, 1.4, '#e8ecf0', px, KY + 5.5, pz, g); box(1.42, 0.6, 1.42, '#6ab0e0', px, KY + 2, pz, g, false); colY(px - 0.7, px + 0.7, pz - 0.7, pz + 0.7, KY - 3, KY + 11); }
+    for (const [px, pz] of [[75, 168], [95, 168]]) { const t = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.4, 0.12, 18), mat('#f4f6f8')); t.position.set(px, KY + 1.0, pz); g.add(t); box(0.15, 1.0, 0.15, '#9aa3ad', px, KY + 0.5, pz, g, false); colY(px - 1.2, px + 1.2, pz - 1.2, pz + 1.2, KY - 3, KY + 1.2);
+      for (let k = 0; k < 4; k++) { const st = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 0.1, 12), mat('#ffb02a')); st.position.set(px + Math.cos(k * 1.57) * 2, KY + 0.6, pz + Math.sin(k * 1.57) * 2); g.add(st); } }
+    for (const [px, pz] of [[73, 155], [74.5, 155.4]]) { const w = new THREE.Mesh(new THREE.SphereGeometry(0.6, 12, 10), mat('#2f9a3a')); w.scale.set(1, 0.85, 1); w.position.set(px, KY + 0.5, pz); g.add(w); }
+    { const s = addSign('COZINHA DO CHEF', 85, KY + 8.5, Z0 + 0.27, 0, 6, '#c0392b', '#fff', '🍳'); g.add(s); }
+    for (let lx = X0 + 4; lx < X1; lx += 7) box(2, 0.12, 0.4, new THREE.MeshBasicMaterial({ color: '#ffffff' }), lx, KY + 10.8, 162, PRIS.roof, false);
+    // Comida-Zooka na parede (pegar)
+    box(2.4, 1.0, 0.2, '#2a2c30', X0 + 0.35, KY + 2.2, 160, g, false);
+    const zk = new THREE.Group(); zk.position.set(X0 + 0.6, KY + 2.2, 160); g.add(zk);
+    const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 1.6, 12), mat('#3a6a3a')); tube.rotation.x = Math.PI / 2; zk.add(tube); box(0.2, 0.35, 0.2, '#222', 0, -0.25, 0.1, zk, false);
+    { const s = addSign('COMIDA-ZOOKA', X0 + 0.3, KY + 3.6, 160, Math.PI / 2, 3.2, '#2a2c30', '#ffd34a', '➡️'); g.add(s); }
+    PRIS.zookaRack = { g: zk, x: X0 + 1.5, z: 160 };
+    // o Chef Panelão (chefão)
+    const boss = new THREE.Group(); boss.position.set(85, KY + 5, 165); g.add(boss);
+    const pot = new THREE.Mesh(new THREE.CylinderGeometry(2.0, 1.7, 2.6, 20), emis('#9aa3ad', '#2a2e34')); boss.add(pot);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(2.05, 0.15, 6, 24), mat('#cfd5de')); rim.rotation.x = Math.PI / 2; rim.position.y = 1.3; boss.add(rim);
+    for (const s of [-1, 1]) { const h = new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.12, 6, 12), mat('#555')); h.position.set(s * 2.2, 0.6, 0); h.rotation.y = Math.PI / 2; boss.add(h); }
+    const hat = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.2, 1.4, 16), mat('#ffffff')); hat.position.y = 2.1; boss.add(hat); const puff = new THREE.Mesh(new THREE.SphereGeometry(1.5, 14, 10), mat('#ffffff')); puff.scale.set(1, 0.6, 1); puff.position.y = 3.0; boss.add(puff);
+    for (const s of [-1, 1]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.42, 10, 8), mat('#ffffff')); e.position.set(s * 0.7, 0.5, -1.75); boss.add(e); const pu = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 6), mat('#111')); pu.position.set(s * 0.7, 0.45, -2.12); boss.add(pu); const brow = box(0.7, 0.15, 0.1, '#222', s * 0.7, 1.0, -1.9, boss, false); brow.rotation.z = s * 0.35; }
+    const bmouth = new THREE.Mesh(new THREE.SphereGeometry(0.5, 10, 8), mat('#5a0010')); bmouth.scale.set(1.4, 0.5, 0.4); bmouth.position.set(0, -0.4, -1.8); boss.add(bmouth);
+    const fryArm = new THREE.Group(); fryArm.position.set(-2.2, 0, -0.5); boss.add(fryArm); box(0.2, 0.2, 1.8, '#333', 0, 0, -0.9, fryArm, false); const fp = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.7, 0.15, 16), mat('#222')); fp.position.set(0, 0, -2.2); fryArm.add(fp);
+    const egg = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.06, 12), mat('#fff')); egg.position.set(0, 0.1, -2.2); fryArm.add(egg);
+    PRIS.boss = { g: boss, arm: fryArm, hp: 15, max: 15, t: 0, shotT: 2, x: 85, z: 165, home: new THREE.Vector3(85, KY + 5, 165), hurt: 0 };
+    PRIS.kitchen = { x0: X0, x1: X1, z0: Z0, z1: Z1, y: KY };
+    PRIS.kitchenIn = { x: X1 - 2, y: KY, z: 158 };
+    PRIS.foods = []; // comida voando (do jogador e do chefão)
+  }
+  mergeChildren(g);
+}
+// ---- Prisão, final: o telhado com o Robozão e o helicóptero da fuga ----
+{
+  const g = PRIS.g, RY = PRIS.kitchen.y + 14; // telhado bem alto
+  const X0 = 104, X1 = 160, Z0 = 100, Z1 = 126;
+  const colY = (minX, maxX, minZ, maxZ, y0, y1) => colliders.push({ minX, maxX, minZ, maxZ, minY: y0, maxY: y1 });
+  const emis = (c, e = '#2a2a2a') => new THREE.MeshLambertMaterial({ color: c, emissive: e });
+  // chão vermelho com o aviso pintado
+  box(X1 - X0, 0.6, Z1 - Z0, emis('#d0503a', '#3a100a'), (X0 + X1) / 2, RY - 0.3, (Z0 + Z1) / 2, g); platforms.push({ minX: X0, maxX: X1, minZ: Z0, maxZ: Z1, top: RY });
+  { const tx = canvasTex(512, 96, (c) => { c.fillStyle = '#ffd34a'; c.font = 'bold 64px sans-serif'; c.textAlign = 'center'; c.fillText('ATIRE NO ROBOZÃO!', 256, 70); });
+    const p = new THREE.Mesh(new THREE.PlaneGeometry(14, 2.6), new THREE.MeshBasicMaterial({ map: tx, transparent: true })); p.rotation.x = -Math.PI / 2; p.position.set(118, RY + 0.02, 120); g.add(p); }
+  // muro baixo + alambrado em volta
+  const fenceM = new THREE.MeshLambertMaterial({ color: '#9aa3ad', transparent: true, opacity: 0.35, depthWrite: false });
+  for (const [w, d, px, pz] of [[X1 - X0, 0.2, (X0 + X1) / 2, Z0], [X1 - X0, 0.2, (X0 + X1) / 2, Z1], [0.2, Z1 - Z0, X0, (Z0 + Z1) / 2], [0.2, Z1 - Z0, X1, (Z0 + Z1) / 2]]) {
+    box(w, 0.8, d, '#8a96a6', px, RY + 0.4, pz, g); box(w, 3, d * 0.3, fenceM, px, RY + 2.3, pz, g, false); colY(px - w / 2 - 0.2, px + w / 2 + 0.2, pz - d / 2 - 0.2, pz + d / 2 + 0.2, RY - 3, RY + 8);
+  }
+  for (let x = X0; x <= X1; x += 4) for (const pz of [Z0, Z1]) box(0.12, 3.6, 0.12, '#6a707b', x, RY + 1.8, pz, g, false);
+  for (let z = Z0; z <= Z1; z += 4) for (const px of [X0, X1]) box(0.12, 3.6, 0.12, '#6a707b', px, RY + 1.8, z, g, false);
+  // torres de vigia nos cantos
+  for (const [px, pz] of [[X0 + 1.5, Z0 + 1.5], [X1 - 1.5, Z0 + 1.5], [X1 - 1.5, Z1 - 1.5]]) {
+    box(1.6, 7, 1.6, '#9aa3ad', px, RY + 3.5, pz, g); box(2.6, 1.6, 2.6, '#8a96a6', px, RY + 7.8, pz, g); box(2.62, 0.6, 2.62, new THREE.MeshBasicMaterial({ color: '#fff7c0' }), px, RY + 7.9, pz, g, false);
+    const r = new THREE.Mesh(new THREE.ConeGeometry(2.1, 1.0, 4), mat('#6a707b')); r.rotation.y = Math.PI / 4; r.position.set(px, RY + 9.1, pz); g.add(r); colY(px - 0.8, px + 0.8, pz - 0.8, pz + 0.8, RY - 3, RY + 9);
+  }
+  // casinha da escada (de onde o jogador sai) com porta de enrolar
+  box(10, 4.5, 5, '#8a96a6', X0 + 6, RY + 2.25, Z1 - 3, g); box(3.4, 3, 0.1, '#cfd5de', X0 + 6, RY + 1.5, Z1 - 5.55, g, false);
+  for (let y = 0.3; y < 3; y += 0.35) box(3.3, 0.06, 0.12, '#9aa3ad', X0 + 6, RY + y, Z1 - 5.6, g, false);
+  box(10, 0.4, 0.4, '#3aa0ff', X0 + 6, RY + 3.4, Z1 - 5.55, g, false);
+  colY(X0 + 1, X0 + 11, Z1 - 5.5, Z1 - 0.5, RY - 3, RY + 5);
+  PRIS.roofIn = { x: X0 + 6, y: RY, z: Z1 - 7 };
+  PRIS.roofAnim = { x: X0 + 13, z: Z1 - 4, y: RY };
+  // o Robozão: Robô Vigia gigante (azul e prateado, com sirene e braços-canhão)
+  const rb = new THREE.Group(); rb.position.set(148, RY, 110); g.add(rb);
+  box(5, 4.5, 3.4, '#2a5ad8', 0, 5.5, 0, rb); box(5.2, 0.6, 3.6, '#c9ced6', 0, 7.9, 0, rb, false); box(1.4, 1.4, 0.1, '#ffd34a', 0, 5.8, -1.75, rb, false);
+  const head = new THREE.Group(); head.position.set(0, 8.6, 0); rb.add(head);
+  box(2.6, 1.8, 2.2, '#c9ced6', 0, 0.9, 0, head); box(2.0, 0.5, 0.1, new THREE.MeshBasicMaterial({ color: '#ff3030' }), 0, 1.0, -1.12, head, false);
+  const siren = box(0.6, 0.5, 0.6, new THREE.MeshLambertMaterial({ color: '#ff3030', emissive: '#000' }), 0, 2.1, 0, head, false);
+  const legs = [-1.5, 1.5].map(sx => { const l = new THREE.Group(); l.position.set(sx, 3.4, 0); rb.add(l); box(1.4, 3.4, 1.6, '#1f3f8f', 0, -1.7, 0, l); box(1.8, 0.6, 2.2, '#c9ced6', 0, -3.2, -0.2, l, false); return l; });
+  const arms = [-3.2, 3.2].map(sx => { const a = new THREE.Group(); a.position.set(sx, 7, 0); rb.add(a); box(1.3, 3.2, 1.3, '#1f3f8f', 0, -1.6, 0, a); const gun = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.6, 1.8, 10), mat('#555')); gun.rotation.x = Math.PI / 2; gun.position.set(0, -3.3, -0.6); a.add(gun); return a; });
+  PRIS.mech = { g: rb, head, legs, arms, siren, hp: 30, max: 30, x: 148, z: 110, t: 0, shotT: 2.5, home: new THREE.Vector3(148, RY, 110), dead: false };
+  // barra de vida (em cima do Robozão)
+  // helicóptero da fuga (aparece depois da vitória)
+  const heli = new THREE.Group(); heli.visible = false; g.add(heli);
+  const cab = new THREE.Mesh(new THREE.SphereGeometry(1.8, 16, 12), mat('#2a62ff')); cab.scale.set(1, 0.9, 1.5); cab.position.y = 2; heli.add(cab);
+  const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.15, 4.5, 10), mat('#2a62ff')); tail.rotation.x = Math.PI / 2; tail.position.set(0, 2.3, 4); heli.add(tail);
+  const rot = new THREE.Group(); rot.position.y = 3.8; heli.add(rot); box(9, 0.08, 0.4, '#222', 0, 0, 0, rot, false); box(0.4, 0.08, 9, '#222', 0, 0, 0, rot, false);
+  for (const s of [-1, 1]) box(0.15, 0.15, 3.6, '#555', s * 1.1, 0.2, 0, heli, false);
+  PRIS.escHeli = { g: heli, rot, x: 132, z: 113, y: RY, t: 0 };
+  PRIS.roofArea = { x0: X0, x1: X1, z0: Z0, z1: Z1, y: RY };
+}
+
 // peças paradas do lago e das estações também viram instâncias
 batchStatic(scene.children.slice(lateStaticMark).filter(o => o.isMesh));
 // ---------------------------------------------------------------------------
@@ -4255,7 +4640,7 @@ const STICKERS = [
   ['festa', '🥳', 'Festeiro', 'candles', 1], ['festa5', '🎂', 'Rei da festa', 'candles', 5],
   ['ovos', '🥚', 'Catador de ovos', 'egg', 10], ['leite', '🥛', 'Leiteiro', 'milk', 3], ['bichos', '🐄', 'Amigo dos bichos', 'farmpet', 15],
   ['lavar', '🫧', 'Carro brilhando', 'wash', 3], ['pintar', '🎨', 'Artista', 'paint', 5],
-  ['voo', '🤸', 'Voo livre (de brincadeira!)', 'fly_npc', 10], ['portal', '🌀', 'Portal secreto', 'prison', 1], ['banheiro', '🚽', 'Fugiu do banheiro', 'prison_bath', 1], ['caverna', '🏜️', 'Atravessou a caverna', 'prison_cave', 1],
+  ['voo', '🤸', 'Voo livre (de brincadeira!)', 'fly_npc', 10], ['portal', '🌀', 'Portal secreto', 'prison', 1], ['banheiro', '🚽', 'Fugiu do banheiro', 'prison_bath', 1], ['caverna', '🏜️', 'Atravessou a caverna', 'prison_cave', 1], ['chefe', '🍳', 'Venceu o Chef Panelão', 'prison_boss', 1], ['fuga2', '🚁', 'Fugiu da Prisão dos Animadinhos', 'prison_win', 1],
   ['fabrica', '🏭', 'Dono de fábrica', 'factory', 1], ['ajudante', '👷', 'Chefe de equipe', 'factory_hire', 3],
   ['squish100', '🧸', 'Vendedor de squish', 'squish_sell', 100], ['maquina', '✨', 'Máquina nova', 'factory_up', 1],
   ['cela', '🔒', 'Trancado na cela', 'cell', 1], ['fuga', '🕳️', 'Grande fuga', 'escape', 3],
@@ -6521,7 +6906,7 @@ function enterPrison() {
 function exitPrison() {
   if (!PRIS.on) return;
   prisFade(() => {
-    PRIS.on = false; PRIS.arrived = false; PRIS.g.visible = false; PRIS.running = false; player.crawl = null; tagHud.style.display = 'none';
+    PRIS.on = false; PRIS.arrived = false; PRIS.g.visible = false; PRIS.running = false; player.crawl = null; tagHud.style.display = 'none'; prisWeapon(null);
     if (prisUI) prisUI.style.display = 'none';
     player.pos.set(PRIS.portal.x - 2.2, 0, PRIS.portal.z); player.vy = 0; player.heading = -Math.PI / 2; camYaw = Math.PI / 2;
     if (myPet) { myPet.rig.group.visible = true; myPet.pos.set(player.pos.x - 1, 0, player.pos.z); }
@@ -6532,6 +6917,7 @@ function prisStart() {
   PRIS.stage = 'cell'; PRIS.running = true; PRIS.time = 0; PRIS.superT = 0;
   player.pos.set(-8, PRIS.y + 0.1, -5); player.vy = 0; camYaw = Math.PI; player.crawl = null;
   PRIS.cp = { x: -8, y: PRIS.y, z: -5 };
+  PRIS.hpMax = 5; PRIS.hp = 5; PRIS.inv = 0; PRIS.speedT = 0; prisWeapon(null); PRIS.foods.forEach(f => PRIS.g.remove(f.m)); PRIS.foods.length = 0;
   PRIS.can.visible = true; PRIS.guard.chase = false; PRIS.guard.pos.copy(PRIS.guard.home);
   prisAnimsToCell(); prisBathReset();
   sfx('click'); toast('🔒 Siga a seta amarela! Fuja pela grade do duto 🕳️');
@@ -6568,6 +6954,7 @@ function updateCrawl(dt) {
 // botões da fuga
 function prisonAction() {
   if (!PRIS.on || player.crawl) return null;
+  { const a2 = prisonAction2(); if (a2) return a2; }
   const p = player.pos, near = (o, r = 1.4) => Math.hypot(p.x - o.x, p.z - o.z) < r;
   if (PRIS.stage === 'cell' && PRIS.running && near(PRIS.ventSpot, 1.6)) return { icon: '🕳️', label: 'Fugir pelo duto', run: () => prisCrawl(PRIS.crawl1, () => {
     PRIS.stage = 'jump'; prisCheckpoint(PRIS.cps[0].x, PRIS.cps[0].y, PRIS.cps[0].z); camYaw = -Math.PI / 2;
@@ -6766,6 +7153,286 @@ function updatePrison(dt, t) {
       PRIS.trail = []; PRIS.anims.forEach((a, i) => a.pos.set(PRIS.bathIn.x + 0.5, PRIS.bathIn.y, PRIS.bathIn.z + 1 + i * 0.8));
       prisRespawn('😱 O Monstro do Papel te pegou! Tente outra porta...');
     }
+  }
+  updatePrison2(dt, t);
+}
+// ---------------------------------------------------------------------------
+// Prisão, partes 2 e 3: as salas depois da caverna até a fuga de helicóptero
+// ---------------------------------------------------------------------------
+const PRIS_STAGES = {
+  mouth: { name: '🦷 Boca Gigante', in: () => PRIS.mouthIn, yaw: -Math.PI / 2, msg: '🦷 Boca Gigante! Pule nos dentes, não pise no DENTE PODRE e cuidado com as escovas!' },
+  melon: { name: '🍉 Melancia', in: () => PRIS.melonIn, yaw: -Math.PI / 2, msg: '🍉 Corredor da Melancia! Corra e se esconda nos cantinhos amarelos quando ela vier rolando!' },
+  skel: { name: '⚔️ Esqueletos', in: () => PRIS.skelIn, yaw: Math.PI, msg: '⚔️ Você pegou uma espada! Derrote os esqueletos e gire a manivela para abrir o portão. Não abra o baú! 😬' },
+  tower: { name: '🗼 Torre', in: () => PRIS.towerIn, yaw: 0, msg: '🗼 Torre em espiral! Pule os degraus até o alto' },
+  desert: { name: '🦎 Deserto', in: () => PRIS.deserIn, yaw: -Math.PI / 2, msg: '🦎 Que calor! Ache o elevador e puxe a alavanca' },
+  hub: { name: '🚦 Dois caminhos', in: () => PRIS.hubIn, yaw: 0, msg: '🚦 Dois caminhos! Tome um energético ⚡ e vá pela PRAIA' },
+  beach: { name: '🏖️ Praia', in: () => PRIS.beachIn, yaw: -Math.PI / 2, msg: '🏖️ Praia dos Animadinhos! Pule nas caixas sem cair na piscina' },
+  fans: { name: '🌀 Ventiladores', in: () => PRIS.fanIn, yaw: -Math.PI / 2, msg: '🌀 Cuidado: o vento dos ventiladores te empurra!' },
+  kitchen: { name: '🍳 Cozinha', in: () => PRIS.kitchenIn, yaw: Math.PI / 2, msg: '🍳 A Grande Cozinha! Pegue a COMIDA-ZOOKA na parede e derrote o Chef Panelão!' },
+  roof: { name: '🤖 Telhado', in: () => PRIS.roofIn, yaw: Math.PI / 2, msg: '🌙 O telhado! Derrote o ROBOZÃO para chamar o helicóptero!' },
+};
+function prisGoto(stage) {
+  const S = PRIS_STAGES[stage];
+  prisFade(() => {
+    PRIS.stage = stage; const p = S.in();
+    player.pos.set(p.x, p.y + 0.1, p.z); player.vy = 0; camYaw = S.yaw; player.crawl = null;
+    PRIS.cp = { x: p.x, y: p.y, z: p.z }; PRIS.hp = PRIS.hpMax;
+    if (stage === 'skel') prisSkelReset();
+    if (stage === 'kitchen') { PRIS.boss.hp = PRIS.boss.max; PRIS.boss.dead = false; PRIS.boss.g.visible = true; PRIS.boss.g.rotation.set(0, 0, 0); }
+    if (stage === 'roof') { const m = PRIS.mech; m.hp = m.max; m.dead = false; m.g.visible = true; m.g.rotation.set(0, 0, 0); m.g.position.copy(m.home); PRIS.escHeli.g.visible = false; PRIS.escHeli.t = 0;
+      PRIS.anims.forEach((a, i) => { a.pos.set(PRIS.roofAnim.x + i * 1.3, PRIS.roofAnim.y, PRIS.roofAnim.z); a.heading = 0; }); }
+    if (stage === 'hub') PRIS.anims.forEach((a, i) => { a.pos.set(PRIS.hubAnim.x - 4 + i * 1.6, PRIS.hubAnim.y, PRIS.hubAnim.z); a.heading = 0; });
+    if (stage === 'desert') { PRIS.elevator.on = false; PRIS.elevator.up = 0; PRIS.elevator.g.position.y = PRIS.elevator.y; }
+    sfx('boing'); toast(S.msg);
+  });
+}
+function prisHurt(msg) {
+  if (PRIS.inv > 0) return;
+  PRIS.inv = 1.2; PRIS.hp--; sfx('boing'); poof(player.pos, '#ff5a5a', 6);
+  if (PRIS.hp <= 0) {
+    PRIS.hp = PRIS.hpMax;
+    if (PRIS.stage === 'skel') prisSkelReset();
+    prisRespawn(msg || '💫 Ops! Tente de novo');
+  }
+}
+// ---- esqueletos fofos com espada
+function prisMakeSkeleton() {
+  const g = new THREE.Group(); PRIS.g.add(g);
+  const bone = mat('#f4efe0');
+  const head = new THREE.Group(); head.position.y = 2.6; g.add(head);
+  const sk = new THREE.Mesh(new THREE.SphereGeometry(0.62, 12, 10), bone); sk.scale.set(1, 0.95, 0.9); head.add(sk);
+  for (const s of [-1, 1]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 6), mat('#111')); e.position.set(s * 0.24, 0.05, 0.47); head.add(e); const ir = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 6), mat('#3ad0ff')); ir.position.set(s * 0.24, 0.07, 0.6); head.add(ir); }
+  box(0.4, 0.08, 0.05, '#333', 0, -0.32, 0.52, head, false);
+  box(0.12, 1.2, 0.12, '#f4efe0', 0, 1.6, 0, g, false);
+  for (let k = 0; k < 3; k++) box(0.7 - k * 0.1, 0.07, 0.3, '#f4efe0', 0, 1.95 - k * 0.22, 0, g, false);
+  box(0.6, 0.2, 0.25, '#f4efe0', 0, 1.0, 0, g, false);
+  const legs = [-0.18, 0.18].map(sx => { const l = new THREE.Group(); l.position.set(sx, 1.0, 0); g.add(l); box(0.1, 1.0, 0.1, '#f4efe0', 0, -0.5, 0, l, false); box(0.22, 0.08, 0.3, '#f4efe0', 0, -1.0, 0.06, l, false); return l; });
+  const armL = new THREE.Group(); armL.position.set(-0.4, 2.0, 0); g.add(armL); box(0.08, 0.9, 0.08, '#f4efe0', 0, -0.45, 0, armL, false);
+  const armR = new THREE.Group(); armR.position.set(0.4, 2.0, 0); g.add(armR); box(0.08, 0.9, 0.08, '#f4efe0', 0, -0.45, 0, armR, false);
+  box(0.06, 1.5, 0.14, '#c9a070', 0, -1.2, 0.3, armR, false); box(0.3, 0.06, 0.06, '#8a5a32', 0, -0.85, 0.3, armR, false);
+  return { g, head, legs, armL, armR };
+}
+function prisSkelReset() {
+  if (!PRIS.skels) PRIS.skels = PRIS.skelSpots.map(() => ({ rig: prisMakeSkeleton() }));
+  PRIS.skels.forEach((s, i) => {
+    const [x, z] = PRIS.skelSpots[i];
+    Object.assign(s, { pos: new THREE.Vector3(x, PRIS.skelArea.y, z), hp: 2, dead: false, cd: 1 + i * 0.4, swing: 0, heading: Math.PI, flash: 0 });
+    s.rig.g.visible = true; s.rig.g.rotation.set(0, Math.PI, 0); s.rig.g.position.copy(s.pos);
+  });
+  PRIS.gate.k = 0; PRIS.gate.col.off = false; PRIS.gate.g.position.y = PRIS.skelArea.y; PRIS.crank.turns = 0;
+  PRIS.chest.open = 0; PRIS.chest.trap = 0; PRIS.bigMonster.visible = false;
+  prisWeapon('sword');
+}
+// arma na mão: espada ou Comida-Zooka
+function prisWeapon(kind) {
+  if (PRIS.weaponMesh) { PRIS.weaponMesh.parent && PRIS.weaponMesh.parent.remove(PRIS.weaponMesh); PRIS.weaponMesh = null; }
+  PRIS.weapon = kind;
+  if (!kind) return;
+  const w = new THREE.Group();
+  if (kind === 'sword') { box(0.1, 1.7, 0.22, '#dfe5ec', 0, -1.6, 0.35, w, false); box(0.45, 0.08, 0.1, '#8a5a32', 0, -0.75, 0.35, w, false); }
+  else { const t = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 1.6, 12), mat('#3a6a3a')); t.rotation.x = Math.PI / 2; t.position.set(0, -0.9, 0.5); w.add(t); }
+  player.rig.armR.add(w); PRIS.weaponMesh = w;
+}
+// comida voando
+const FOOD_COLORS = ['#e33', '#2f9a3a', '#ffd34a', '#ff8a2a'];
+function prisShoot(from, to, owner, speed) {
+  const m = new THREE.Mesh(new THREE.SphereGeometry(owner === 'player' ? 0.32 : 0.45, 10, 8), mat(owner === 'mech' ? '#3aa0ff' : randOf(FOOD_COLORS)));
+  m.position.copy(from); PRIS.g.add(m);
+  const d = to.clone().sub(from), T = d.length() / speed;
+  const v = new THREE.Vector3(d.x / T, d.y / T + 4 * T, d.z / T); // gravidade leve (8)
+  PRIS.foods.push({ m, v, owner, life: 4 });
+}
+function prisFire() {
+  const tgt = PRIS.stage === 'kitchen' ? (PRIS.boss.dead ? null : PRIS.boss.g.position) : PRIS.stage === 'roof' ? (PRIS.mech.dead ? null : new THREE.Vector3(PRIS.mech.g.position.x, PRIS.mech.g.position.y + 6, PRIS.mech.g.position.z)) : null;
+  const from = new THREE.Vector3(player.pos.x + Math.sin(player.heading) * 0.8, player.pos.y + 2.0, player.pos.z + Math.cos(player.heading) * 0.8);
+  const to = tgt ? tgt.clone() : from.clone().add(new THREE.Vector3(-Math.sin(camYaw) * 20, 1, -Math.cos(camYaw) * 20));
+  if (tgt) player.heading = Math.atan2(tgt.x - player.pos.x, tgt.z - player.pos.z);
+  prisShoot(from, to, 'player', 26); tone(220, 0.12, 'square', 0.07, 0, 120);
+}
+// botões das salas novas
+function prisonAction2() {
+  const p = player.pos, near = (o, r = 1.6) => Math.hypot(p.x - o.x, p.z - o.z) < r;
+  const st = PRIS.stage;
+  if (st === 'cave' && PRIS.party && near(PRIS.caveDoor, 2.2)) return { icon: '🚪', label: 'Continuar a fuga', run: () => prisGoto('mouth') };
+  if (st === 'mouth' && near(PRIS.mouthOut, 2.4) && p.y > PRIS.mouthOut.y - 0.5) return { icon: '🚪', label: 'Sair da boca', run: () => prisGoto('melon') };
+  if (st === 'melon' && near(PRIS.ladderSpot, 2.4)) return { icon: '🪜', label: 'Subir a escada', run: () => prisGoto('skel') };
+  if (st === 'skel') {
+    if (PRIS.gate.k > 0.9 && Math.abs(p.x - PRIS.skelExit.x) < 2.4 && p.z > PRIS.skelExit.z - 2.2) return { icon: '🚪', label: 'Passar pelo portão', run: () => prisGoto('tower') };
+    if (PRIS.crank.turns < 3 && near(PRIS.crank, 1.8)) return { icon: '⚙️', label: `Girar a manivela (${PRIS.crank.turns}/3)`, run: () => {
+      PRIS.crank.turns++; PRIS.crank.spin = 1; tone(160, 0.25, 'sawtooth', 0.06);
+      if (PRIS.crank.turns >= 3) { sfx('yay'); toast('🚪 O portão está abrindo! Corra para a saída'); } else toast(`⚙️ Mais ${3 - PRIS.crank.turns}!`);
+    } };
+    if (!PRIS.chest.trap && near(PRIS.chest, 2.0)) return { icon: '💰', label: 'Abrir o baú', run: () => { PRIS.chest.trap = 1; sfx('buy'); } };
+  }
+  if (st === 'tower' && near(PRIS.towerTop, 2.2) && p.y > PRIS.towerTop.y - 0.6) return { icon: '🚪', label: 'Sair pelo alto', run: () => prisGoto('desert') };
+  if (st === 'desert' && !PRIS.elevator.on && Math.abs(p.x - PRIS.elevator.x) < 2.4 && Math.abs(p.z - PRIS.elevator.z) < 2.4) return { icon: '🛗', label: 'Puxar a alavanca', run: () => { PRIS.elevator.on = true; sfx('click'); tone(110, 1.5, 'sawtooth', 0.04, 0, 160); } };
+  if (st === 'hub') {
+    if (near(PRIS.vend, 1.8)) return { icon: '⚡', label: 'Tomar energético', run: () => { PRIS.speedT = 30; holdFood('🥤', '⚡ Energia! Você está super rápido por 30 segundos!'); sfx('yum'); } };
+    if (near(PRIS.beachDoor, 2.2)) return { icon: '🏖️', label: 'Ir para a praia', run: () => prisGoto('beach') };
+    if (near(PRIS.kitchenDoor, 2.2)) return { icon: '🔒', label: 'Cozinha', run: () => toast('🔒 Trancada! Vá pela praia ⬅️') };
+  }
+  if (st === 'beach' && near(PRIS.beachLadder, 2.4) && p.y > PRIS.beachLadder.y - 0.5) return { icon: '🪜', label: 'Subir a escada', run: () => prisGoto('fans') };
+  if (st === 'fans' && near(PRIS.fanExit, 2.4) && p.y > PRIS.fanExit.y - 0.5) return { icon: '🚪', label: 'Entrar na cozinha', run: () => prisGoto('kitchen') };
+  if (st === 'kitchen') {
+    if (PRIS.weapon !== 'zooka' && near(PRIS.zookaRack, 2.2)) return { icon: '🍅', label: 'Pegar a Comida-Zooka', run: () => { prisWeapon('zooka'); sfx('buy'); toast('🍅 COMIDA-ZOOKA! Aperte 👊 para atirar no Chef Panelão'); } };
+    if (PRIS.boss.dead) return { icon: '🪜', label: 'Subir para o telhado', run: () => prisGoto('roof') };
+  }
+  if (st === 'roof' && PRIS.mech.dead && PRIS.escHeli.t > 3 && Math.hypot(p.x - PRIS.escHeli.x, p.z - PRIS.escHeli.z) < 4.5) return { icon: '🚁', label: 'Fugir de helicóptero', run: prisWin };
+  return null;
+}
+function prisWin() {
+  sfx('yay'); mission('prison_win');
+  PRIS.running = false; PRIS.stage = 'won'; tagHud.style.display = 'none'; prisWeapon(null);
+  const tm = `${Math.floor(PRIS.time / 60)}:${String(Math.floor(PRIS.time % 60)).padStart(2, '0')}`;
+  const best = !save.prisBest || PRIS.time < save.prisBest; if (best) save.prisBest = PRIS.time;
+  save.coins += 100; persist(); updateHUD();
+  prisOverlay('🎉 VOCÊ FUGIU<br>DA PRISÃO!', `Você e os Animadinhos escaparam!<br>Tempo: <b>${tm}</b>${best ? ' 🏆 novo recorde!' : ''} • +100 🪙`,
+    [['🚁 Voar para a Vila', prisFlyHome], ['🔁 Jogar de novo', prisStart, 'alt']]);
+}
+function prisFlyHome() {
+  prisFade(() => {
+    PRIS.on = false; PRIS.arrived = false; PRIS.g.visible = false; PRIS.running = false; player.crawl = null; tagHud.style.display = 'none';
+    if (myPet) myPet.rig.group.visible = true;
+    const h = POL.heli; h.pos.set(POL.b.inner.minX - 30, 40, -49); h.heading = Math.PI / 2; h.speed = 0;
+    player.pos.copy(h.pos); enterVehicle(h); camYaw = h.heading + Math.PI;
+    toast('🚁 Você chegou voando na Vila! Pouse onde quiser 🏙️'); startFireworks && startFireworks(12);
+  });
+}
+function updatePrison2(dt, t) {
+  const p = player.pos, st = PRIS.stage;
+  if (PRIS.inv > 0) PRIS.inv -= dt;
+  if (PRIS.speedT > 0) PRIS.speedT -= dt;
+  // pads azuis das salas novas
+  for (const c of PRIS.pads2) { if (c.stage !== st) continue; c.m.scale.setScalar(1 + Math.sin(t * 4) * 0.08); if (Math.hypot(p.x - c.x, p.z - c.z) < 0.9 && Math.abs(p.y - c.y) < 0.6) prisCheckpoint(c.x, c.y, c.z, '💾 Lugar salvo!'); }
+  // quedas
+  const kill = { mouth: PRIS.mouthKillY, beach: PRIS.beachKillY, fans: PRIS.fanKillY }[st];
+  if (kill !== undefined && p.y < kill && !player.crawl) prisRespawn('😵 Caiu! Volte para o último pad azul');
+  if (st === 'tower' && player.onGround && p.y < PRIS.towerIn.y + 0.3 && PRIS.cp.y > PRIS.towerIn.y + 0.5) prisRespawn('😵 Caiu da escada! Volte para o último pad azul');
+  // 🦷 escovas e dente podre
+  for (const b of PRIS.brushes) {
+    const z = 50 + Math.sin(t * 1.3 + b.ph) * 3.2, vz = Math.cos(t * 1.3 + b.ph);
+    b.g.position.z = z - 2.2;
+    if (st === 'mouth' && Math.abs(p.x - b.x) < 1.4 && Math.abs(p.z - z) < 0.9 && p.y > b.top - 0.3 && p.y < b.top + 1.5) { p.z += Math.sign(vz) * 2.4; player.vy = 7; player.onGround = false; sfx('boing'); }
+  }
+  if (st === 'mouth') { const r = PRIS.rotTooth; if (player.onGround && Math.abs(p.y - r.top) < 0.2 && p.x > r.minX && p.x < r.maxX && p.z > r.minZ && p.z < r.maxZ) prisRespawn('🤢 Eca! Dente podre! Volte e pule por outro caminho'); }
+  // 🍉 melancia rolando
+  const Mn = PRIS.melon;
+  if (st === 'melon' || st === 'skel') PRIS.torches.forEach((f, k) => f.scale.setScalar(1 + Math.sin(t * 18 + k) * 0.25));
+  if (st === 'melon') {
+    if (Mn.wait > 0) { Mn.wait -= dt; Mn.g.visible = false; Mn.x = PRIS.melonRange.x1 + 4; }
+    else {
+      Mn.g.visible = true; Mn.x -= 13 * dt; Mn.ball.rotation.z += 13 * dt / 2.6;
+      if (Mn.x < PRIS.melonRange.x0 - 4) Mn.wait = 2.2;
+      const inCorr = p.z > 70 && p.z < 78;
+      if (inCorr && Math.abs(p.x - Mn.x) < 3.0 && p.y < Mn.y + 2.5) { Mn.wait = 1.5; prisRespawn('🍉 A melancia te atropelou! Esconda-se nos cantinhos amarelos'); }
+    }
+    Mn.g.position.set(Mn.x, Mn.y, Mn.z);
+    for (const n of PRIS.niches) if (Math.abs(p.x - n.x) < 1.2 && Math.abs(p.z - n.z) < 1.4) prisCheckpoint(n.x, PRIS.melonIn.y, n.z);
+  }
+  // ⚔️ esqueletos, manivela, portão e baú
+  if (st === 'skel' && PRIS.skels) {
+    PRIS.torches2.forEach((f, k) => f.scale.setScalar(1 + Math.sin(t * 18 + k) * 0.25));
+    const swing = player.rig.attack > (PRIS.prevAtk || 0) + 0.01; PRIS.prevAtk = Math.max(0, player.rig.attack);
+    for (const s of PRIS.skels) {
+      if (s.dead) { s.rig.g.position.y = Math.max(PRIS.skelArea.y - 1.5, s.rig.g.position.y - dt * 2); continue; }
+      const dx = p.x - s.pos.x, dz = p.z - s.pos.z, d = Math.hypot(dx, dz);
+      let mv = 0;
+      if (d < 16 && d > 1.4) { mv = 2.3; s.pos.x += dx / d * mv * dt; s.pos.z += dz / d * mv * dt; }
+      s.heading = Math.atan2(dx, dz);
+      s.cd -= dt;
+      if (d < 1.7 && s.cd <= 0) { s.cd = 1.5; s.swing = 0.4; if (Math.abs(p.y - s.pos.y) < 1.5) prisHurt('💀 Os esqueletos te venceram! Tente de novo'); }
+      if (s.swing > 0) { s.swing -= dt; s.rig.armR.rotation.x = -2.2 * Math.sin((s.swing / 0.4) * Math.PI); } else s.rig.armR.rotation.x = -0.6 + Math.sin(t * 3) * 0.1;
+      if (swing && d < 2.8 && ((-dx) * Math.sin(player.heading) + (-dz) * Math.cos(player.heading)) / (d || 1) > -0.2) { s.hp--; s.flash = 0.25; s.pos.x -= dx / d * 1.2; s.pos.z -= dz / d * 1.2; tone(520, 0.08, 'square', 0.07);
+        if (s.hp <= 0) { s.dead = true; poof(s.pos, '#f4efe0', 14); sfx('pop'); mission('zombie'); s.rig.g.rotation.z = 1.4; } }
+      const w = Math.sin(t * 8); s.rig.legs[0].rotation.x = mv ? w * 0.6 : 0; s.rig.legs[1].rotation.x = mv ? -w * 0.6 : 0;
+      if (s.flash > 0) { s.flash -= dt; s.rig.head.visible = Math.floor(s.flash * 30) % 2 === 0; } else s.rig.head.visible = true;
+      s.rig.g.position.set(s.pos.x, s.pos.y, s.pos.z); s.rig.g.rotation.y = s.heading;
+    }
+    const C = PRIS.crank; if (C.spin > 0) { C.spin -= dt; C.wheel.rotation.x += dt * 9; }
+    const G = PRIS.gate; if (C.turns >= 3 && G.k < 1) { G.k = Math.min(1, G.k + dt * 0.5); G.g.position.y = PRIS.skelArea.y + G.k * 5.5; if (G.k >= 1) G.col.off = true; }
+    const ch = PRIS.chest;
+    if (ch.trap) {
+      ch.trap += dt; ch.lid.rotation.x = -Math.min(1.6, ch.trap * 4);
+      const bm = PRIS.bigMonster; bm.visible = true; bm.scale.setScalar(Math.min(1.3, ch.trap * 1.4)); bm.position.y = PRIS.skelArea.y + Math.sin(ch.trap * 10) * 0.1;
+      if (ch.trap > 0.05 && ch.trap - dt <= 0.05) { tone(80, 1.2, 'sawtooth', 0.1, 0, 40); toast('👹 ERA UMA ARMADILHA! O monstro do baú!!!'); }
+      if (ch.trap > 2.2) { bm.visible = false; ch.trap = 0; toast('😱 O monstro do baú te pegou... voltou tudo do começo!'); prisStart(); return; }
+    }
+  }
+  // 🗼 aranhas
+  if (st === 'tower') PRIS.spiders.forEach(s => { s.g.position.y = s.y + Math.sin(t * 1.2 + s.ph) * 1.2; });
+  // 🦎 lagarto e elevador
+  if (st === 'desert') {
+    PRIS.lizard.arm.rotation.z = -2.6 + Math.sin(t * 6) * 0.4;
+    const E = PRIS.elevator;
+    if (E.on) { E.up = Math.min(1, E.up + dt * 0.4); E.g.position.y = E.y + E.up * 7; E.lever.rotation.z = -0.8; if (Math.abs(p.x - E.x) < 2.6 && Math.abs(p.z - E.z) < 2.6) { p.y = E.g.position.y + 0.3; player.vy = 0; player.onGround = true; } if (E.up >= 1) { E.on = false; prisGoto('hub'); } }
+  }
+  // Animadinhos parados (pulando) no saguão dos dois caminhos e no telhado
+  if ((st === 'hub' || st === 'roof' || st === 'won') && PRIS.anims) PRIS.anims.forEach(a => { const s = Math.abs(Math.sin(t * 3 + a.ph)); a.rig.group.position.set(a.pos.x, a.pos.y + s * 0.2, a.pos.z); a.rig.group.rotation.y = Math.atan2(p.x - a.pos.x, p.z - a.pos.z); a.rig.armL.rotation.x = -2.6 + Math.sin(t * 5 + a.ph) * 0.4; a.rig.armR.rotation.x = -2.6 - Math.sin(t * 5 + a.ph) * 0.4; });
+  // 🏖️ água
+  if (st === 'beach') { PRIS.poolTex.offset.x = t * 0.05; PRIS.floaties.forEach((f, k) => { f.position.y = PRIS.hubY - 5.6 + Math.sin(t * 2 + k) * 0.1; }); PRIS.beachBall.rotation.y += dt; }
+  // 🌀 ventiladores
+  if (st === 'fans') for (const f of PRIS.fans) {
+    f.bl.rotation.z += dt * 12; f.wind.forEach((w, k) => { w.position.z = 2 + ((t * 8 + k * 1.3) % 12); });
+    if (Math.abs(p.x - f.x) < 2.4 && p.z > f.z0 && p.z < f.z1 && !player.onGround) p.z += f.power * dt;
+    else if (Math.abs(p.x - f.x) < 2.4 && p.z > f.z0 && p.z < f.z1) p.z += f.power * 0.45 * dt;
+  }
+  // 🍳 Chef Panelão e 🤖 Robozão
+  const zooka = PRIS.weapon === 'zooka';
+  if ((st === 'kitchen' || st === 'roof') && zooka && player.rig.attack > (PRIS.prevAtk2 || 0) + 0.01) prisFire();
+  PRIS.prevAtk2 = Math.max(0, player.rig.attack);
+  if (st === 'kitchen') {
+    const B = PRIS.boss;
+    if (!B.dead) {
+      B.t += dt;
+      const K = PRIS.kitchen, cx = (K.x0 + K.x1) / 2, cz = (K.z0 + K.z1) / 2;
+      B.g.position.set(cx + Math.cos(B.t * 0.45) * 8, K.y + 5 + Math.sin(B.t * 2) * 0.6, cz + Math.sin(B.t * 0.45) * 5);
+      B.g.rotation.y = Math.atan2(p.x - B.g.position.x, p.z - B.g.position.z) + Math.PI;
+      B.arm.rotation.x = Math.sin(B.t * 3) * 0.6;
+      B.shotT -= dt; if (B.shotT <= 0) { B.shotT = 1.8; prisShoot(B.g.position.clone(), new THREE.Vector3(p.x, p.y + 1.2, p.z), 'boss', 11); }
+      if (B.hurt > 0) { B.hurt -= dt; B.g.scale.setScalar(1 + B.hurt * 0.4); } else B.g.scale.setScalar(1);
+    } else if (B.g.visible) { B.g.position.y -= dt * 3; B.g.rotation.z += dt * 2; if (B.g.position.y < PRIS.kitchen.y - 2) B.g.visible = false; }
+  }
+  if (st === 'roof') {
+    const Mh = PRIS.mech, mg = Mh.g;
+    if (!Mh.dead) {
+      Mh.t += dt;
+      const dx = p.x - mg.position.x, dz = p.z - mg.position.z, d = Math.hypot(dx, dz);
+      if (d > 9) { mg.position.x += dx / d * 1.6 * dt; mg.position.z += dz / d * 1.6 * dt; }
+      mg.rotation.y = Math.atan2(dx, dz);
+      const w = Math.sin(Mh.t * 3); Mh.legs[0].rotation.x = w * 0.35; Mh.legs[1].rotation.x = -w * 0.35; Mh.arms.forEach(a => { a.rotation.x = -1.3 + Math.sin(Mh.t * 2) * 0.1; });
+      Mh.siren.material.emissive.set(Math.floor(t * 4) % 2 ? '#ff3030' : '#000000');
+      Mh.shotT -= dt; if (Mh.shotT <= 0) { Mh.shotT = 2.0; const a = Mh.arms[Math.floor(Mh.t) % 2], wp = new THREE.Vector3(); a.getWorldPosition(wp); wp.y -= 3; prisShoot(wp, new THREE.Vector3(p.x, p.y + 1.2, p.z), 'mech', 12); tone(300, 0.15, 'square', 0.05); }
+    } else {
+      if (mg.visible) { mg.rotation.z = Math.min(1.5, mg.rotation.z + dt * 1.2); if (mg.rotation.z >= 1.5) { poof(mg.position, '#9aa3ad', 30); mg.visible = false; } }
+      const H = PRIS.escHeli; H.t += dt; H.g.visible = true; H.rot.rotation.y += dt * 25;
+      H.g.position.set(H.x, PRIS.roofArea.y + Math.max(0, 25 - H.t * 8.5), H.z);
+    }
+  }
+  // comida voando: acerta chefões ou o jogador
+  for (const f of [...PRIS.foods]) {
+    f.life -= dt; f.v.y -= 8 * dt; f.m.position.addScaledVector(f.v, dt);
+    let hit = false;
+    if (f.owner === 'player') {
+      if (st === 'kitchen' && !PRIS.boss.dead && f.m.position.distanceTo(PRIS.boss.g.position) < 2.6) {
+        hit = true; const B = PRIS.boss; B.hp--; B.hurt = 0.3; tone(180, 0.1, 'square', 0.08);
+        if (B.hp <= 0) { B.dead = true; sfx('yay'); poof(B.g.position, '#ffffff', 30); toast('🎉 Você derrotou o Chef Panelão! Suba para o telhado 🪜'); mission('prison_boss'); }
+      }
+      if (st === 'roof' && !PRIS.mech.dead) { const mp = PRIS.mech.g.position; if (Math.hypot(f.m.position.x - mp.x, f.m.position.z - mp.z) < 3.2 && f.m.position.y < mp.y + 10) {
+        hit = true; const Mh = PRIS.mech; Mh.hp--; tone(160, 0.1, 'square', 0.08); poof(f.m.position, '#ffd34a', 4);
+        if (Mh.hp <= 0) { Mh.dead = true; sfx('yay'); toast('🤖💥 O ROBOZÃO CAIU! O helicóptero está chegando! 🚁'); for (let k = 0; k < 4; k++) poof(Mh.g.position, ['#ff4a4a', '#ffd34a', '#3aa0ff', '#ff7ad9'][k], 16); }
+      } }
+    } else if (f.m.position.distanceTo(new THREE.Vector3(p.x, p.y + 1.2, p.z)) < 1.1) { hit = true; prisHurt(f.owner === 'mech' ? '🤖 O Robozão te pegou! Tente de novo' : '🍳 O Chef te acertou! Tente de novo'); }
+    if (hit || f.life <= 0 || f.m.position.y < p.y - 15) { PRIS.g.remove(f.m); f.m.geometry.dispose(); PRIS.foods.splice(PRIS.foods.indexOf(f), 1); if (hit) poof(f.m.position, '#ff8a2a', 5); }
+  }
+  // HUD da fuga
+  if (PRIS.running) {
+    const S = PRIS_STAGES[st];
+    let extra = '';
+    if (st === 'skel' || st === 'kitchen' || st === 'roof') extra += ' • ' + '❤️'.repeat(Math.max(0, PRIS.hp)) + '🤍'.repeat(Math.max(0, PRIS.hpMax - PRIS.hp));
+    if (st === 'kitchen' && !PRIS.boss.dead) extra += ` • 🍳 ${PRIS.boss.hp}/${PRIS.boss.max}`;
+    if (st === 'roof' && !PRIS.mech.dead) extra += ` • 🤖 ${PRIS.mech.hp}/${PRIS.mech.max}`;
+    if (PRIS.speedT > 0) extra += ' • ⚡';
+    if (S) tagHud.textContent = `⏱️ ${Math.floor(PRIS.time / 60)}:${String(Math.floor(PRIS.time % 60)).padStart(2, '0')} • ${S.name}${extra}`;
   }
 }
 function findAction() {
@@ -7413,7 +8080,7 @@ function updatePlayer(dt) {
   if (updateSlide(dt)) return;
   if (updateFishing(dt, mag)) return;
   if (updateEmote(dt, mag)) return;
-  const speed = swimming ? 5 : save.back === 'capa' ? 10.5 : 8;
+  const speed = (swimming ? 5 : save.back === 'capa' ? 10.5 : 8) * (PRIS.on && PRIS.speedT > 0 ? 1.6 : 1);
   if (mag > 0.05) {
     const fx = -Math.sin(camYaw), fz = -Math.cos(camYaw);
     const rx = Math.cos(camYaw), rz = -Math.sin(camYaw);
@@ -7692,7 +8359,7 @@ function updateCamera(dt) {
     else if (player.pos.y < 2.2) for (const b of buildings) { if (Math.hypot(player.pos.x - b.door.x, player.pos.z - b.door.z) < 2.6) { inside = b; break; } }
   }
   const fp = !player.vehicle && !player.movie && !player.ride && !player.train && (!!player.duct || !!player.climb || !!player.crawl || (trulyIn && save.fpInside !== false));
-  const roofOff = fp ? null : inside;
+  const roofOff = fp || PRIS.on ? null : inside;
   if (roofOff !== player.roofOff) {
     const o = player.roofOff;
     if (o && o.roof) o.roof.visible = true;
@@ -7725,9 +8392,9 @@ function updateCamera(dt) {
     for (const s of nearTags) { s.getWorldPosition(_fpLook); const hid = _fpLook.distanceToSquared(camera.position) < 25; if (hid !== !!s.userData.fpHid) { s.userData.fpHid = hid; s.visible = !hid; } }
     return;
   }
-  const pitch = player.movie ? 0.12 : inside ? Math.max(camPitch, 1.2) : camPitch;
+  const pitch = player.movie ? 0.12 : PRIS.on ? clamp(camPitch, 0.15, 0.55) : inside ? Math.max(camPitch, 1.2) : camPitch;
   const fly = player.vehicle && player.vehicle.def.fly;
-  const dist = player.movie ? 5 : inside ? Math.min(camDist, 11) : camDist * (fly === 'plane' ? 2.4 : fly ? 1.7 : player.vehicle ? 1.25 : 1);
+  const dist = player.movie ? 5 : PRIS.on ? Math.min(camDist, 7) : inside ? Math.min(camDist, 11) : camDist * (fly === 'plane' ? 2.4 : fly ? 1.7 : player.vehicle ? 1.25 : 1);
   if (player.movie) target.y += 1.6;
   const want = new THREE.Vector3(
     target.x + Math.sin(camYaw) * Math.cos(pitch) * dist,
@@ -8495,4 +9162,4 @@ updateHUD();
 refreshMyPet();
 fabRefresh(); updateSquishHud();
 loop();
-window.vg = { PRIS, enterPrison, exitPrison, prisStart, prisonAction, prisOpenStall, prisBathDone, prisCaveEnd, FAB, SQUISH, fabRefresh, fabStep, factoryAction, sellSquish, get carry() { return save.carry; }, get race() { return race; }, RACE_START, RACE_LAPS, zombies, setNight() { timeOfDay = 0.85; }, lightState, get netXmas() { return netXmas; }, NET, netLeave, POL, policeAction, startDuct, lockCell, shootBall, startClimb, get fp() { return fpOn; }, places, WASH, PAINT, paintCar, get washing() { return washing; }, FARM, farmAnimals, eggs, spawnEgg, isFreeSpot, startParty, blowCandles, get party() { return party; }, canBuildSnowman, snowmanAction, xmasOn, snowmen, snowballs, get snowCover() { return snowCover; }, buildSnowman, startRace, get race() { return race; }, rivals, raceKart, RACE_WP, camera, scene, THREE, GARDEN, plots, plant, waterPlot, harvest, plotStage, refreshPlot, addXp, STICKERS, startHide, get hideGame() { return hideGame; }, startQuiz, get quiz() { return quiz; }, petTrick, get myPet() { return myPet; }, BUS_STOPS, get taskObj() { return task; }, train, boardTrain, leaveTrain, startFireworks, fireworks, trackAt, STATIONS, startEmote, get emote() { return player.emote; }, kids2: kids, get swimming() { return swimming; }, get fishing() { return fishing; }, startFishing, DOCK, LAKE, renderer, colliders, roadSegs, rides, player, houses, vehicles, teleport, enterVehicle, coins, save, workers, kids, weather, get task() { return task; }, buildingAtTest: buildingAt, roofTops, gifts, peds, workersList: workers, newTask: () => { clearTask(); task = newTask(); if (task) setBeaconIcon(task.icon); return !!task; }, get tag() { return tagGame; }, get action() { return currentAction; }, setCam(y, p, d) { camYaw = y; camPitch = p; camDist = d; camFreeLook = -999; } };
+window.vg = { prisGoto, prisFire, PRIS_STAGES, PRIS, enterPrison, exitPrison, prisStart, prisonAction, prisOpenStall, prisBathDone, prisCaveEnd, FAB, SQUISH, fabRefresh, fabStep, factoryAction, sellSquish, get carry() { return save.carry; }, get race() { return race; }, RACE_START, RACE_LAPS, zombies, setNight() { timeOfDay = 0.85; }, lightState, get netXmas() { return netXmas; }, NET, netLeave, POL, policeAction, startDuct, lockCell, shootBall, startClimb, get fp() { return fpOn; }, places, WASH, PAINT, paintCar, get washing() { return washing; }, FARM, farmAnimals, eggs, spawnEgg, isFreeSpot, startParty, blowCandles, get party() { return party; }, canBuildSnowman, snowmanAction, xmasOn, snowmen, snowballs, get snowCover() { return snowCover; }, buildSnowman, startRace, get race() { return race; }, rivals, raceKart, RACE_WP, camera, scene, THREE, GARDEN, plots, plant, waterPlot, harvest, plotStage, refreshPlot, addXp, STICKERS, startHide, get hideGame() { return hideGame; }, startQuiz, get quiz() { return quiz; }, petTrick, get myPet() { return myPet; }, BUS_STOPS, get taskObj() { return task; }, train, boardTrain, leaveTrain, startFireworks, fireworks, trackAt, STATIONS, startEmote, get emote() { return player.emote; }, kids2: kids, get swimming() { return swimming; }, get fishing() { return fishing; }, startFishing, DOCK, LAKE, renderer, colliders, roadSegs, rides, player, houses, vehicles, teleport, enterVehicle, coins, save, workers, kids, weather, get task() { return task; }, buildingAtTest: buildingAt, roofTops, gifts, peds, workersList: workers, newTask: () => { clearTask(); task = newTask(); if (task) setBeaconIcon(task.icon); return !!task; }, get tag() { return tagGame; }, get action() { return currentAction; }, setCam(y, p, d) { camYaw = y; camPitch = p; camDist = d; camFreeLook = -999; } };

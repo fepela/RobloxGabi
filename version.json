@@ -1,6 +1,6 @@
 {
-  "v": 62,
+  "v": 63,
   "date": "14/12/2026",
-  "news": "Mod Prisão dos Animadinhos: portal na cela 3 da delegacia",
+  "news": "Prisão dos Animadinhos completa: da cela até a fuga de helicóptero",
   "files": ["index.html", "game.js", "style.css", "sw.js", "manifest.json", "version.json", "lib/three.module.min.js", "lib/THREE-LICENSE", "icons/icon-192.png", "icons/icon-512.png"]
 }
