@@ -4289,14 +4289,14 @@ const PRIS = { y: 300, x0: -12, x1: 12, z0: -9, z1: 9, H: 6, on: false, bars: 0 
     box(X1 - X0, 0.4, Z1 - Z0, emis('#2a2c30', '#0a0a0c'), (X0 + X1) / 2, Y - 8, (Z0 + Z1) / 2, g, false); // fundo
     const metal = emis('#9aa3ad', '#2a2c30'), yel = emis('#ffd34a', '#3a3010');
     plat(X0 + 3, 162, Y, 6, 12, metal, 4);
-    const P = [[112, 160, Y + 0.4, 2.6], [116.5, 163, Y + 0.8, 2.4], [121.5, 160, Y + 1.2, 2.4], [126.5, 163.5, Y + 1.2, 2.2], [131.5, 160.5, Y + 1.6, 2.4], [136.5, 163.5, Y + 2.0, 2.2],
-      [141.5, 160, Y + 2.0, 2.4], [146.5, 163, Y + 2.4, 2.2], [151.5, 160, Y + 2.8, 2.4], [156, 162.5, Y + 3.0, 2.4]];
+    // blocos maiores e mais perto (dá para uma criança passar), subindo devagar até a porta da cozinha
+    const P = []; for (let i = 0; i < 12; i++) P.push([111 + i * 4, i % 2 ? 163.2 : 160.8, Y + Math.min(3.0, 0.3 + i * 0.25), 3.2]);
     for (const [x, z, top, s] of P) { plat(x, z, top, s, s, yel, 0.4); box(s, 0.06, 0.12, '#222', x, top + 0.01, z, g, false); }
     plat(162.5, 162, Y + 3.0, 7, 14, metal, 4);
-    pad(X0 + 2, 162, Y, 'fans'); pad(131.5, 160.5, Y + 1.6, 'fans');
+    pad(X0 + 2, 162, Y, 'fans'); pad(127, 160.8, Y + 1.3, 'fans'); pad(143, 160.8, Y + 2.3, 'fans');
     // ventiladores na parede norte: o vento empurra para o sul
     PRIS.fans = [];
-    for (const [x, power] of [[119, 7], [134, 8], [149, 9]]) {
+    for (const [x, power] of [[121, 3], [135, 3.5], [149, 4]]) {
       const fg = new THREE.Group(); fg.position.set(x, Y + 3, Z0 + 0.6); g.add(fg);
       box(4, 4, 0.5, '#5a606b', 0, 0, -0.2, fg, false); const bl = new THREE.Group(); fg.add(bl);
       for (let k = 0; k < 4; k++) { const b = box(0.4, 1.8, 0.1, '#cfd5de', 0, 0.9, 0.1, bl, false); const piv = new THREE.Group(); piv.rotation.z = k * Math.PI / 2; piv.add(b); bl.add(piv); }
@@ -7485,9 +7485,9 @@ function updatePrison2(dt, t) {
   if (st === 'beach') { PRIS.poolTex.offset.x = t * 0.05; PRIS.floaties.forEach((f, k) => { f.position.y = PRIS.hubY - 5.6 + Math.sin(t * 2 + k) * 0.1; }); PRIS.beachBall.rotation.y += dt; }
   // 🌀 ventiladores
   if (st === 'fans') for (const f of PRIS.fans) {
-    f.bl.rotation.z += dt * 12; f.wind.forEach((w, k) => { w.position.z = 2 + ((t * 8 + k * 1.3) % 12); });
+    f.bl.rotation.z += dt * 5; f.wind.forEach((w, k) => { w.position.z = 2 + ((t * 4 + k * 1.3) % 12); });
     if (Math.abs(p.x - f.x) < 2.4 && p.z > f.z0 && p.z < f.z1 && !player.onGround) p.z += f.power * dt;
-    else if (Math.abs(p.x - f.x) < 2.4 && p.z > f.z0 && p.z < f.z1) p.z += f.power * 0.45 * dt;
+    else if (Math.abs(p.x - f.x) < 2.4 && p.z > f.z0 && p.z < f.z1) p.z += f.power * 0.2 * dt;
   }
   // 🍳 Chef Panelão e 🤖 Robozão
   const zooka = PRIS.weapon === 'zooka';
@@ -8193,7 +8193,7 @@ function updatePlayer(dt) {
   if (updateSlide(dt)) return;
   if (updateFishing(dt, mag)) return;
   if (updateEmote(dt, mag)) return;
-  const speed = (swimming ? 5 : save.back === 'capa' ? 10.5 : 8) * (PRIS.on && PRIS.speedT > 0 ? 1.6 : 1);
+  const speed = (swimming ? 5 : save.back === 'capa' ? 10.5 : 8) * (PRIS.on && PRIS.speedT > 0 ? 1.3 : 1);
   if (mag > 0.05) {
     const fx = -Math.sin(camYaw), fz = -Math.cos(camYaw);
     const rx = Math.cos(camYaw), rz = -Math.sin(camYaw);

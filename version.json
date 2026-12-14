@@ -1,6 +1,6 @@
 {
-  "v": 67,
+  "v": 68,
   "date": "14/12/2026",
-  "news": "Blocos amarelos dos Pulos: dá para pisar na beirada sem cair",
+  "news": "Salas dos Ventiladores mais fáceis e mais devagar",
   "files": ["index.html", "game.js", "style.css", "sw.js", "manifest.json", "version.json", "lib/three.module.min.js", "lib/THREE-LICENSE", "icons/icon-192.png", "icons/icon-512.png"]
 }
