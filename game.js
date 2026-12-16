@@ -1568,6 +1568,7 @@ function updateSky(dt, f, a) {
   cloudMat.emissive.setScalar(0.12 + 0.3 * f);
   cloudMat.color.setScalar(0.4 + 0.6 * f);
   for (const c of clouds) {
+    c.visible = !PARK.on;
     c.position.x += dt * 2.5;
     if (c.position.x - camera.position.x > 320) c.position.x -= 640;
   }
@@ -1620,8 +1621,8 @@ function updateWeather(dt) {
     sun.intensity *= 1 - a * 0.55;
   }
   const snowy = xmasOn();
-  rain.visible = a > 0.05 && !snowy && !PRIS.on;
-  snow.visible = a > 0.05 && snowy;
+  rain.visible = a > 0.05 && !snowy && !PRIS.on && !PARK.on;
+  snow.visible = a > 0.05 && snowy && !PARK.on && !PRIS.on;
   if (snow.visible) {
     const n = Math.floor(RAIN_N * a * (save.lightLevel >= 2 ? 0.5 : 1));
     const cx = camera.position.x, cz = camera.position.z, cy = Math.max(0, camera.position.y - 6), tt = clock.elapsedTime;
@@ -4393,6 +4394,202 @@ const PRIS = { y: 300, x0: -12, x1: 12, z0: -9, z1: 9, H: 6, on: false, bars: 0 
   PRIS.roofArea = { x0: X0, x1: X1, z0: Z0, z1: Z1, y: RY };
 }
 
+// ===========================================================================
+// 🎡 PARQUE COLORIDO: um mundo lá no alto (y 420). De dia é festa com brinquedos;
+// à noite as luzes apagam e os Monstrinhos Coloridos saem para brincar de pegar.
+// ===========================================================================
+const PARK = { y: 420, on: false, arrived: false, phase: 'off', g: null, monsters: [], bulbs: [], boxes: [], slime: [], t: 0 };
+{
+  const Y = PARK.y, g = new THREE.Group(); g.userData.noBatch = true; g.visible = false; scene.add(g); PARK.g = g;
+  const colY = (minX, maxX, minZ, maxZ, y0 = Y - 3, y1 = Y + 12) => { const c = { minX, maxX, minZ, maxZ, minY: y0, maxY: y1 }; colliders.push(c); return c; };
+  const L = (c, e = '#000') => new THREE.MeshLambertMaterial({ color: c, emissive: e });
+  const S = (rad, m, x, y, z, p, sx = 1, sy = 1, sz = 1) => { const o = new THREE.Mesh(new THREE.SphereGeometry(rad, 16, 12), typeof m === 'string' ? mat(m) : m); o.position.set(x, y, z); o.scale.set(sx, sy, sz); p.add(o); return o; };
+  const C = (r1, r2, h, m, x, y, z, p, seg = 16) => { const o = new THREE.Mesh(new THREE.CylinderGeometry(r1, r2, h, seg), typeof m === 'string' ? mat(m) : m); o.position.set(x, y, z); p.add(o); return o; };
+  PARK.S = S; PARK.C = C;
+  // céu próprio (cúpula): azul de dia, roxo com estrelas à noite
+  const skyDay = canvasTex(64, 256, (c) => { const gr = c.createLinearGradient(0, 0, 0, 256); gr.addColorStop(0, '#5aa8ff'); gr.addColorStop(0.55, '#bfe4ff'); gr.addColorStop(1, '#ffe8c8'); c.fillStyle = gr; c.fillRect(0, 0, 64, 256); });
+  const skyNight = canvasTex(512, 256, (c) => { const gr = c.createLinearGradient(0, 0, 0, 256); gr.addColorStop(0, '#07051a'); gr.addColorStop(0.6, '#1d1240'); gr.addColorStop(1, '#3a1a5a'); c.fillStyle = gr; c.fillRect(0, 0, 512, 256); c.fillStyle = '#fff'; for (let i = 0; i < 260; i++) { const x = (i * 197) % 512, y = (i * 89) % 150; c.fillRect(x, y, i % 9 ? 1 : 2, i % 9 ? 1 : 2); } c.fillStyle = '#fff6d0'; c.beginPath(); c.arc(400, 50, 16, 0, 7); c.fill(); c.fillStyle = '#1d1240'; c.beginPath(); c.arc(408, 45, 14, 0, 7); c.fill(); });
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(140, 24, 16), new THREE.MeshBasicMaterial({ map: skyDay, side: THREE.BackSide, fog: false })); dome.position.set(0, Y, 0); g.add(dome);
+  PARK.dome = dome; PARK.skyDay = skyDay; PARK.skyNight = skyNight;
+  // chão: grama com caminhos de lajotas coloridas
+  const grass = canvasTex(128, 128, (c) => { c.fillStyle = '#5cc04a'; c.fillRect(0, 0, 128, 128); for (let i = 0; i < 300; i++) { c.fillStyle = i % 2 ? '#52b040' : '#6ad058'; c.fillRect((i * 53) % 128, (i * 97) % 128, 3, 5); } });
+  grass.wrapS = grass.wrapT = THREE.RepeatWrapping; grass.repeat.set(30, 30);
+  const fl = new THREE.Mesh(new THREE.BoxGeometry(124, 1, 124), new THREE.MeshLambertMaterial({ map: grass })); fl.position.set(0, Y - 0.5, 0); fl.receiveShadow = true; g.add(fl);
+  platforms.push({ minX: -62, maxX: 62, minZ: -62, maxZ: 62, top: Y });
+  const tiles = canvasTex(64, 64, (c) => { const cols = ['#ff6a8a', '#ffd34a', '#6ad0ff', '#b98aff']; for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { c.fillStyle = cols[(i + j) % 4]; c.fillRect(i * 16 + 1, j * 16 + 1, 14, 14); } });
+  tiles.wrapS = tiles.wrapT = THREE.RepeatWrapping;
+  const path = (x, z, w, d) => { const t = tiles.clone(); t.needsUpdate = true; t.repeat.set(w / 4, d / 4); const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.06, d), new THREE.MeshLambertMaterial({ map: t })); m.position.set(x, Y + 0.03, z); g.add(m); };
+  path(0, 0, 5, 104); path(0, 0, 104, 5); path(0, 0, 18, 18);
+  // cerca colorida em volta, com bandeirinhas
+  const fc = ['#ff4a6a', '#ffd34a', '#3aa0ff', '#2fdf5b', '#b05aff'];
+  for (const [w, d, px, pz] of [[112, 0.4, 0, -56], [112, 0.4, 0, 56], [0.4, 112, -56, 0], [0.4, 112, 56, 0]]) {
+    box(w, 2.2, d, '#f4f0e6', px, Y + 1.1, pz, g); colY(px - w / 2 - 0.2, px + w / 2 + 0.2, pz - d / 2 - 0.2, pz + d / 2 + 0.2);
+    const n = Math.max(w, d) / 4; for (let i = 0; i < n; i++) { const k = -Math.max(w, d) / 2 + 2 + i * 4; box(0.3, 3.2, 0.3, fc[i % 5], w > d ? k : px, Y + 1.6, w > d ? pz : k, g, false); }
+  }
+  // ====== brinquedos ======
+  // 🎠 carrossel
+  { const cx = -26, cz = 22, cg = new THREE.Group(); cg.position.set(cx, Y, cz); g.add(cg);
+    C(7.2, 7.4, 0.6, '#e8e0f0', 0, 0.3, 0, cg, 32); colY(cx - 0.8, cx + 0.8, cz - 0.8, cz + 0.8);
+    const spin = new THREE.Group(); cg.add(spin); C(6.8, 6.8, 0.2, '#ff7ab0', 0, 0.7, 0, spin, 32); C(0.6, 0.6, 7, '#ffd34a', 0, 3.8, 0, spin);
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(7.8, 2.6, 16), [L('#ff4a6a'), L('#ffffff')]); roof.position.y = 8.2; spin.add(roof);
+    for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2, s = box(0.9, 0.9, 0.2, i % 2 ? '#ff4a6a' : '#ffffff', Math.cos(a) * 7.6, 6.7, Math.sin(a) * 7.6, spin, false); s.rotation.y = -a + Math.PI / 2; }
+    const horses = []; const hc = ['#ffffff', '#ffd34a', '#b98aff', '#6ad0ff', '#ff9ac0', '#9aff8a', '#ffb05a', '#ffffff'];
+    for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2, hg = new THREE.Group(); hg.position.set(Math.cos(a) * 5, 2.2, Math.sin(a) * 5); hg.rotation.y = -a; spin.add(hg);
+      C(0.07, 0.07, 6, '#e8c040', 0, 1.5, 0, hg, 8); const body = new THREE.Group(); hg.add(body);
+      box(0.7, 0.7, 1.7, hc[i], 0, 0, 0, body); box(0.5, 0.9, 0.5, hc[i], 0, 0.55, 0.8, body); box(0.45, 0.4, 0.7, hc[i], 0, 0.95, 1.1, body);
+      box(0.12, 0.6, 0.5, fc[i % 5], 0, 0.95, 0.7, body, false); for (const lx of [-0.25, 0.25]) for (const lz of [-0.6, 0.6]) box(0.18, 0.8, 0.18, hc[i], lx, -0.7, lz, body, false);
+      box(0.72, 0.12, 0.6, '#c0392b', 0, 0.4, -0.1, body, false); horses.push({ g: hg, body, a, ph: i * 0.8 }); }
+    PARK.carousel = { x: cx, z: cz, spin, horses };
+    { const s = addSign('CARROSSEL', 0, 10.2, 0, 0, 5, '#ff4a6a', '#fff', '🎠'); scene.remove(s); s.position.set(0, 10.4, 0); cg.add(s); PARK.carSign = s; }
+  }
+  // 🎡 roda-gigante
+  { const wx = 24, wz = -26, R = 11, H = 13.5, wg = new THREE.Group(); wg.position.set(wx, Y, wz); g.add(wg);
+    for (const s of [-1, 1]) for (const k of [-1, 1]) { const leg = box(0.5, H + 1, 0.5, '#e8e8f0', k * 3.2, H / 2, s * 1.4, wg); leg.rotation.z = -k * 0.24; }
+    colY(wx - 5, wx + 5, wz - 2.2, wz + 2.2, Y - 3, Y + 4);
+    box(6, 0.5, 3.6, '#c0c6d0', 0, 0.25, 0, wg); // plataforma de embarque
+    const wheel = new THREE.Group(); wheel.position.set(0, H, 0); wg.add(wheel);
+    for (const s of [-0.9, 0.9]) { const rim = new THREE.Mesh(new THREE.TorusGeometry(R, 0.18, 8, 48), mat('#ff4fa0')); rim.position.z = s; wheel.add(rim); const rim2 = new THREE.Mesh(new THREE.TorusGeometry(R * 0.55, 0.12, 8, 36), mat('#ffd34a')); rim2.position.z = s; wheel.add(rim2); }
+    for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2, sp = box(0.12, R, 0.12, i % 2 ? '#ffffff' : '#6ad0ff', Math.cos(a) * R / 2, Math.sin(a) * R / 2, 0, wheel, false); sp.rotation.z = a - Math.PI / 2; }
+    C(0.9, 0.9, 2.6, '#ffd34a', 0, 0, 0, wheel).rotation.x = Math.PI / 2;
+    const cabs = []; const cc = ['#ff4a6a', '#ffd34a', '#3aa0ff', '#2fdf5b', '#b05aff', '#ff8a2a', '#19d8e8', '#ff7ab0'];
+    for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2, piv = new THREE.Group(); piv.position.set(Math.cos(a) * R, Math.sin(a) * R, 0); wheel.add(piv); const cab = new THREE.Group(); piv.add(cab);
+      box(2.2, 0.2, 2.0, cc[i], 0, -2.2, 0, cab); box(2.2, 1.0, 0.12, cc[i], 0, -1.7, 0.95, cab, false); box(2.2, 1.0, 0.12, cc[i], 0, -1.7, -0.95, cab, false);
+      for (const s of [-1, 1]) box(0.08, 2.0, 0.08, '#cfd5de', s * 1.0, -1.0, 0, cab, false); box(2.4, 0.3, 2.2, cc[i], 0, 0.05, 0, cab, false);
+      cabs.push({ piv, cab, a }); }
+    PARK.wheel = { x: wx, z: wz, wheel, cabs, H, R, board: { x: wx, z: wz + 3.5 } };
+    { const s = addSign('RODA-GIGANTE', wx, Y + 3.4, wz + 2.3, 0, 5, '#3aa0ff', '#fff', '🎡'); g.add(s); }
+  }
+  // 🟣 piscina de bolinhas
+  { const px = 26, pz = 22, W = 12;
+    for (const [w, d, x, z] of [[W, 0.4, 0, -W / 2], [W, 0.4, 0, W / 2], [0.4, W, -W / 2, 0], [0.4, W, W / 2, 0]]) box(w, 0.9, d, '#2a62ff', px + x, Y + 0.45, pz + z, g);
+    const balls = new THREE.InstancedMesh(new THREE.SphereGeometry(0.32, 8, 6), new THREE.MeshLambertMaterial(), 380); const o = new THREE.Object3D(), col = new THREE.Color(); const bc = ['#ff4a6a', '#ffd34a', '#3aa0ff', '#2fdf5b', '#b05aff', '#ff8a2a'];
+    for (let i = 0; i < 380; i++) { o.position.set(px - W / 2 + 0.5 + ((i * 37) % 110) / 10, Y + 0.25 + (i % 3) * 0.28, pz - W / 2 + 0.5 + ((i * 61) % 110) / 10); o.updateMatrix(); balls.setMatrixAt(i, o.matrix); balls.setColorAt(i, col.set(bc[i % 6])); }
+    g.add(balls); PARK.pit = { x: px, z: pz, h: W / 2 - 0.3 };
+    { const s = addSign('PISCINA DE BOLINHAS', px, Y + 2.6, pz - W / 2 - 0.25, 0, 6, '#b05aff', '#fff', '🟣'); g.add(s); }
+  }
+  // barracas: algodão-doce, pipoca e sorvete
+  for (const [bx, bz, name, c1, icon] of [[-30, -22, 'ALGODÃO-DOCE', '#ff9ac0', '🍭'], [-14, -38, 'PIPOCA', '#ff4a4a', '🍿'], [8, 40, 'SORVETE', '#6ad0ff', '🍦']]) {
+    const sg = new THREE.Group(); sg.position.set(bx, Y, bz); g.add(sg);
+    box(4, 1.2, 2.2, '#f4f0e6', 0, 0.6, 0, sg); box(4.2, 0.15, 2.4, c1, 0, 1.25, 0, sg, false);
+    for (const s of [-1, 1]) box(0.15, 2.4, 0.15, '#ffffff', s * 1.9, 2.4, 0.9, sg, false);
+    for (let i = 0; i < 6; i++) box(0.72, 0.2, 2.8, i % 2 ? c1 : '#ffffff', -1.8 + i * 0.72, 3.65, 0.2, sg, false);
+    const s = addSign(name, 0, 4.4, 1.25, 0, 3.6, c1, '#fff', icon); scene.remove(s); sg.add(s);
+    colY(bx - 2.1, bx + 2.1, bz - 1.2, bz + 1.2);
+  }
+  // postes de luz (apagam à noite)
+  PARK.lampM = new THREE.MeshLambertMaterial({ color: '#fff6c0', emissive: '#fff0a0' });
+  for (const [lx, lz] of [[-6, -20], [6, -20], [-6, 20], [6, 20], [-20, -6], [-20, 6], [20, -6], [20, 6], [-6, 44], [6, 44], [-44, -6], [44, 6]]) {
+    C(0.12, 0.16, 4.2, '#3a3f46', lx, Y + 2.1, lz, g, 8); S(0.4, PARK.lampM, lx, Y + 4.4, lz, g); colY(lx - 0.2, lx + 0.2, lz - 0.2, lz + 0.2);
+  }
+  // ⚡ gerador no meio do parque, com 6 lugares para lâmpadas
+  { const gg = new THREE.Group(); gg.position.set(0, Y, 0); g.add(gg);
+    box(4, 3, 3, '#5a606b', 0, 1.5, 0, gg); box(4.2, 0.3, 3.2, '#ffd21a', 0, 3.1, 0, gg, false); box(0.2, 1.2, 0.2, '#3a3f46', 1.4, 3.8, 0.6, gg, false);
+    for (let i = 0; i < 8; i++) box(0.5, 0.25, 0.06, i % 2 ? '#ffd21a' : '#151515', -1.75 + i * 0.5, 0.3, 1.53, gg, false);
+    const sockets = []; for (let i = 0; i < 6; i++) { const sx = -1.25 + (i % 3) * 1.25, sy = 2.2 - Math.floor(i / 3) * 0.9; box(0.7, 0.7, 0.1, '#2a2c30', sx, sy, 1.52, gg, false); const b = S(0.26, new THREE.MeshBasicMaterial({ color: '#4a4a3a' }), sx, sy, 1.62, gg); sockets.push(b); }
+    const s = addSign('GERADOR', 0, 4.4, 1.6, 0, 3, '#2a2c30', '#ffd21a', '⚡'); scene.remove(s); gg.add(s);
+    colY(-2.1, 2.1, -1.6, 1.6); PARK.gen = { x: 0, z: 0, sockets };
+  }
+  // 📦 caixas para se esconder
+  const boxM = new THREE.MeshLambertMaterial({ map: canvasTex(64, 64, (c) => { c.fillStyle = '#c8975a'; c.fillRect(0, 0, 64, 64); c.fillStyle = '#a87a42'; c.fillRect(0, 28, 64, 8); c.fillStyle = '#e8c890'; c.fillRect(4, 4, 18, 10); c.strokeStyle = '#7a5428'; c.lineWidth = 2; c.strokeRect(1, 1, 62, 62); }) });
+  for (const [bx, bz] of [[-10, 10], [12, -10], [-36, 6], [38, -6], [-8, -48], [16, 48], [-46, 34], [46, -40], [-42, -40], [40, 36], [-20, 40], [10, -32]]) {
+    const b = new THREE.Mesh(new THREE.BoxGeometry(1.9, 1.7, 1.9), boxM); b.position.set(bx, Y + 0.85, bz); b.rotation.y = (bx * 7 % 5) * 0.2; g.add(b);
+    const fl1 = box(1.9, 0.06, 0.9, '#b8874a', bx, Y + 1.75, bz - 0.5, g, false); fl1.rotation.x = -0.5;
+    PARK.boxes.push({ x: bx, z: bz, m: b, col: colY(bx - 0.9, bx + 0.9, bz - 0.9, bz + 0.9) });
+  }
+  // 💡 lâmpadas para achar (posições trocam a cada noite)
+  PARK.bulbSpots = [[-48, -20], [-30, 44], [48, 20], [30, -48], [-20, -46], [44, -20], [-50, 10], [10, 52], [-34, -34], [34, 34], [0, -52], [-12, 30]];
+  for (let i = 0; i < 6; i++) { const bg = new THREE.Group(); g.add(bg); S(0.38, new THREE.MeshBasicMaterial({ color: '#fff36a' }), 0, 0.55, 0, bg); C(0.18, 0.18, 0.3, '#9aa3ad', 0, 0.18, 0, bg, 8); const halo = new THREE.Mesh(new THREE.SphereGeometry(0.75, 12, 8), new THREE.MeshBasicMaterial({ color: '#fff36a', transparent: true, opacity: 0.22, depthWrite: false })); halo.position.y = 0.55; bg.add(halo); PARK.bulbs.push({ g: bg, on: false, x: 0, z: 0 }); }
+  // portal de volta para a Vila (na entrada, ao sul)
+  { const ring = new THREE.Mesh(new THREE.TorusGeometry(1.1, 0.15, 8, 28), new THREE.MeshBasicMaterial({ color: '#ff7ad9' })); ring.position.set(0, Y + 1.6, 53.5); g.add(ring);
+    const disk = new THREE.Mesh(new THREE.CircleGeometry(1.0, 28), new THREE.MeshBasicMaterial({ map: PRIS.swirlTex, transparent: true, side: THREE.DoubleSide })); disk.position.copy(ring.position); g.add(disk);
+    const s = addSign('VOLTAR PARA A VILA', 0, Y + 3.4, 53.3, Math.PI, 3.6, '#b05aff', '#fff', '🌀'); g.add(s);
+    PARK.back = { x: 0, z: 53.5, disk }; }
+  { const s = addSign('PARQUE COLORIDO', 0, Y + 6, 55.6, Math.PI, 10, '#ff4fa0', '#fff', '🎡'); g.add(s); for (const sx of [-5.5, 5.5]) box(0.6, 7, 0.6, '#ffd34a', sx, Y + 3.5, 55.6, g); }
+  PARK.spawn = { x: 0, z: 46 };
+}
+
+// os Monstrinhos Coloridos (desenhados pela gente, aprovados pelo Gabi)
+function parkEye(p, x, y, z, s, iris) {
+  const S = PARK.S; S(s, '#ffffff', x, y, z, p); S(s * 0.55, iris, x, y, z + s * 0.86, p, 1, 1, 0.35); S(s * 0.3, '#111111', x, y, z + s * 1.0, p, 1, 1, 0.3); S(s * 0.11, '#ffffff', x + s * 0.15, y + s * 0.15, z + s * 1.08, p);
+}
+function makeMonster(kind) {
+  const S = PARK.S, C = PARK.C, g = new THREE.Group(), body = new THREE.Group(); g.add(body); const parts = {};
+  const L = (c, e) => new THREE.MeshLambertMaterial({ color: c, emissive: e || '#000' });
+  if (kind === 'rubi') {
+    S(1.7, '#e8303a', 0, 2.0, 0, body, 1, 0.95, 0.9);
+    parts.ant = [-1, 1].map(s => { const a = new THREE.Group(); a.position.set(s * 0.5, 3.4, 0); body.add(a); C(0.07, 0.07, 1.4, '#b01e28', 0, 0.6, 0, a, 6).rotation.z = -s * 0.35; S(0.26, L('#fff07a', '#a08a10'), -s * 0.25, 1.25, 0, a); return a; });
+    parkEye(body, -0.6, 2.75, 1.1, 0.5, '#ff9a2a'); parkEye(body, 0.6, 2.75, 1.1, 0.5, '#ff9a2a');
+    S(0.75, '#4a0a14', 0, 1.55, 1.2, body, 1.4, 0.7, 0.4); box(0.4, 0.5, 0.15, '#ffffff', 0.2, 1.85, 1.45, body, false);
+    parts.feet = [-1, 1].map(s => box(0.65, 0.5, 0.9, '#b01e28', s * 0.7, 0.25, 0.2, body)); for (const s of [-1, 1]) S(0.4, '#e8303a', s * 1.75, 1.7, 0.2, body, 0.8, 1.2, 0.8);
+  } else if (kind === 'mola') {
+    box(1.8, 1.8, 1.4, '#ffd21a', 0, 1.3, 0, body); parts.feet = [-1, 1].map(s => box(0.5, 0.6, 0.6, '#d8a800', s * 0.55, 0.15, 0, body));
+    const neck = new THREE.Group(); neck.position.y = 2.3; body.add(neck); parts.neck = neck;
+    for (let k = 0; k < 10; k++) { const t = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.08, 6, 14), mat('#9aa3ad')); t.rotation.x = Math.PI / 2; t.position.set(0, 0.1 + k * 0.22, 0); neck.add(t); }
+    const head = new THREE.Group(); head.position.y = 2.7; neck.add(head); parts.head = head;
+    box(1.6, 1.3, 1.3, '#ffd21a', 0, 0.5, 0, head); parkEye(head, 0, 0.6, 0.5, 0.55, '#2a62ff'); box(0.9, 0.22, 0.1, '#4a3000', 0, 0.05, 0.66, head, false); for (let i = 0; i < 3; i++) box(0.2, 0.14, 0.06, '#fff', -0.3 + i * 0.3, 0.1, 0.73, head, false);
+    for (const s of [-1, 1]) { const a = box(0.35, 1.3, 0.35, '#ffd21a', s * 1.1, 1.3, 0, body); a.rotation.z = s * 0.35; }
+  } else if (kind === 'glub') {
+    S(1.9, L('#7fe02a', '#1a3a00'), 0, 1.0, 0, body, 1.2, 0.65, 1);
+    for (let i = 0; i < 7; i++) { const a = i / 7 * Math.PI * 2; S(0.5, '#6ac81a', Math.cos(a) * 2.0, 0.25, Math.sin(a) * 1.6, body, 1.2, 0.5, 1.2); }
+    for (let i = 0; i < 4; i++) S(0.22, '#a6ff5a', -1.0 + i * 0.6, 1.55 + (i % 2) * 0.25, 0.7, body);
+    parkEye(body, -0.7, 1.65, 1.5, 0.42, '#c0392b'); parkEye(body, 0.55, 1.9, 1.45, 0.55, '#c0392b'); parkEye(body, 0, 2.25, 1.1, 0.28, '#c0392b');
+    S(0.5, '#2a5a00', 0, 0.95, 1.85, body, 1.6, 0.5, 0.3); S(0.18, '#ff7ab0', 0.2, 0.8, 2.0, body, 1.2, 0.6, 0.6);
+  } else if (kind === 'tinta') {
+    S(1.35, '#ff3fa8', 0, 3.0, 0, body, 1, 1.15, 1); parkEye(body, 0, 3.15, 0.75, 0.75, '#7a2ac8');
+    box(0.9, 0.16, 0.1, '#a01060', 0, 4.05, 0.95, body, false).rotation.z = 0.1; S(0.25, '#5a0a30', 0, 2.1, 1.15, body, 1.6, 0.6, 0.4);
+    parts.tent = [];
+    for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2 + 0.3, tg = new THREE.Group(); tg.position.set(Math.cos(a) * 0.95, 2.1, Math.sin(a) * 0.95); tg.rotation.set(Math.sin(a) * 0.85, 0, -Math.cos(a) * 0.85); body.add(tg); parts.tent.push(tg);
+      for (let k = 0; k < 5; k++) S(0.3 - k * 0.04, k % 2 ? '#ff7ac4' : '#ff3fa8', 0, -k * 0.38, 0, tg); }
+  } else if (kind === 'faisca') {
+    const CY = L('#19d8e8', '#055a62'); const inner = new THREE.Group(); inner.rotation.y = -Math.PI / 2; body.add(inner); // de lado: a cabeça fica para a frente (+z)
+    box(2.6, 1.1, 1.3, CY, 0, 1.6, 0, inner);
+    parts.legs = []; for (const sx of [-0.95, 0.95]) for (const sz of [-0.45, 0.45]) { const lg = new THREE.Group(); lg.position.set(sx, 1.2, sz); inner.add(lg); box(0.38, 1.2, 0.38, CY, 0, -0.6, 0, lg); box(0.5, 0.2, 0.55, '#0aa0ae', 0.08, -1.12, 0, lg, false); parts.legs.push(lg); }
+    const hd = new THREE.Group(); hd.position.set(1.6, 2.3, 0); inner.add(hd); box(1.3, 1.1, 1.2, CY, 0, 0, 0, hd);
+    for (const s of [-1, 1]) { const ear = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.9, 4), L('#ffe23a', '#7a6a00')); ear.position.set(-0.1, 0.85, s * 0.35); ear.rotation.x = s * 0.4; hd.add(ear); }
+    const eg = new THREE.Group(); eg.rotation.y = Math.PI / 2; eg.position.set(0.62, 0.15, 0); hd.add(eg); parkEye(eg, -0.3, 0, 0, 0.3, '#ff3a2a'); parkEye(eg, 0.3, 0, 0, 0.3, '#ff3a2a');
+    box(0.1, 0.25, 0.8, '#033a40', 0.66, -0.3, 0, hd, false); for (let i = 0; i < 4; i++) box(0.06, 0.12, 0.12, '#fff', 0.72, -0.22, -0.27 + i * 0.18, hd, false);
+    for (let k = 0; k < 6; k++) { const t = C(0.08, 0.08, 0.45, '#0aa0ae', -1.35 - k * 0.18, 1.9 + Math.sin(k) * 0.25 + k * 0.1, 0, inner, 6); t.rotation.z = 1.2; }
+    box(0.35, 0.3, 0.25, '#ffe23a', -2.45, 2.5, 0, inner, false);
+  }
+  return { g, body, parts };
+}
+// quem é quem: velocidade andando / correndo atrás, quanto enxerga ou ouve, tamanho para pegar
+const MONSTERS = [
+  { kind: 'rubi', name: 'Rubi', icon: '🔴', walk: 2.2, run: 4.2, see: 6, hear: 14, catchR: 1.8, scale: 0.8 },
+  { kind: 'mola', name: 'Mola', icon: '🟡', walk: 2.0, run: 3.6, see: 22, hear: 0, catchR: 1.6, scale: 0.85 },
+  { kind: 'glub', name: 'Glub', icon: '🟢', walk: 1.6, run: 2.8, see: 10, hear: 0, catchR: 2.3, scale: 0.8 },
+  { kind: 'tinta', name: 'Tinta', icon: '🩷', walk: 2.4, run: 4.4, see: 11, hear: 0, catchR: 1.7, scale: 0.8 },
+  { kind: 'faisca', name: 'Faísca', icon: '🩵', walk: 4.5, run: 7.0, see: 10, hear: 0, catchR: 1.7, scale: 0.8 },
+];
+PARK.homes = [[-40, -10], [40, 10], [-10, -36], [30, 40], [0, -20]];
+for (let i = 0; i < MONSTERS.length; i++) {
+  const d = MONSTERS[i], m = makeMonster(d.kind); m.g.scale.setScalar(d.scale); m.g.visible = false; PARK.g.add(m.g);
+  PARK.monsters.push(Object.assign({}, d, m, { pos: new THREE.Vector3(), home: PARK.homes[i], target: null, chase: false, chaseT: 0, rest: 0, heading: 0, t: Math.random() * 10, slimeT: 0, warpT: 12 }));
+}
+// slime do Glub (poças que deixam devagar)
+for (let i = 0; i < 14; i++) { const m = new THREE.Mesh(new THREE.CircleGeometry(1.3, 14), new THREE.MeshBasicMaterial({ color: '#8aff3a', transparent: true, opacity: 0.55, depthWrite: false })); m.rotation.x = -Math.PI / 2; m.visible = false; PARK.g.add(m); PARK.slime.push({ m, life: 0 }); }
+
+// entrada na Vila: portão colorido na ponta oeste da praia, com uma rodinha-gigante girando
+{
+  const gx = -136, gz = 146, gg = new THREE.Group(); gg.userData.noBatch = true; scene.add(gg);
+  for (const sx of [-4, 4]) { box(0.9, 6.5, 0.9, sx < 0 ? '#ff4fa0' : '#3aa0ff', gx + sx, 3.25, gz, gg); colliders.push({ minX: gx + sx - 0.5, maxX: gx + sx + 0.5, minZ: gz - 0.5, maxZ: gz + 0.5 }); S0(gg, gx + sx, 6.9, gz, sx < 0 ? '#ffd34a' : '#2fdf5b'); }
+  box(9.8, 1.4, 0.6, '#ffd34a', gx, 6.2, gz, gg, false);
+  { const s = addSign('PARQUE COLORIDO', gx, 7.9, gz + 0.05, 0, 8, '#ff4fa0', '#fff', '🎡'); gg.add(s); const s2 = addSign('PARQUE COLORIDO', gx, 7.9, gz - 0.05, Math.PI, 8, '#ff4fa0', '#fff', '🎡'); gg.add(s2); }
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(1.6, 0.18, 8, 28), new THREE.MeshBasicMaterial({ color: '#ff7ad9' })); ring.position.set(gx, 2.0, gz); gg.add(ring);
+  const disk = new THREE.Mesh(new THREE.CircleGeometry(1.5, 28), new THREE.MeshBasicMaterial({ map: PRIS.swirlTex, transparent: true, side: THREE.DoubleSide })); disk.position.copy(ring.position); gg.add(disk);
+  // rodinha-gigante de enfeite
+  const wg = new THREE.Group(); wg.position.set(gx - 10, 0, gz + 1); gg.add(wg);
+  for (const k of [-1, 1]) { const leg = box(0.35, 9, 0.35, '#e8e8f0', k * 2, 4.5, 0, wg, false); leg.rotation.z = -k * 0.22; }
+  const wheel = new THREE.Group(); wheel.position.y = 8.6; wg.add(wheel);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(6, 0.14, 6, 36), mat('#ff4fa0')); wheel.add(rim);
+  const cc = ['#ff4a6a', '#ffd34a', '#3aa0ff', '#2fdf5b', '#b05aff', '#ff8a2a'];
+  for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; const sp = box(0.1, 6, 0.1, '#ffffff', Math.cos(a) * 3, Math.sin(a) * 3, 0, wheel, false); sp.rotation.z = a - Math.PI / 2; box(1.1, 1.0, 1.0, cc[i], Math.cos(a) * 6, Math.sin(a) * 6 - 0.6, 0, wheel, false); }
+  colliders.push({ minX: gx - 12.5, maxX: gx - 7.5, minZ: gz, maxZ: gz + 2 });
+  PARK.portal = { x: gx, z: gz, disk, wheel };
+  places.parque = { x: gx, z: gz - 5, label: 'Parque Colorido', icon: '🎡' };
+}
+function S0(p, x, y, z, c) { const o = new THREE.Mesh(new THREE.SphereGeometry(0.7, 14, 10), mat(c)); o.position.set(x, y, z); p.add(o); return o; }
+
 // peças paradas do lago e das estações também viram instâncias
 batchStatic(scene.children.slice(lateStaticMark).filter(o => o.isMesh));
 // ---------------------------------------------------------------------------
@@ -4742,7 +4939,7 @@ const STICKERS = [
   ['festa', '🥳', 'Festeiro', 'candles', 1], ['festa5', '🎂', 'Rei da festa', 'candles', 5],
   ['ovos', '🥚', 'Catador de ovos', 'egg', 10], ['leite', '🥛', 'Leiteiro', 'milk', 3], ['bichos', '🐄', 'Amigo dos bichos', 'farmpet', 15],
   ['lavar', '🫧', 'Carro brilhando', 'wash', 3], ['pintar', '🎨', 'Artista', 'paint', 5],
-  ['voo', '🤸', 'Voo livre (de brincadeira!)', 'fly_npc', 10], ['portal', '🌀', 'Portal secreto', 'prison', 1], ['banheiro', '🚽', 'Fugiu do banheiro', 'prison_bath', 1], ['caverna', '🏜️', 'Atravessou a caverna', 'prison_cave', 1], ['chefe', '🍳', 'Venceu o Chef Panelão', 'prison_boss', 1], ['fuga2', '🚁', 'Fugiu da Prisão dos Animadinhos', 'prison_win', 1],
+  ['voo', '🤸', 'Voo livre (de brincadeira!)', 'fly_npc', 10], ['portal', '🌀', 'Portal secreto', 'prison', 1], ['banheiro', '🚽', 'Fugiu do banheiro', 'prison_bath', 1], ['caverna', '🏜️', 'Atravessou a caverna', 'prison_cave', 1], ['chefe', '🍳', 'Venceu o Chef Panelão', 'prison_boss', 1], ['fuga2', '🚁', 'Fugiu da Prisão dos Animadinhos', 'prison_win', 1], ['parque', '🎡', 'Visitou o Parque Colorido', 'park', 1], ['luzes', '💡', 'Salvou o Parque Colorido', 'park_win', 1],
   ['fabrica', '🏭', 'Dono de fábrica', 'factory', 1], ['ajudante', '👷', 'Chefe de equipe', 'factory_hire', 3],
   ['squish100', '🧸', 'Vendedor de squish', 'squish_sell', 100], ['maquina', '✨', 'Máquina nova', 'factory_up', 1],
   ['cela', '🔒', 'Trancado na cela', 'cell', 1], ['fuga', '🕳️', 'Grande fuga', 'escape', 3],
@@ -5454,6 +5651,7 @@ function updateDayNight(dt) {
     }
     lastPhase = phase;
   }
+  parkLighting();
 }
 
 // ---------------------------------------------------------------------------
@@ -7548,8 +7746,187 @@ function updatePrison2(dt, t) {
     if (S) tagHud.textContent = `⏱️ ${Math.floor(PRIS.time / 60)}:${String(Math.floor(PRIS.time % 60)).padStart(2, '0')} • ${S.name}${extra}`;
   }
 }
+// ---- 🎡 Parque Colorido: entrar, dia de festa, noite dos monstrinhos, lâmpadas e caixas ----
+function parkWorld(y) { return y > 380 ? 2 : y > 200 ? 1 : 0; } // 0 Vila, 1 Prisão, 2 Parque
+function enterPark() {
+  if (PARK.on) return;
+  stopEmote(); if (player.vehicle) exitVehicle(); if (player.passenger) netEndRide(true);
+  PARK.on = true; PARK.arrived = false; sfx('boing'); tone(500, 0.6, 'sine', 0.06, 0, 1200);
+  prisFade(() => {
+    PARK.arrived = true; PARK.g.visible = true; parkSetPhase('day'); PARK.dayT = 60;
+    player.pos.set(PARK.spawn.x, PARK.y + 0.1, PARK.spawn.z); player.vy = 0; player.heading = Math.PI; camYaw = 0;
+    if (myPet) myPet.rig.group.visible = false;
+    prisOverlay('🎡 PARQUE<br>COLORIDO', 'De dia é festa: carrossel, roda-gigante e piscina de bolinhas!<br>Mas quando a noite chega, as luzes apagam e os <b>Monstrinhos Coloridos</b> saem para brincar de pegar...<br>Ache as 6 lâmpadas e ligue o gerador para salvar o parque!',
+      [['▶ BRINCAR', () => { toast('🎠 Divirta-se! Quando quiser a aventura, vá até o ⚡ gerador no meio do parque'); }], ['🌀 Voltar para a Vila', exitPark, 'alt']]);
+    mission('park');
+  });
+}
+function exitPark() {
+  if (!PARK.on) return;
+  prisFade(() => {
+    parkStopRide(); parkSetPhase('off');
+    PARK.on = false; PARK.arrived = false; PARK.g.visible = false; tagHud.style.display = 'none';
+    if (prisUI) prisUI.style.display = 'none';
+    player.pos.set(PARK.portal.x, 0, PARK.portal.z - 3); player.vy = 0; player.heading = Math.PI; camYaw = 0;
+    if (myPet) { myPet.rig.group.visible = true; myPet.pos.set(player.pos.x - 1, 0, player.pos.z); }
+    sfx('boing'); toast('🌀 Você voltou para a Praia do Lago!');
+  });
+}
+function parkSetPhase(ph) {
+  PARK.phase = ph; const night = ph === 'night';
+  PARK.dome.material.map = night ? PARK.skyNight : PARK.skyDay; PARK.dome.material.needsUpdate = true;
+  PARK.lampM.emissive.set(night ? '#000000' : '#fff0a0'); PARK.lampM.color.set(night ? '#5a5a50' : '#fff6c0');
+  for (const m of PARK.monsters) m.g.visible = night;
+  for (const b of PARK.bulbs) { b.g.visible = night && b.on; }
+  if (ph !== 'night') for (const s of PARK.slime) { s.life = 0; s.m.visible = false; }
+}
+function parkStartNight() {
+  parkStopRide(); parkSetPhase('night'); PARK.t = 0; PARK.carry = 0; PARK.placed = 0; PARK.slowT = 0;
+  PARK.gen.sockets.forEach(s => s.material.color.set('#4a4a3a'));
+  const spots = PARK.bulbSpots.slice().sort(() => Math.random() - 0.5);
+  PARK.bulbs.forEach((b, i) => { b.on = true; b.taken = false; b.x = spots[i][0]; b.z = spots[i][1]; b.g.position.set(b.x, PARK.y, b.z); b.g.visible = true; });
+  PARK.monsters.forEach(m => { m.pos.set(m.home[0], PARK.y, m.home[1]); m.chase = false; m.target = null; m.rest = 2 + Math.random() * 2; m.g.position.copy(m.pos); });
+  player.pos.set(PARK.spawn.x, PARK.y + 0.1, PARK.spawn.z); camYaw = 0;
+  tone(220, 0.8, 'sawtooth', 0.06, 0, 80); tone(160, 1.0, 'square', 0.05, 0.3, 60);
+  toast('🌙 As luzes apagaram! Ache as 6 💡 lâmpadas e traga para o ⚡ gerador. Esconda-se nas 📦 caixas!');
+}
+function parkCaught(m) {
+  parkHide(false); PARK.carry = 0; // as lâmpadas que estavam na mão voltam para os lugares
+  PARK.bulbs.forEach(b => { if (b.taken) { b.taken = false; b.on = true; b.g.visible = true; } });
+  player.pos.set(PARK.spawn.x, PARK.y + 0.1, PARK.spawn.z); player.vy = 0;
+  for (const o of PARK.monsters) { o.chase = false; o.target = null; o.pos.set(o.home[0], PARK.y, o.home[1]); o.rest = 3; }
+  poof(player.pos, '#ff7ad9', 14); sfx('boing');
+  toast(`${m.icon} O ${m.name} te pegou! As lâmpadas da mão voltaram para o lugar. Tente de novo!`);
+}
+function parkWin() {
+  parkSetPhase('day'); PARK.dayT = 999; sfx('yay'); save.coins += 60; persist(); updateHUD(); mission('park_win');
+  if (typeof startFireworks === 'function') try { startFireworks(); } catch (e) {}
+  const tm = `${Math.floor(PARK.t / 60)}:${String(Math.floor(PARK.t % 60)).padStart(2, '0')}`;
+  prisOverlay('💡 VOCÊ SALVOU<br>O PARQUE!', `As luzes voltaram e os Monstrinhos foram dormir!<br>Tempo: <b>${tm}</b> • +60 🪙`,
+    [['🌙 Jogar a noite de novo', parkStartNight], ['🎠 Continuar brincando', () => {}], ['🌀 Voltar para a Vila', exitPark, 'alt']]);
+}
+// 📦 esconder na caixa
+function parkHide(bx) {
+  if (bx) { parkStopRide(); PARK.hide = bx; player.pos.set(bx.x, PARK.y, bx.z + 1.3); bx.m.scale.set(1.05, 0.95, 1.05); player.rig.group.visible = false; sfx('click'); toast('📦 Escondido! Os monstrinhos não te veem aqui'); }
+  else if (PARK.hide) { PARK.hide.m.scale.set(1, 1, 1); PARK.hide = null; player.rig.group.visible = true; }
+}
+// 🎠 brinquedos
+function parkStopRide() { if (PARK.ride) { PARK.ride = null; player.vy = 0; } }
+function updateParkRide(dt) {
+  if (!PARK.on) return false;
+  if (PARK.hide) { player.vy = 0; if (input.jump) { parkHide(false); input.jump = false; } return true; }
+  const r = PARK.ride; if (!r) return false;
+  r.t += dt; const w = new THREE.Vector3();
+  if (r.kind === 'carousel') { PARK.carousel.horses[r.i].body.getWorldPosition(w); player.pos.set(w.x, w.y + 0.15, w.z); player.heading = PARK.carousel.spin.rotation.y + Math.PI - PARK.carousel.horses[r.i].a; }
+  else { PARK.wheel.cabs[r.i].cab.getWorldPosition(w); player.pos.set(w.x, w.y - 2.1, w.z); player.heading = 0; }
+  player.vy = 0; player.onGround = true; player.rig.group.position.copy(player.pos); player.rig.group.rotation.y = player.heading;
+  const end = r.kind === 'carousel' ? 20 : 26;
+  if (input.jump || r.t > end) { const back = r.kind === 'carousel' ? { x: PARK.carousel.x, z: PARK.carousel.z + 9 } : PARK.wheel.board; PARK.ride = null; player.pos.set(back.x, PARK.y + 0.1, back.z); input.jump = false; }
+  return true;
+}
+function parkAction() {
+  if (!PARK.on || !PARK.arrived) return null;
+  const p = player.pos;
+  if (PARK.hide) return { icon: '📦', label: 'Sair da caixa', run: () => parkHide(false) };
+  if (PARK.ride) return { icon: '🚪', label: 'Descer', run: () => { input.jump = true; } };
+  const near = (o, r) => Math.hypot(p.x - o.x, p.z - o.z) < r;
+  if (PARK.phase === 'night') {
+    for (const b of PARK.boxes) if (near(b, 2.4)) return { icon: '📦', label: 'Esconder na caixa', run: () => parkHide(b) };
+    if (near(PARK.gen, 4) && PARK.carry > 0) return { icon: '💡', label: `Colocar ${PARK.carry} lâmpada${PARK.carry > 1 ? 's' : ''}`, run: () => {
+      for (let k = 0; k < PARK.carry; k++) { PARK.gen.sockets[PARK.placed].material.color.set('#fff36a'); PARK.placed++; }
+      PARK.carry = 0; sfx('buy'); PARK.bulbs.forEach(b => { b.taken = false; });
+      if (PARK.placed >= 6) parkWin(); else toast(`⚡ ${PARK.placed} de 6 lâmpadas no gerador! Faltam ${6 - PARK.placed}`);
+    } };
+    return null;
+  }
+  if (near(PARK.gen, 4.5)) return { icon: '🌙', label: 'Começar a noite', run: parkStartNight };
+  { const c = PARK.carousel; if (near(c, 8.5) && !near(c, 1.5)) return { icon: '🎠', label: 'Andar no carrossel', run: () => {
+    let best = 0, bd = 1e9; const w = new THREE.Vector3(); c.horses.forEach((h, i) => { h.body.getWorldPosition(w); const d = Math.hypot(w.x - p.x, w.z - p.z); if (d < bd) { bd = d; best = i; } });
+    PARK.ride = { kind: 'carousel', i: best, t: 0 }; sfx('click'); toast('🎠 Uhuu! Pule para descer'); } }; }
+  if (near(PARK.wheel.board, 3)) return { icon: '🎡', label: 'Andar na roda-gigante', run: () => {
+    let best = 0, by = 1e9; const w = new THREE.Vector3(); PARK.wheel.cabs.forEach((c, i) => { c.cab.getWorldPosition(w); if (w.y < by) { by = w.y; best = i; } });
+    PARK.ride = { kind: 'wheel', i: best, t: 0 }; sfx('click'); toast('🎡 Lá vamos nós! Dá para ver o parque inteiro'); } };
+  return null;
+}
+function updatePark(dt, t) {
+  PARK.portal.disk.rotation.z = t * 1.5; PARK.portal.wheel.rotation.z = t * 0.25;
+  if (!PARK.on) {
+    const p = player.pos, P = PARK.portal;
+    if (!player.vehicle && p.y < 2.5 && Math.abs(p.x - P.x) < 1.3 && Math.abs(p.z - P.z) < 0.6) enterPark();
+    return;
+  }
+  if (!PARK.arrived) return;
+  const p = player.pos, Y = PARK.y;
+  PARK.back.disk.rotation.z = -t * 1.5;
+  if (Math.hypot(p.x - PARK.back.x, p.z - PARK.back.z) < 1.0 && !PARK.ride) { exitPark(); return; }
+  if (p.y < Y - 8) { player.pos.set(PARK.spawn.x, Y + 0.1, PARK.spawn.z); player.vy = 0; }
+  // brinquedos girando
+  const C = PARK.carousel; C.spin.rotation.y += dt * 0.6; C.horses.forEach(h => { h.body.position.y = Math.sin(t * 2.2 + h.ph) * 0.45; });
+  PARK.wheel.wheel.rotation.z += dt * 0.24; PARK.wheel.cabs.forEach(c => { c.piv.rotation.z = -PARK.wheel.wheel.rotation.z; });
+  // piscina de bolinhas: anda devagar dentro
+  const inPit = Math.abs(p.x - PARK.pit.x) < PARK.pit.h && Math.abs(p.z - PARK.pit.z) < PARK.pit.h && p.y < Y + 0.6;
+  if (PARK.slowT > 0) PARK.slowT -= dt;
+  PARK.slow = inPit || PARK.slowT > 0;
+  if (PARK.phase === 'day') {
+    tagHud.style.display = 'block'; tagHud.textContent = '🎡 Parque Colorido • ⚡ vá ao gerador para começar a noite';
+    return;
+  }
+  if (PARK.phase !== 'night') return;
+  PARK.t += dt;
+  tagHud.style.display = 'block'; tagHud.textContent = `🌙 ${Math.floor(PARK.t / 60)}:${String(Math.floor(PARK.t % 60)).padStart(2, '0')} • 💡 ${PARK.placed}/6 no gerador${PARK.carry ? ` • na mão: ${PARK.carry}` : ''}`;
+  // lâmpadas: pega encostando
+  for (const b of PARK.bulbs) if (b.on) {
+    b.g.position.y = Y + Math.sin(t * 3 + b.x) * 0.15; b.g.rotation.y += dt * 2;
+    if (!PARK.hide && Math.hypot(p.x - b.x, p.z - b.z) < 1.3) { b.on = false; b.taken = true; b.g.visible = false; PARK.carry++; sfx('coin'); toast(`💡 Pegou uma lâmpada! Leve até o ⚡ gerador (${PARK.placed + PARK.carry}/6)`); }
+  }
+  // slime do Glub
+  for (const s of PARK.slime) if (s.life > 0) { s.life -= dt; s.m.material.opacity = Math.min(0.55, s.life * 0.2); if (s.life <= 0) s.m.visible = false; else if (!PARK.hide && Math.hypot(p.x - s.m.position.x, p.z - s.m.position.z) < 1.3) PARK.slowT = 0.6; }
+  // os monstrinhos
+  const moving = PARK.moving && !PARK.hide && !PARK.ride;
+  for (const m of PARK.monsters) {
+    m.t += dt;
+    const dx = p.x - m.pos.x, dz = p.z - m.pos.z, d = Math.hypot(dx, dz);
+    const canSense = !PARK.hide && (d < m.see || (m.hear && moving && d < m.hear));
+    if (!m.chase && canSense && m.rest <= 0) { m.chase = true; m.chaseT = 0; tone(m.kind === 'faisca' ? 900 : 300, 0.25, 'square', 0.05); toast(`${m.icon} O ${m.name} te viu! CORRE ou se esconde!`); }
+    if (m.chase) { m.chaseT += dt; if (PARK.hide || d > m.see * 2.2 + 6 || (m.kind === 'faisca' && m.chaseT > 3.5)) { m.chase = false; m.rest = m.kind === 'faisca' ? 4 : 2; m.target = null; } }
+    if (m.rest > 0) m.rest -= dt;
+    let tx, tz, sp;
+    if (m.chase) { tx = p.x; tz = p.z; sp = m.run; }
+    else {
+      if (!m.target || Math.hypot(m.target[0] - m.pos.x, m.target[1] - m.pos.z) < 1.5) {
+        if (m.kind === 'faisca') { const a = (m.t * 0.15) % (Math.PI * 2) + Math.PI / 3; m.target = [Math.cos(a) * 36, Math.sin(a) * 36]; }
+        else m.target = [m.home[0] + (Math.random() - 0.5) * 34, m.home[1] + (Math.random() - 0.5) * 34];
+        m.target[0] = clamp(m.target[0], -50, 50); m.target[1] = clamp(m.target[1], -50, 50);
+      }
+      tx = m.target[0]; tz = m.target[1]; sp = m.rest > 0 ? 0 : m.walk;
+    }
+    const ex = tx - m.pos.x, ez = tz - m.pos.z, ed = Math.hypot(ex, ez) || 1;
+    if (sp > 0) { m.pos.x += ex / ed * sp * dt; m.pos.z += ez / ed * sp * dt; m.heading = angLerp(m.heading, Math.atan2(ex, ez), Math.min(1, dt * 6)); }
+    m.pos.x = clamp(m.pos.x, -53, 53); m.pos.z = clamp(m.pos.z, -53, 53);
+    // jeito de cada um
+    const k = m.kind, step = sp > 0 ? Math.sin(m.t * (sp > 3 ? 12 : 7)) : 0;
+    let yy = 0;
+    if (k === 'rubi') { yy = Math.abs(step) * 0.25; m.parts.ant.forEach((a, i) => { a.rotation.z = Math.sin(m.t * 6 + i) * 0.25; }); m.parts.feet[0].position.z = 0.2 + step * 0.3; m.parts.feet[1].position.z = 0.2 - step * 0.3; }
+    else if (k === 'mola') { const s = m.chase ? 1.6 + Math.sin(m.t * 4) * 0.2 : 1 + Math.sin(m.t * 2) * 0.12; m.parts.neck.scale.y = s; m.parts.head.rotation.y = m.chase ? 0 : Math.sin(m.t * 0.9) * 0.9; yy = Math.abs(step) * 0.15; }
+    else if (k === 'glub') { m.body.scale.set(1 + Math.sin(m.t * 5) * 0.06, 1 - Math.sin(m.t * 5) * 0.08, 1); m.slimeT -= dt; if (m.slimeT <= 0 && sp > 0) { m.slimeT = 1.2; const s = PARK.slime.find(q => q.life <= 0) || PARK.slime[0]; s.life = 9; s.m.visible = true; s.m.material.opacity = 0.55; s.m.position.set(m.pos.x, Y + 0.04, m.pos.z); } }
+    else if (k === 'tinta') { yy = 0.6 + Math.sin(m.t * 2) * 0.35; m.parts.tent.forEach((tg, i) => { tg.rotation.y = Math.sin(m.t * 3 + i) * 0.3; }); m.warpT -= dt; if (m.warpT <= 0 && !m.chase) { m.warpT = 12 + Math.random() * 6; poof(m.g.position, '#ff3fa8', 10); const b = PARK.bulbs.find(q => q.on) || { x: m.home[0], z: m.home[1] }; m.pos.set(clamp(b.x + 6, -50, 50), Y, clamp(b.z - 6, -50, 50)); poof({ x: m.pos.x, y: Y + 2, z: m.pos.z }, '#ff3fa8', 10); } }
+    else if (k === 'faisca') { m.parts.legs.forEach((lg, i) => { lg.rotation.z = (i % 2 ? 1 : -1) * step * 0.7; }); yy = Math.abs(step) * 0.2; }
+    m.g.position.set(m.pos.x, Y + yy, m.pos.z); m.g.rotation.y = m.heading;
+    if (!PARK.hide && !PARK.ride && d < m.catchR && Math.abs(p.y - Y) < 2.5) { parkCaught(m); break; }
+  }
+}
+// luz do parque: de dia claro, à noite bem escuro (mas dá para ver)
+function parkLighting() {
+  if (!PARK.on || !PARK.arrived) return;
+  const night = PARK.phase === 'night';
+  sun.intensity = night ? 0.1 : 2.3; sun.color.set(night ? '#8a7aff' : '#ffffff'); hemi.intensity = night ? 0.28 : 1.35;
+  document.getElementById('clockIcon').textContent = night ? '🌙' : '☀️'; document.getElementById('clockText').textContent = night ? 'Noite no parque' : 'Dia no parque';
+  scene.fog.color.set(night ? '#100a24' : '#bfe4ff');
+}
+
 function findAction() {
   if (player.sleeping > 0) return null;
+  if (PARK.on) return parkAction();
   if (player.train) return { icon: '🚶', label: 'Descer', run: leaveTrain };
   { const pa = paintAction(); if (pa) return pa; }
   if (player.vehicle) return { icon: '🚪', label: 'Sair', run: exitVehicle };
@@ -7772,6 +8149,7 @@ function teleport(x, z) {
   if (player.movie) stopMovie();
   player.slide = null; player.duct = null; player.climb = null;
   if (PRIS.on) { PRIS.on = false; PRIS.g.visible = false; if (prisUI) prisUI.style.display = 'none'; if (myPet) myPet.rig.group.visible = true; }
+  if (PARK.on) { parkStopRide(); parkHide(false); parkSetPhase('off'); PARK.on = false; PARK.arrived = false; PARK.g.visible = false; tagHud.style.display = 'none'; if (prisUI) prisUI.style.display = 'none'; if (myPet) myPet.rig.group.visible = true; }
   if (player.passenger) { player.passenger = null; player.rig.group.visible = true; }
   player.pos.set(x, 0, z); player.vy = 0;
   resolveCircle(player.pos, 0.6);
@@ -8188,12 +8566,14 @@ function updatePlayer(dt) {
   if (updateSleep(dt)) return;
   if (netRide(dt)) return;
   if (updateCrawl(dt)) return;
+  if (updateParkRide(dt)) return;
   if (updateDuct(dt) || updateClimb(dt)) { if (player.duct) player.rig.group.position.copy(player.pos); return; }
   if (updateMovie(dt, mag)) return;
   if (updateSlide(dt)) return;
   if (updateFishing(dt, mag)) return;
   if (updateEmote(dt, mag)) return;
-  const speed = (swimming ? 5 : save.back === 'capa' ? 10.5 : 8) * (PRIS.on && PRIS.speedT > 0 ? 1.3 : 1);
+  const speed = (swimming ? 5 : save.back === 'capa' ? 10.5 : 8) * (PRIS.on && PRIS.speedT > 0 ? 1.3 : 1) * (PARK.on && PARK.slow ? 0.55 : 1);
+  PARK.moving = mag > 0.05;
   if (mag > 0.05) {
     const fx = -Math.sin(camYaw), fz = -Math.cos(camYaw);
     const rx = Math.cos(camYaw), rz = -Math.sin(camYaw);
@@ -8233,7 +8613,7 @@ function updatePlayer(dt) {
   const PM = 0.3; // os pés têm largura: dá para pisar na beirada
   for (const pl of platforms) if (player.pos.x > pl.minX - PM && player.pos.x < pl.maxX + PM && player.pos.z > pl.minZ - PM && player.pos.z < pl.maxZ + PM && Math.max(prevY, player.pos.y) >= pl.top - 0.5) floor = Math.max(floor, pl.top);
   if (player.pos.y <= floor) { player.pos.y = floor; player.vy = 0; player.onGround = true; player.parachute = false; }
-  for (const tp of trampolines) if (player.onGround && Math.hypot(player.pos.x - tp.x, player.pos.z - tp.z) < 1.4) { player.vy = 17; player.onGround = false; sfx('boing'); }
+  for (const tp of trampolines) if (player.onGround && player.pos.y < 3 && Math.hypot(player.pos.x - tp.x, player.pos.z - tp.z) < 1.4) { player.vy = 17; player.onGround = false; sfx('boing'); }
   chute.visible = !!player.parachute;
   animateBack(player.rig, clock.elapsedTime, player.onGround ? speed * mag : 6, backMode);
   resolveCircle(player.pos, 0.6, true);
@@ -8290,7 +8670,7 @@ function hurtPlayer() {
 function updateZombies(dt) {
   if (NET.on && !NET.host && netHost()) { netZombies(dt); return; } // online: os zumbis vêm de quem criou a sala
   const targets = netZTargets();
-  const want = save.zombies && isNight() && !PRIS.on;
+  const want = save.zombies && isNight() && !PRIS.on && !PARK.on;
   const max = (save.zombieLevel === 'normal' ? 10 : 5) + (targets.length - 1) * 3;
   if (want) {
     zombieTimer -= dt;
@@ -8518,7 +8898,7 @@ function updateCamera(dt) {
   // teto do saguão e do banheiro: a câmera fica embaixo dele
   if (PRIS.on) { const rm = PRIS.stage === 'lobby' ? PRIS.lobby : PRIS.stage === 'bath' ? PRIS.bath : null; if (rm && want.y > rm.y + rm.h - 0.5) want.y = rm.y + rm.h - 0.5; }
   // prisão (lá no alto): a câmera chega mais perto quando uma parede fica entre ela e o jogador
-  if (PRIS.on) {
+  if (PRIS.on || PARK.on) {
     const steps = 20;
     for (let i = 1; i <= steps; i++) {
       const t = i / steps;
@@ -8614,7 +8994,7 @@ function loop() {
     updateDecor(t);
     updateLake(dt, t);
     updateMusic(); tickBubble(player, dt);
-    updateTrain(dt); updateFireworks(dt); updateGarden(dt); updateFarm(dt); updateWash(dt); updateRace(dt); updateParty(dt); updatePolice(dt, t); updateNet(dt); updateFactory(dt, t); updatePrison(dt, t);
+    updateTrain(dt); updateFireworks(dt); updateGarden(dt); updateFarm(dt); updateWash(dt); updateRace(dt); updateParty(dt); updatePolice(dt, t); updateNet(dt); updateFactory(dt, t); updatePrison(dt, t); updatePark(dt, t);
     updateXmas(dt, t); updateSnow(dt);
     updateWorkers(dt, t);
     cullFar(dt);
@@ -8818,7 +9198,7 @@ function updateNet(dt) {
     r.pos.x += (tx - r.pos.x) * k; r.pos.y += ((d.y || 0) - r.pos.y) * k; r.pos.z += (tz - r.pos.z) * k;
     r.heading = angLerp(r.heading, d.h || 0, k);
     const g = r.rig.group;
-    if ((r.pos.y > 200) !== PRIS.on) { g.visible = false; if (r.pet) r.pet.rig.group.visible = false; continue; } // amigo em outro mundo (prisão ou vila)
+    if (parkWorld(r.pos.y) !== parkWorld(player.pos.y)) { g.visible = false; if (r.pet) r.pet.rig.group.visible = false; continue; } // amigo em outro mundo (prisão ou vila)
     if (d.pg) { netShowPassenger(r); continue; }
     if (r.pgTag) r.pgTag.visible = false;
     // carro compartilhado: o mesmo veículo existe nos dois tablets (mesma ordem de criação)
@@ -9291,4 +9671,4 @@ updateHUD();
 refreshMyPet();
 fabRefresh(); updateSquishHud();
 loop();
-window.vg = { prisGoto, prisFire, PRIS_STAGES, PRIS, enterPrison, exitPrison, prisStart, prisonAction, prisOpenStall, prisBathDone, prisCaveEnd, FAB, SQUISH, fabRefresh, fabStep, factoryAction, sellSquish, get carry() { return save.carry; }, get race() { return race; }, RACE_START, RACE_LAPS, zombies, setNight() { timeOfDay = 0.85; }, lightState, get netXmas() { return netXmas; }, NET, netLeave, POL, policeAction, startDuct, lockCell, shootBall, startClimb, get fp() { return fpOn; }, places, WASH, PAINT, paintCar, get washing() { return washing; }, FARM, farmAnimals, eggs, spawnEgg, isFreeSpot, startParty, blowCandles, get party() { return party; }, canBuildSnowman, snowmanAction, xmasOn, snowmen, snowballs, get snowCover() { return snowCover; }, buildSnowman, startRace, get race() { return race; }, rivals, raceKart, RACE_WP, camera, scene, THREE, GARDEN, plots, plant, waterPlot, harvest, plotStage, refreshPlot, addXp, STICKERS, startHide, get hideGame() { return hideGame; }, startQuiz, get quiz() { return quiz; }, petTrick, get myPet() { return myPet; }, BUS_STOPS, get taskObj() { return task; }, train, boardTrain, leaveTrain, startFireworks, fireworks, trackAt, STATIONS, startEmote, get emote() { return player.emote; }, kids2: kids, get swimming() { return swimming; }, get fishing() { return fishing; }, startFishing, DOCK, LAKE, renderer, colliders, roadSegs, rides, player, houses, vehicles, teleport, enterVehicle, coins, save, workers, kids, weather, get task() { return task; }, buildingAtTest: buildingAt, roofTops, gifts, peds, workersList: workers, newTask: () => { clearTask(); task = newTask(); if (task) setBeaconIcon(task.icon); return !!task; }, get tag() { return tagGame; }, get action() { return currentAction; }, setCam(y, p, d) { camYaw = y; camPitch = p; camDist = d; camFreeLook = -999; } };
+window.vg = { PARK, enterPark, exitPark, parkStartNight, parkAction, parkHide, parkWin, prisGoto, prisFire, PRIS_STAGES, PRIS, enterPrison, exitPrison, prisStart, prisonAction, prisOpenStall, prisBathDone, prisCaveEnd, FAB, SQUISH, fabRefresh, fabStep, factoryAction, sellSquish, get carry() { return save.carry; }, get race() { return race; }, RACE_START, RACE_LAPS, zombies, setNight() { timeOfDay = 0.85; }, lightState, get netXmas() { return netXmas; }, NET, netLeave, POL, policeAction, startDuct, lockCell, shootBall, startClimb, get fp() { return fpOn; }, places, WASH, PAINT, paintCar, get washing() { return washing; }, FARM, farmAnimals, eggs, spawnEgg, isFreeSpot, startParty, blowCandles, get party() { return party; }, canBuildSnowman, snowmanAction, xmasOn, snowmen, snowballs, get snowCover() { return snowCover; }, buildSnowman, startRace, get race() { return race; }, rivals, raceKart, RACE_WP, camera, scene, THREE, GARDEN, plots, plant, waterPlot, harvest, plotStage, refreshPlot, addXp, STICKERS, startHide, get hideGame() { return hideGame; }, startQuiz, get quiz() { return quiz; }, petTrick, get myPet() { return myPet; }, BUS_STOPS, get taskObj() { return task; }, train, boardTrain, leaveTrain, startFireworks, fireworks, trackAt, STATIONS, startEmote, get emote() { return player.emote; }, kids2: kids, get swimming() { return swimming; }, get fishing() { return fishing; }, startFishing, DOCK, LAKE, renderer, colliders, roadSegs, rides, player, houses, vehicles, teleport, enterVehicle, coins, save, workers, kids, weather, get task() { return task; }, buildingAtTest: buildingAt, roofTops, gifts, peds, workersList: workers, newTask: () => { clearTask(); task = newTask(); if (task) setBeaconIcon(task.icon); return !!task; }, get tag() { return tagGame; }, get action() { return currentAction; }, setCam(y, p, d) { camYaw = y; camPitch = p; camDist = d; camFreeLook = -999; } };

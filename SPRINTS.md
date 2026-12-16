@@ -264,3 +264,9 @@ sem perder o desempenho no tablet.
 - [x] (Versão 66) Botão de câmera 👁️ 1ª / 🧍 3ª pessoa (embaixo do 📷), vale na cidade, nas casas e na prisão; todos os bonecos (você, amigos, crianças, zumbis, Animadinhos) ficaram 25% menores, para as casas, portas e salas parecerem grandes como nos jogos de blocos
 - [x] (Versão 67) Pulos mais justos: agora os pés contam (dá para pisar na beirada de blocos, grades e plataformas sem cair como bug); grades amarelas da Sala dos Pulos um pouco maiores; a grade que anda leva junto quem está na beirada
 - [x] (Versão 68) Pedido do Gabi: Salas dos Ventiladores mais fáceis — 12 blocos maiores e mais pertinho, subindo devagar, 3 pads de salvar, vento bem mais fraco e ventiladores girando mais devagar; o energético deixa um pouco menos rápido
+
+## Sprint 31 — 🎡 Parque Colorido
+- [x] (Versão 69) Portão colorido com rodinha-gigante na ponta oeste da Praia do Lago; o portal leva ao Parque Colorido (um mundo próprio, com céu de dia e de noite)
+- [x] De dia: 🎠 carrossel com cavalinhos que sobem e descem (dá para andar), 🎡 roda-gigante (dá para andar e ver o parque do alto), 🟣 piscina de bolinhas, barracas de algodão-doce, pipoca e sorvete, caminhos de lajotas coloridas e cerca com bandeirinhas
+- [x] À noite (começa no ⚡ gerador): as luzes apagam e saem os **Monstrinhos Coloridos**, criados pela gente e aprovados pelo Gabi — 🔴 Rubi (ouve quem anda perto), 🟡 Mola (estica o pescoço e enxerga longe), 🟢 Glub (deixa gosma que deixa devagar), 🩷 Tinta (flutua e aparece de surpresa perto das lâmpadas), 🩵 Faísca (o mais rápido, mas cansa logo)
+- [x] Missão: achar as 6 💡 lâmpadas e colocar no gerador; 📦 esconder dentro das caixas; se um monstrinho pegar, volta para a entrada; ao salvar o parque: fogos, +60 🪙 e figurinhas novas
