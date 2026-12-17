@@ -7780,11 +7780,14 @@ function parkSetPhase(ph) {
   for (const b of PARK.bulbs) { b.g.visible = night && b.on; }
   if (ph !== 'night') for (const s of PARK.slime) { s.life = 0; s.m.visible = false; }
 }
-function parkStartNight() {
-  parkStopRide(); parkSetPhase('night'); PARK.t = 0; PARK.carry = 0; PARK.placed = 0; PARK.slowT = 0;
+function parkStartNight(mirror = false) {
+  if (!mirror && netParkLeader()) { netParkEvent('n'); toast('🌙 Chamando a noite para todo mundo...'); return; }
+  parkStopRide(); parkHide(false); if (prisUI) prisUI.style.display = 'none';
+  parkSetPhase('night'); PARK.t = 0; PARK.carry = 0; PARK.placed = 0; PARK.placedSeen = -1; PARK.slowT = 0;
+  if (!mirror) PARK.night = (PARK.night || 0) + 1;
   PARK.gen.sockets.forEach(s => s.material.color.set('#4a4a3a'));
   const spots = PARK.bulbSpots.slice().sort(() => Math.random() - 0.5);
-  PARK.bulbs.forEach((b, i) => { b.on = true; b.taken = false; b.x = spots[i][0]; b.z = spots[i][1]; b.g.position.set(b.x, PARK.y, b.z); b.g.visible = true; });
+  PARK.bulbs.forEach((b, i) => { b.on = true; b.taken = false; if (!mirror) { b.x = spots[i][0]; b.z = spots[i][1]; } b.g.position.set(b.x, PARK.y, b.z); b.g.visible = true; });
   PARK.monsters.forEach(m => { m.pos.set(m.home[0], PARK.y, m.home[1]); m.chase = false; m.target = null; m.rest = 2 + Math.random() * 2; m.g.position.copy(m.pos); });
   player.pos.set(PARK.spawn.x, PARK.y + 0.1, PARK.spawn.z); camYaw = 0;
   tone(220, 0.8, 'sawtooth', 0.06, 0, 80); tone(160, 1.0, 'square', 0.05, 0.3, 60);
@@ -7792,11 +7795,17 @@ function parkStartNight() {
 }
 function parkCaught(m) {
   parkHide(false); PARK.carry = 0; // as lâmpadas que estavam na mão voltam para os lugares
-  PARK.bulbs.forEach(b => { if (b.taken) { b.taken = false; b.on = true; b.g.visible = true; } });
+  const back = []; PARK.bulbs.forEach((b, i) => { if (b.taken) { b.taken = false; b.on = true; b.g.visible = true; back.push(i); } });
+  if (back.length && PARK.mirror) netParkEvent('r' + back.join('.'));
   player.pos.set(PARK.spawn.x, PARK.y + 0.1, PARK.spawn.z); player.vy = 0;
   for (const o of PARK.monsters) { o.chase = false; o.target = null; o.pos.set(o.home[0], PARK.y, o.home[1]); o.rest = 3; }
   poof(player.pos, '#ff7ad9', 14); sfx('boing');
   toast(`${m.icon} O ${m.name} te pegou! As lâmpadas da mão voltaram para o lugar. Tente de novo!`);
+}
+function parkPlace(k, who) {
+  for (let i = 0; i < k && PARK.placed < 6; i++) { PARK.gen.sockets[PARK.placed].material.color.set('#fff36a'); PARK.placed++; }
+  sfx('buy');
+  if (PARK.placed >= 6) parkWin(); else toast(`⚡ ${who ? who + ' colocou lâmpada! ' : ''}${PARK.placed} de 6 lâmpadas no gerador! Faltam ${6 - PARK.placed}`);
 }
 function parkWin() {
   parkSetPhase('day'); PARK.dayT = 999; sfx('yay'); save.coins += 60; persist(); updateHUD(); mission('park_win');
@@ -7833,9 +7842,9 @@ function parkAction() {
   if (PARK.phase === 'night') {
     for (const b of PARK.boxes) if (near(b, 2.4)) return { icon: '📦', label: 'Esconder na caixa', run: () => parkHide(b) };
     if (near(PARK.gen, 4) && PARK.carry > 0) return { icon: '💡', label: `Colocar ${PARK.carry} lâmpada${PARK.carry > 1 ? 's' : ''}`, run: () => {
-      for (let k = 0; k < PARK.carry; k++) { PARK.gen.sockets[PARK.placed].material.color.set('#fff36a'); PARK.placed++; }
-      PARK.carry = 0; sfx('buy'); PARK.bulbs.forEach(b => { b.taken = false; });
-      if (PARK.placed >= 6) parkWin(); else toast(`⚡ ${PARK.placed} de 6 lâmpadas no gerador! Faltam ${6 - PARK.placed}`);
+      const k = PARK.carry; PARK.carry = 0; PARK.bulbs.forEach(b => { b.taken = false; });
+      if (PARK.mirror) { netParkEvent('g' + k); PARK.placed = Math.min(6, PARK.placed + k); PARK.gen.sockets.forEach((so, i) => so.material.color.set(i < PARK.placed ? '#fff36a' : '#4a4a3a')); sfx('buy'); toast(`⚡ ${PARK.placed} de 6 lâmpadas no gerador!`); }
+      else parkPlace(k);
     } };
     return null;
   }
@@ -7877,21 +7886,29 @@ function updatePark(dt, t) {
   // lâmpadas: pega encostando
   for (const b of PARK.bulbs) if (b.on) {
     b.g.position.y = Y + Math.sin(t * 3 + b.x) * 0.15; b.g.rotation.y += dt * 2;
-    if (!PARK.hide && Math.hypot(p.x - b.x, p.z - b.z) < 1.3) { b.on = false; b.taken = true; b.g.visible = false; PARK.carry++; sfx('coin'); toast(`💡 Pegou uma lâmpada! Leve até o ⚡ gerador (${PARK.placed + PARK.carry}/6)`); }
+    if (!PARK.hide && Math.hypot(p.x - b.x, p.z - b.z) < 1.3) { b.on = false; b.taken = true; b.g.visible = false; PARK.carry++; sfx('coin'); if (PARK.mirror) netParkEvent('b' + PARK.bulbs.indexOf(b)); toast(`💡 Pegou uma lâmpada! Leve até o ⚡ gerador (${PARK.placed + PARK.carry}/6)`); }
   }
   // slime do Glub
   for (const s of PARK.slime) if (s.life > 0) { s.life -= dt; s.m.material.opacity = Math.min(0.55, s.life * 0.2); if (s.life <= 0) s.m.visible = false; else if (!PARK.hide && Math.hypot(p.x - s.m.position.x, p.z - s.m.position.z) < 1.3) PARK.slowT = 0.6; }
   // os monstrinhos
   const moving = PARK.moving && !PARK.hide && !PARK.ride;
+  // todos os jogadores no parque (online também): o monstrinho vai atrás do mais perto que não está escondido
+  const targets = [{ x: p.x, z: p.z, me: true, hid: !!(PARK.hide || PARK.ride), mv: moving }];
+  if (NET.on) for (const r of netParkRemotes()) targets.push({ x: r.pos.x, z: r.pos.z, me: false, hid: r.d.ph === 1, mv: (r.d.s || 0) > 0.5, name: r.name });
   for (const m of PARK.monsters) {
     m.t += dt;
     const dx = p.x - m.pos.x, dz = p.z - m.pos.z, d = Math.hypot(dx, dz);
-    const canSense = !PARK.hide && (d < m.see || (m.hear && moving && d < m.hear));
-    if (!m.chase && canSense && m.rest <= 0) { m.chase = true; m.chaseT = 0; tone(m.kind === 'faisca' ? 900 : 300, 0.25, 'square', 0.05); toast(`${m.icon} O ${m.name} te viu! CORRE ou se esconde!`); }
-    if (m.chase) { m.chaseT += dt; if (PARK.hide || d > m.see * 2.2 + 6 || (m.kind === 'faisca' && m.chaseT > 3.5)) { m.chase = false; m.rest = m.kind === 'faisca' ? 4 : 2; m.target = null; } }
+    let sp = 0, tx = m.pos.x, tz = m.pos.z;
+    if (PARK.mirror) {
+      if (m.tx !== undefined) { const k2 = Math.min(1, dt * 6), ox = m.pos.x, oz = m.pos.z; m.pos.x += (m.tx - m.pos.x) * k2; m.pos.z += (m.tz - m.pos.z) * k2; m.heading = angLerp(m.heading, m.th, k2); sp = Math.hypot(m.pos.x - ox, m.pos.z - oz) / Math.max(dt, 1e-3); }
+    } else {
+    let tg = null, td = 1e9;
+    for (const q of targets) { if (q.hid) continue; const qd = Math.hypot(q.x - m.pos.x, q.z - m.pos.z); if ((qd < m.see || (m.hear && q.mv && qd < m.hear)) && qd < td) { tg = q; td = qd; } }
+    if (!m.chase && tg && m.rest <= 0) { m.chase = true; m.chaseT = 0; m.prey = tg; if (tg.me) { tone(m.kind === 'faisca' ? 900 : 300, 0.25, 'square', 0.05); toast(`${m.icon} O ${m.name} te viu! CORRE ou se esconde!`); } else toast(`${m.icon} O ${m.name} está atrás de ${tg.name}!`); }
+    let prey = null; if (m.chase) { let pd = 1e9; for (const q of targets) { if (q.hid) continue; const qd = Math.hypot(q.x - m.pos.x, q.z - m.pos.z); if (qd < pd) { pd = qd; prey = q; } } }
+    if (m.chase) { m.chaseT += dt; const pd = prey ? Math.hypot(prey.x - m.pos.x, prey.z - m.pos.z) : 1e9; if (!prey || pd > m.see * 2.2 + 6 || (m.kind === 'faisca' && m.chaseT > 3.5)) { m.chase = false; m.rest = m.kind === 'faisca' ? 4 : 2; m.target = null; } }
     if (m.rest > 0) m.rest -= dt;
-    let tx, tz, sp;
-    if (m.chase) { tx = p.x; tz = p.z; sp = m.run; }
+    if (m.chase && prey) { tx = prey.x; tz = prey.z; sp = m.run; }
     else {
       if (!m.target || Math.hypot(m.target[0] - m.pos.x, m.target[1] - m.pos.z) < 1.5) {
         if (m.kind === 'faisca') { const a = (m.t * 0.15) % (Math.PI * 2) + Math.PI / 3; m.target = [Math.cos(a) * 36, Math.sin(a) * 36]; }
@@ -7903,13 +7920,14 @@ function updatePark(dt, t) {
     const ex = tx - m.pos.x, ez = tz - m.pos.z, ed = Math.hypot(ex, ez) || 1;
     if (sp > 0) { m.pos.x += ex / ed * sp * dt; m.pos.z += ez / ed * sp * dt; m.heading = angLerp(m.heading, Math.atan2(ex, ez), Math.min(1, dt * 6)); }
     m.pos.x = clamp(m.pos.x, -53, 53); m.pos.z = clamp(m.pos.z, -53, 53);
+    }
     // jeito de cada um
     const k = m.kind, step = sp > 0 ? Math.sin(m.t * (sp > 3 ? 12 : 7)) : 0;
     let yy = 0;
     if (k === 'rubi') { yy = Math.abs(step) * 0.25; m.parts.ant.forEach((a, i) => { a.rotation.z = Math.sin(m.t * 6 + i) * 0.25; }); m.parts.feet[0].position.z = 0.2 + step * 0.3; m.parts.feet[1].position.z = 0.2 - step * 0.3; }
     else if (k === 'mola') { const s = m.chase ? 1.6 + Math.sin(m.t * 4) * 0.2 : 1 + Math.sin(m.t * 2) * 0.12; m.parts.neck.scale.y = s; m.parts.head.rotation.y = m.chase ? 0 : Math.sin(m.t * 0.9) * 0.9; yy = Math.abs(step) * 0.15; }
     else if (k === 'glub') { m.body.scale.set(1 + Math.sin(m.t * 5) * 0.06, 1 - Math.sin(m.t * 5) * 0.08, 1); m.slimeT -= dt; if (m.slimeT <= 0 && sp > 0) { m.slimeT = 1.2; const s = PARK.slime.find(q => q.life <= 0) || PARK.slime[0]; s.life = 9; s.m.visible = true; s.m.material.opacity = 0.55; s.m.position.set(m.pos.x, Y + 0.04, m.pos.z); } }
-    else if (k === 'tinta') { yy = 0.6 + Math.sin(m.t * 2) * 0.35; m.parts.tent.forEach((tg, i) => { tg.rotation.y = Math.sin(m.t * 3 + i) * 0.3; }); m.warpT -= dt; if (m.warpT <= 0 && !m.chase) { m.warpT = 12 + Math.random() * 6; poof(m.g.position, '#ff3fa8', 10); const b = PARK.bulbs.find(q => q.on) || { x: m.home[0], z: m.home[1] }; m.pos.set(clamp(b.x + 6, -50, 50), Y, clamp(b.z - 6, -50, 50)); poof({ x: m.pos.x, y: Y + 2, z: m.pos.z }, '#ff3fa8', 10); } }
+    else if (k === 'tinta') { yy = 0.6 + Math.sin(m.t * 2) * 0.35; m.parts.tent.forEach((tg, i) => { tg.rotation.y = Math.sin(m.t * 3 + i) * 0.3; }); m.warpT -= dt; if (m.warpT <= 0 && !m.chase && !PARK.mirror) { m.warpT = 12 + Math.random() * 6; poof(m.g.position, '#ff3fa8', 10); const b = PARK.bulbs.find(q => q.on) || { x: m.home[0], z: m.home[1] }; m.pos.set(clamp(b.x + 6, -50, 50), Y, clamp(b.z - 6, -50, 50)); poof({ x: m.pos.x, y: Y + 2, z: m.pos.z }, '#ff3fa8', 10); } }
     else if (k === 'faisca') { m.parts.legs.forEach((lg, i) => { lg.rotation.z = (i % 2 ? 1 : -1) * step * 0.7; }); yy = Math.abs(step) * 0.2; }
     m.g.position.set(m.pos.x, Y + yy, m.pos.z); m.g.rotation.y = m.heading;
     if (!PARK.hide && !PARK.ride && d < m.catchR && Math.abs(p.y - Y) < 2.5) { parkCaught(m); break; }
@@ -9048,6 +9066,7 @@ function netPayload() {
     a: NET.atk || 0, sw: swimming ? 1 : 0, f: heldFood ? heldFood.icon : '', sr: v && v.sirenOn ? 1 : 0, hn: player.hornN || 0,
     so: NET.so || '', sa: NET.sa || '',
     pg: player.passenger ? player.passenger.id : '', rc: NET.rc || '', rj: NET.rj || 0, rp: race && race.online ? NET.rp || 0 : 0, rf: NET.rf || '', bb: NET.bb || '', zh: NET.zh || '', cg: NET.cg || '', cl: NET.cl || '',
+    pk: netParkState(), pe: NET.pe || '', ph: PARK.on && (PARK.hide || PARK.ride) ? 1 : 0,
     pt: myPet && myPet.rig.group.visible && !v && !player.passenger ? `${save.pet}|${save.petColor || PET_DEFAULT_COLOR[save.pet]}|${(save.petName || 'Pet').slice(0, 12)}` : '',
   };
   if (NET.host) {
@@ -9092,7 +9111,7 @@ function netJoin(code, host) {
   NET.bb = ''; NET.bTop = null; POL.ball.heldBy = null;
   NET.so = ''; NET.sa = ''; NET.soPending = null;
   NET.rc = ''; NET.rj = 0; NET.rf = ''; NET.rp = 0;
-  NET.zh = ''; NET.zhN = 0; NET.zhList = []; NET.zGone = new Set(); NET.cg = ''; NET.cgN = 0; NET.cgList = []; NET.coinVer = 1; NET.coinSent = 0; NET.coinsFromHost = false; NET.cl = ''; NET.clTop = null;
+  NET.zh = ''; NET.zhN = 0; NET.zhList = []; NET.pe = ''; NET.peN = 0; NET.peList = []; NET.zGone = new Set(); NET.cg = ''; NET.cgN = 0; NET.cgList = []; NET.coinVer = 1; NET.coinSent = 0; NET.coinsFromHost = false; NET.cl = ''; NET.clTop = null;
   NET.vBase = vehicles.length; NET.it = false; NET.tg = 0; NET.tagN = 0; NET.swept = {}; NET.srvT = 0;
   netSend();
   try {
@@ -9171,7 +9190,7 @@ function updateNet(dt) {
       NET.remotes.set(id, r);
       // eventos que aconteceram antes de a gente se ver não são repetidos
       const maxSeq = (str) => typeof str === 'string' && str ? Math.max(0, ...str.split(',').map(e => +e.split(':')[0])) : 0;
-      r.zhSeen = maxSeq(d.zh); r.cgSeen = maxSeq(d.cg);
+      r.zhSeen = maxSeq(d.zh); r.cgSeen = maxSeq(d.cg); r.peSeen = maxSeq(d.pe);
       toast(`👋 ${r.name} entrou na Vila!`); sfx('yay');
       if (!NET.todSynced && d.host && typeof d.d === 'number') { timeOfDay = d.d; NET.todSynced = true; }
     }
@@ -9242,10 +9261,65 @@ function updateNet(dt) {
   netRaceTick();
   netBallSync();
   netCellSync();
+  netParkTick(dt);
   if (NET.host) netHostEvents();
   NET.badge.innerHTML = `🌐 Sala <b>${NET.code}</b> · ${NET.remotes.size + 1} ${NET.remotes.size ? 'jogadores' : 'jogador'}` + (NET.it ? ' · 🏃 <b>Você é o pegador!</b>' : '');
 }
 // ---- mesmo céu e mesmo trânsito para todos (quem criou a sala manda)
+// ---- 🎡 Parque Colorido online: quem está no parque com o menor código cuida dos monstrinhos e das lâmpadas ----
+function netParkRemotes() { const a = []; if (NET.on) for (const r of NET.remotes.values()) if (r.d && parkWorld(r.pos.y) === 2) a.push(r); return a; }
+function netParkLeader() { // null = eu mando; senão, o amigo que manda
+  if (!NET.on || !PARK.on) return null;
+  let best = null; for (const r of netParkRemotes()) if (r.id < NET.id && (!best || r.id < best.id)) best = r;
+  return best;
+}
+function netParkEvent(item) { if (NET.on) netEventPush('peList', 'pe', 'peN', item); }
+// o estado do parque que o líder manda (fase, tempo, lâmpadas e monstrinhos)
+function netParkState() {
+  if (!PARK.on || !PARK.arrived || netParkLeader()) return '';
+  const ph = PARK.phase === 'night' ? 'n' : 'd';
+  const bl = PARK.bulbs.map(b => `${b.x},${b.z},${b.on ? 1 : 0}`).join(';');
+  const mo = PARK.monsters.map(m => `${m.pos.x.toFixed(1)},${m.pos.z.toFixed(1)},${m.heading.toFixed(2)},${m.chase ? 1 : 0}`).join(';');
+  return `${ph}|${Math.floor(PARK.t)}|${PARK.placed || 0}|${PARK.night || 0}|${bl}|${mo}`;
+}
+// quem manda recebe os eventos dos amigos no parque
+function netParkEvents() {
+  for (const r of netParkRemotes()) {
+    const d = r.d; if (typeof d.pe !== 'string' || !d.pe) continue;
+    for (const a of d.pe.split(',').map(e => e.split(':'))) {
+      if (!(+a[0] > (r.peSeen || 0))) continue; r.peSeen = +a[0];
+      const ev = a[1] || '';
+      if (ev === 'n' && PARK.phase !== 'night') { parkStartNight(); toast(`🌙 ${r.name} começou a noite no parque!`); }
+      else if (ev[0] === 'b') { const b = PARK.bulbs[+ev.slice(1)]; if (b) { b.on = false; b.g.visible = false; } }
+      else if (ev[0] === 'r') { for (const i of ev.slice(1).split('.')) { const b = PARK.bulbs[+i]; if (b && !b.taken) { b.on = true; b.g.visible = PARK.phase === 'night'; } } }
+      else if (ev[0] === 'g' && PARK.phase === 'night') { parkPlace(+ev.slice(1), r.name); }
+    }
+  }
+}
+// quem não manda copia o parque do líder
+function netParkMirror(dt, L) {
+  const s = L.d && L.d.pk; if (typeof s !== 'string' || !s) return false;
+  const [ph, tt, placed, night, bl, mo] = s.split('|');
+  PARK.mirror = true;
+  if (ph === 'n' && (PARK.phase !== 'night' || +night !== PARK.nightSeen)) { PARK.nightSeen = +night; parkStartNight(true); }
+  if (ph === 'd' && PARK.phase === 'night') { if (+placed >= 6) { PARK.placed = 6; PARK.gen.sockets.forEach(so => so.material.color.set('#fff36a')); parkWin(); } else parkSetPhase('day'); }
+  PARK.t = +tt;
+  if (PARK.phase === 'night') {
+    if (+placed !== PARK.placedSeen) { PARK.placedSeen = +placed; PARK.placed = Math.max(+placed, 0); PARK.gen.sockets.forEach((so, i) => so.material.color.set(i < PARK.placed ? '#fff36a' : '#4a4a3a')); }
+    (bl || '').split(';').forEach((e, i) => { const b = PARK.bulbs[i]; if (!b || !e) return; const [x, z, on] = e.split(',').map(Number); if (b.taken) return; b.x = x; b.z = z; b.on = on === 1; b.g.position.x = x; b.g.position.z = z; b.g.visible = b.on; });
+    (mo || '').split(';').forEach((e, i) => { const m = PARK.monsters[i]; if (!m || !e) return; const [x, z, h, c] = e.split(',').map(Number); m.tx = x; m.tz = z; m.th = h; if (c && !m.chase && Math.hypot(player.pos.x - x, player.pos.z - z) < 14) toast(`${m.icon} O ${m.name} está correndo atrás de alguém!`); m.chase = c === 1; });
+  }
+  return true;
+}
+function netParkTick(dt) {
+  if (!NET.on) return;
+  // amigo escondido na caixa ou andando no brinquedo
+  for (const r of netParkRemotes()) if (r.d.ph === 1 && r.rig) r.rig.group.visible = false;
+  if (!PARK.on || !PARK.arrived) { PARK.mirror = false; return; }
+  const L = netParkLeader();
+  if (L) { if (!netParkMirror(dt, L)) PARK.mirror = false; for (const r of netParkRemotes()) if (typeof r.d.pe === 'string' && r.d.pe) r.peSeen = Math.max(r.peSeen || 0, ...r.d.pe.split(',').map(e => +e.split(':')[0])); } // quem não manda só marca os eventos como vistos
+  else { if (PARK.mirror) { PARK.mirror = false; } netParkEvents(); }
+}
 function netHost() {
   for (const r of NET.remotes.values()) if (r.d && r.d.host) return r;
   return null;

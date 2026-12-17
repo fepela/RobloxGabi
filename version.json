@@ -1,6 +1,6 @@
 {
-  "v": 69,
-  "date": "16/12/2026",
-  "news": "Novo: Parque Colorido na praia, com brinquedos e os Monstrinhos Coloridos à noite",
+  "v": 70,
+  "date": "17/12/2026",
+  "news": "Parque Colorido no modo online: a mesma noite e os mesmos monstrinhos para todos",
   "files": ["index.html", "game.js", "style.css", "sw.js", "manifest.json", "version.json", "lib/three.module.min.js", "lib/THREE-LICENSE", "icons/icon-192.png", "icons/icon-512.png"]
 }
