@@ -1560,11 +1560,12 @@ function updateSky(dt, f, a) {
   scene.background.copy(bottom); scene.fog.color.copy(bottom);
   skyDome.position.copy(camera.position);
   stars.position.copy(camera.position);
+  skyDome.visible = stars.visible = sunSprite.visible = moonSprite.visible = !PARK.on; // no parque o céu é a cúpula dele
   stars.material.opacity = Math.max(0, night - 0.3) * 1.3;
   const dir = new THREE.Vector3(Math.cos(a), Math.sin(a), 0.35).normalize();
   sunSprite.position.copy(camera.position).addScaledVector(dir, 400);
   moonSprite.position.copy(camera.position).addScaledVector(dir, -400);
-  sunSprite.visible = dir.y > -0.1; moonSprite.visible = -dir.y > -0.1;
+  sunSprite.visible = !PARK.on && dir.y > -0.1; moonSprite.visible = !PARK.on && -dir.y > -0.1;
   cloudMat.emissive.setScalar(0.12 + 0.3 * f);
   cloudMat.color.setScalar(0.4 + 0.6 * f);
   for (const c of clouds) {
@@ -4408,7 +4409,7 @@ const PARK = { y: 420, on: false, arrived: false, phase: 'off', g: null, monster
   PARK.S = S; PARK.C = C;
   // céu próprio (cúpula): azul de dia, roxo com estrelas à noite
   const skyDay = canvasTex(64, 256, (c) => { const gr = c.createLinearGradient(0, 0, 0, 256); gr.addColorStop(0, '#5aa8ff'); gr.addColorStop(0.55, '#bfe4ff'); gr.addColorStop(1, '#ffe8c8'); c.fillStyle = gr; c.fillRect(0, 0, 64, 256); });
-  const skyNight = canvasTex(512, 256, (c) => { const gr = c.createLinearGradient(0, 0, 0, 256); gr.addColorStop(0, '#07051a'); gr.addColorStop(0.6, '#1d1240'); gr.addColorStop(1, '#3a1a5a'); c.fillStyle = gr; c.fillRect(0, 0, 512, 256); c.fillStyle = '#fff'; for (let i = 0; i < 260; i++) { const x = (i * 197) % 512, y = (i * 89) % 150; c.fillRect(x, y, i % 9 ? 1 : 2, i % 9 ? 1 : 2); } c.fillStyle = '#fff6d0'; c.beginPath(); c.arc(400, 50, 16, 0, 7); c.fill(); c.fillStyle = '#1d1240'; c.beginPath(); c.arc(408, 45, 14, 0, 7); c.fill(); });
+  const skyNight = canvasTex(2048, 1024, (c) => { const gr = c.createLinearGradient(0, 0, 0, 1024); gr.addColorStop(0, '#07051a'); gr.addColorStop(0.6, '#1d1240'); gr.addColorStop(1, '#3a1a5a'); c.fillStyle = gr; c.fillRect(0, 0, 2048, 1024); for (let i = 0; i < 500; i++) { const x = (i * 797) % 2048, y = (i * 389) % 520, r = i % 11 ? 0.8 : 1.6; c.fillStyle = i % 7 ? '#ffffffcc' : '#fff6c0'; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); } c.fillStyle = '#fff6d0'; c.beginPath(); c.arc(1600, 200, 40, 0, 7); c.fill(); c.fillStyle = '#150e34'; c.beginPath(); c.arc(1620, 188, 36, 0, 7); c.fill(); });
   const dome = new THREE.Mesh(new THREE.SphereGeometry(140, 24, 16), new THREE.MeshBasicMaterial({ map: skyDay, side: THREE.BackSide, fog: false })); dome.position.set(0, Y, 0); g.add(dome);
   PARK.dome = dome; PARK.skyDay = skyDay; PARK.skyNight = skyNight;
   // chão: grama com caminhos de lajotas coloridas
@@ -4508,6 +4509,35 @@ const PARK = { y: 420, on: false, arrived: false, phase: 'off', g: null, monster
   PARK.spawn = { x: 0, z: 46 };
 }
 
+
+// 🔥 Noite 2: o incêndio — fogos, armários vermelhos com extintores e o extintor na mão
+{
+  const g = PARK.g, Y = PARK.y; PARK.fires = []; PARK.cabs = [];
+  PARK.fireSpots = [[-30, -19.5], [-14, -35.5], [8, 37.5], [-26, 12.5], [24, -21.5], [19, 22], [-36, 6.5], [38, -4], [16, 46], [-46, 31], [0, -7]];
+  const flameM = [new THREE.MeshBasicMaterial({ color: '#ff5a1a', transparent: true, opacity: 0.9 }), new THREE.MeshBasicMaterial({ color: '#ffb020', transparent: true, opacity: 0.9 }), new THREE.MeshBasicMaterial({ color: '#fff27a', transparent: true, opacity: 0.85 })];
+  for (let i = 0; i < 6; i++) {
+    const fg = new THREE.Group(); fg.visible = false; g.add(fg); const flames = [];
+    for (let k = 0; k < 7; k++) { const a = k / 7 * Math.PI * 2, r = k ? 0.7 : 0; const f = new THREE.Mesh(new THREE.ConeGeometry(0.45 - (k % 3) * 0.08, 1.8, 7), flameM[k % 3]); f.position.set(Math.cos(a) * r, 0.9, Math.sin(a) * r); fg.add(f); flames.push({ m: f, ph: k * 1.3, s: k ? 0.8 : 1.3 }); }
+    const glow = new THREE.Mesh(new THREE.CircleGeometry(1.8, 16), new THREE.MeshBasicMaterial({ color: '#ff7a1a', transparent: true, opacity: 0.35, depthWrite: false })); glow.rotation.x = -Math.PI / 2; glow.position.y = 0.05; fg.add(glow);
+    const smoke = []; for (let k = 0; k < 4; k++) { const sm = new THREE.Mesh(new THREE.SphereGeometry(0.5, 8, 6), new THREE.MeshBasicMaterial({ color: '#4a4a50', transparent: true, opacity: 0.4, depthWrite: false })); fg.add(sm); smoke.push(sm); }
+    PARK.fires.push({ g: fg, flames, smoke, glow, x: 0, z: 0, hp: 0 });
+  }
+  // armários vermelhos com extintor
+  for (const [cx, cz, ry] of [[5, -3.5, 0], [-40, -6, Math.PI / 2], [40, 30, -Math.PI / 2], [-6, 50, Math.PI]]) {
+    const cg = new THREE.Group(); cg.position.set(cx, Y, cz); cg.rotation.y = ry; g.add(cg);
+    box(1.3, 2.2, 0.7, '#d0201a', 0, 1.1, 0, cg); box(1.1, 1.6, 0.06, '#f4f6f8', 0, 1.3, 0.36, cg, false);
+    const ex = new THREE.Group(); ex.position.set(0, 0.7, 0.42); cg.add(ex);
+    PARK.C(0.22, 0.22, 0.9, '#e0201a', 0, 0.45, 0, ex, 12); PARK.C(0.1, 0.1, 0.2, '#222', 0, 1.0, 0, ex, 8); box(0.35, 0.06, 0.06, '#222', 0.15, 1.08, 0, ex, false);
+    const s = addSign('EXTINTOR', 0, 2.55, 0.36, 0, 1.7, '#d0201a', '#fff', '🧯'); scene.remove(s); cg.add(s);
+    colliders.push({ minX: cx - 0.8, maxX: cx + 0.8, minZ: cz - 0.8, maxZ: cz + 0.8, minY: Y - 3, maxY: Y + 4 });
+    PARK.cabs.push({ x: cx, z: cz });
+  }
+  // extintor na mão
+  const hand = new THREE.Group(); hand.visible = false; PARK.C(0.2, 0.2, 0.8, '#e0201a', 0, -0.9, 0.15, hand, 12); PARK.C(0.08, 0.08, 0.18, '#222', 0, -0.42, 0.15, hand, 8); const hose = box(0.08, 0.08, 0.55, '#222', 0, -0.4, 0.45, hand, false); hose.rotation.x = 0.3;
+  PARK.extHand = hand;
+  // espuma do extintor (bolinhas brancas que voam até o fogo)
+  PARK.foam = []; for (let i = 0; i < 24; i++) { const f = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 6), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.9 })); f.visible = false; g.add(f); PARK.foam.push({ m: f, life: 0, v: new THREE.Vector3() }); }
+}
 // os Monstrinhos Coloridos (desenhados pela gente, aprovados pelo Gabi)
 function parkEye(p, x, y, z, s, iris) {
   const S = PARK.S; S(s, '#ffffff', x, y, z, p); S(s * 0.55, iris, x, y, z + s * 0.86, p, 1, 1, 0.35); S(s * 0.3, '#111111', x, y, z + s * 1.0, p, 1, 1, 0.3); S(s * 0.11, '#ffffff', x + s * 0.15, y + s * 0.15, z + s * 1.08, p);
@@ -4939,7 +4969,7 @@ const STICKERS = [
   ['festa', '🥳', 'Festeiro', 'candles', 1], ['festa5', '🎂', 'Rei da festa', 'candles', 5],
   ['ovos', '🥚', 'Catador de ovos', 'egg', 10], ['leite', '🥛', 'Leiteiro', 'milk', 3], ['bichos', '🐄', 'Amigo dos bichos', 'farmpet', 15],
   ['lavar', '🫧', 'Carro brilhando', 'wash', 3], ['pintar', '🎨', 'Artista', 'paint', 5],
-  ['voo', '🤸', 'Voo livre (de brincadeira!)', 'fly_npc', 10], ['portal', '🌀', 'Portal secreto', 'prison', 1], ['banheiro', '🚽', 'Fugiu do banheiro', 'prison_bath', 1], ['caverna', '🏜️', 'Atravessou a caverna', 'prison_cave', 1], ['chefe', '🍳', 'Venceu o Chef Panelão', 'prison_boss', 1], ['fuga2', '🚁', 'Fugiu da Prisão dos Animadinhos', 'prison_win', 1], ['parque', '🎡', 'Visitou o Parque Colorido', 'park', 1], ['luzes', '💡', 'Salvou o Parque Colorido', 'park_win', 1],
+  ['voo', '🤸', 'Voo livre (de brincadeira!)', 'fly_npc', 10], ['portal', '🌀', 'Portal secreto', 'prison', 1], ['banheiro', '🚽', 'Fugiu do banheiro', 'prison_bath', 1], ['caverna', '🏜️', 'Atravessou a caverna', 'prison_cave', 1], ['chefe', '🍳', 'Venceu o Chef Panelão', 'prison_boss', 1], ['fuga2', '🚁', 'Fugiu da Prisão dos Animadinhos', 'prison_win', 1], ['parque', '🎡', 'Visitou o Parque Colorido', 'park', 1], ['luzes', '💡', 'Salvou o Parque Colorido', 'park_win', 1], ['bombeiro', '🧯', 'Apagou o incêndio do parque', 'park_fire', 1],
   ['fabrica', '🏭', 'Dono de fábrica', 'factory', 1], ['ajudante', '👷', 'Chefe de equipe', 'factory_hire', 3],
   ['squish100', '🧸', 'Vendedor de squish', 'squish_sell', 100], ['maquina', '✨', 'Máquina nova', 'factory_up', 1],
   ['cela', '🔒', 'Trancado na cela', 'cell', 1], ['fuga', '🕳️', 'Grande fuga', 'escape', 3],
@@ -7764,7 +7794,7 @@ function enterPark() {
 function exitPark() {
   if (!PARK.on) return;
   prisFade(() => {
-    parkStopRide(); parkSetPhase('off');
+    parkStopRide(); parkExt(false); parkSetPhase('off');
     PARK.on = false; PARK.arrived = false; PARK.g.visible = false; tagHud.style.display = 'none';
     if (prisUI) prisUI.style.display = 'none';
     player.pos.set(PARK.portal.x, 0, PARK.portal.z - 3); player.vy = 0; player.heading = Math.PI; camYaw = 0;
@@ -7777,21 +7807,53 @@ function parkSetPhase(ph) {
   PARK.dome.material.map = night ? PARK.skyNight : PARK.skyDay; PARK.dome.material.needsUpdate = true;
   PARK.lampM.emissive.set(night ? '#000000' : '#fff0a0'); PARK.lampM.color.set(night ? '#5a5a50' : '#fff6c0');
   for (const m of PARK.monsters) m.g.visible = night;
-  for (const b of PARK.bulbs) { b.g.visible = night && b.on; }
+  for (const b of PARK.bulbs) { b.g.visible = night && b.on && PARK.nightN !== 2; }
+  for (const f of PARK.fires) f.g.visible = night && PARK.nightN === 2 && f.hp > 0;
+  if (ph !== 'night') { parkExt(false); }
   if (ph !== 'night') for (const s of PARK.slime) { s.life = 0; s.m.visible = false; }
 }
-function parkStartNight(mirror = false) {
-  if (!mirror && netParkLeader()) { netParkEvent('n'); toast('🌙 Chamando a noite para todo mundo...'); return; }
-  parkStopRide(); parkHide(false); if (prisUI) prisUI.style.display = 'none';
+// escolher a noite (capítulo)
+function parkChooseNight() {
+  const un = save.parkNight || 1;
+  prisOverlay('🌙 QUAL NOITE?', 'Escolha a aventura. Salve o parque para liberar a próxima!', [
+    ['💡 Noite 1: As Luzes', () => parkStartNight(false, 1)],
+    [un >= 2 ? '🔥 Noite 2: O Incêndio' : '🔒 Noite 2: O Incêndio', () => { if (un >= 2) parkStartNight(false, 2); else toast('🔒 Salve o parque na Noite 1 para liberar o Incêndio!'); }],
+    ['🎠 Agora não', () => {}, 'alt']]);
+}
+// 🧯 extintor na mão
+function parkExt(on) {
+  if (on) { PARK.ext = { charge: 100 }; if (PARK.extHand.parent !== player.rig.armR) player.rig.armR.add(PARK.extHand); PARK.extHand.visible = true; }
+  else { PARK.ext = null; PARK.extHand.visible = false; }
+}
+function parkSpray(f) {
+  if (!PARK.ext || PARK.ext.charge <= 0) { toast('🧯 O extintor acabou! Recarregue no armário vermelho'); return; }
+  PARK.ext.charge = Math.max(0, PARK.ext.charge - 20); PARK.sprayT = 0.9; PARK.sprayAt = f;
+  player.heading = Math.atan2(f.x - player.pos.x, f.z - player.pos.z); tone(900, 0.5, 'sawtooth', 0.03, 0, 300);
+  const dmg = 34; f.hp = Math.max(0, f.hp - dmg); if (PARK.mirror) netParkEvent('x' + PARK.fires.indexOf(f) + '.' + dmg);
+  parkFireCheck(f);
+}
+function parkFireCheck(f, who) {
+  if (f.hp <= 0 && f.g.visible) { f.g.visible = false; poof({ x: f.x, y: PARK.y + 1, z: f.z }, '#ffffff', 18); sfx('buy');
+    const left = PARK.fires.filter(q => q.hp > 0).length;
+    if (left === 0) { if (!PARK.mirror) parkWin(); } else toast(`🧯 ${who ? who + ' apagou um fogo! ' : 'Fogo apagado! '}Faltam ${left} 🔥`); }
+}
+function parkStartNight(mirror = false, n) {
+  n = n || PARK.nightN || 1;
+  if (!mirror && netParkLeader()) { netParkEvent('n' + n); toast('🌙 Chamando a noite para todo mundo...'); return; }
+  PARK.nightN = n; PARK.spdK = n === 2 ? 1.15 : 1;
+  parkStopRide(); parkHide(false); parkExt(false); if (prisUI) prisUI.style.display = 'none';
+  if (n === 2) { const sp = PARK.fireSpots.slice().sort(() => Math.random() - 0.5); PARK.fires.forEach((f, i) => { if (!mirror) { f.x = sp[i][0]; f.z = sp[i][1]; } f.hp = 100; f.g.position.set(f.x, PARK.y, f.z); }); }
+  else PARK.fires.forEach(f => { f.hp = 0; });
   parkSetPhase('night'); PARK.t = 0; PARK.carry = 0; PARK.placed = 0; PARK.placedSeen = -1; PARK.slowT = 0;
   if (!mirror) PARK.night = (PARK.night || 0) + 1;
   PARK.gen.sockets.forEach(s => s.material.color.set('#4a4a3a'));
   const spots = PARK.bulbSpots.slice().sort(() => Math.random() - 0.5);
-  PARK.bulbs.forEach((b, i) => { b.on = true; b.taken = false; if (!mirror) { b.x = spots[i][0]; b.z = spots[i][1]; } b.g.position.set(b.x, PARK.y, b.z); b.g.visible = true; });
+  PARK.bulbs.forEach((b, i) => { b.on = n === 1; b.taken = false; if (!mirror) { b.x = spots[i][0]; b.z = spots[i][1]; } b.g.position.set(b.x, PARK.y, b.z); b.g.visible = n === 1; });
   PARK.monsters.forEach(m => { m.pos.set(m.home[0], PARK.y, m.home[1]); m.chase = false; m.target = null; m.rest = 2 + Math.random() * 2; m.g.position.copy(m.pos); });
   player.pos.set(PARK.spawn.x, PARK.y + 0.1, PARK.spawn.z); camYaw = 0;
   tone(220, 0.8, 'sawtooth', 0.06, 0, 80); tone(160, 1.0, 'square', 0.05, 0.3, 60);
-  toast('🌙 As luzes apagaram! Ache as 6 💡 lâmpadas e traga para o ⚡ gerador. Esconda-se nas 📦 caixas!');
+  if (n === 2) { tone(120, 1.2, 'sawtooth', 0.06, 0, 300); toast('🔥 FOGO NO PARQUE! Pegue um 🧯 extintor no armário vermelho e apague os 6 fogos. Cuidado com os monstrinhos!'); }
+  else toast('🌙 As luzes apagaram! Ache as 6 💡 lâmpadas e traga para o ⚡ gerador. Esconda-se nas 📦 caixas!');
 }
 function parkCaught(m) {
   parkHide(false); PARK.carry = 0; // as lâmpadas que estavam na mão voltam para os lugares
@@ -7800,7 +7862,7 @@ function parkCaught(m) {
   player.pos.set(PARK.spawn.x, PARK.y + 0.1, PARK.spawn.z); player.vy = 0;
   for (const o of PARK.monsters) { o.chase = false; o.target = null; o.pos.set(o.home[0], PARK.y, o.home[1]); o.rest = 3; }
   poof(player.pos, '#ff7ad9', 14); sfx('boing');
-  toast(`${m.icon} O ${m.name} te pegou! As lâmpadas da mão voltaram para o lugar. Tente de novo!`);
+  toast(PARK.nightN === 2 ? `${m.icon} O ${m.name} te pegou! Volte e continue apagando o fogo!` : `${m.icon} O ${m.name} te pegou! As lâmpadas da mão voltaram para o lugar. Tente de novo!`);
 }
 function parkPlace(k, who) {
   for (let i = 0; i < k && PARK.placed < 6; i++) { PARK.gen.sockets[PARK.placed].material.color.set('#fff36a'); PARK.placed++; }
@@ -7808,11 +7870,15 @@ function parkPlace(k, who) {
   if (PARK.placed >= 6) parkWin(); else toast(`⚡ ${who ? who + ' colocou lâmpada! ' : ''}${PARK.placed} de 6 lâmpadas no gerador! Faltam ${6 - PARK.placed}`);
 }
 function parkWin() {
-  parkSetPhase('day'); PARK.dayT = 999; sfx('yay'); save.coins += 60; persist(); updateHUD(); mission('park_win');
+  const n = PARK.nightN || 1, prize = n === 2 ? 80 : 60;
+  parkSetPhase('day'); PARK.dayT = 999; sfx('yay'); save.coins += prize; mission(n === 2 ? 'park_fire' : 'park_win');
+  const unlocked = n >= (save.parkNight || 1) && n < 2; if (unlocked) save.parkNight = n + 1;
+  persist(); updateHUD();
   if (typeof startFireworks === 'function') try { startFireworks(); } catch (e) {}
   const tm = `${Math.floor(PARK.t / 60)}:${String(Math.floor(PARK.t % 60)).padStart(2, '0')}`;
-  prisOverlay('💡 VOCÊ SALVOU<br>O PARQUE!', `As luzes voltaram e os Monstrinhos foram dormir!<br>Tempo: <b>${tm}</b> • +60 🪙`,
-    [['🌙 Jogar a noite de novo', parkStartNight], ['🎠 Continuar brincando', () => {}], ['🌀 Voltar para a Vila', exitPark, 'alt']]);
+  const txt = n === 2 ? 'Todos os fogos apagados! Você é o bombeiro do parque 🚒' : 'As luzes voltaram e os Monstrinhos foram dormir!';
+  prisOverlay(n === 2 ? '🧯 VOCÊ APAGOU<br>O INCÊNDIO!' : '💡 VOCÊ SALVOU<br>O PARQUE!', `${txt}<br>Tempo: <b>${tm}</b> • +${prize} 🪙${unlocked ? '<br>🔓 <b>Noite 2: O Incêndio</b> liberada!' : ''}`,
+    [['🌙 Escolher a noite', parkChooseNight], ['🎠 Continuar brincando', () => {}], ['🌀 Voltar para a Vila', exitPark, 'alt']]);
 }
 // 📦 esconder na caixa
 function parkHide(bx) {
@@ -7839,6 +7905,10 @@ function parkAction() {
   if (PARK.hide) return { icon: '📦', label: 'Sair da caixa', run: () => parkHide(false) };
   if (PARK.ride) return { icon: '🚪', label: 'Descer', run: () => { input.jump = true; } };
   const near = (o, r) => Math.hypot(p.x - o.x, p.z - o.z) < r;
+  if (PARK.phase === 'night' && PARK.nightN === 2) {
+    for (const c of PARK.cabs) if (near(c, 2.3)) return { icon: '🧯', label: PARK.ext ? 'Recarregar extintor' : 'Pegar extintor', run: () => { parkExt(true); sfx('click'); toast('🧯 Extintor cheio! Chegue perto do fogo e aperte para jogar espuma'); } };
+    if (PARK.ext) { let best = null, bd = 4.8; for (const f of PARK.fires) if (f.hp > 0) { const d = Math.hypot(p.x - f.x, p.z - f.z); if (d < bd) { bd = d; best = f; } } if (best) return { icon: '🧯', label: `Apagar o fogo (${Math.ceil(PARK.ext.charge / 20)})`, run: () => parkSpray(best) }; }
+  }
   if (PARK.phase === 'night') {
     for (const b of PARK.boxes) if (near(b, 2.4)) return { icon: '📦', label: 'Esconder na caixa', run: () => parkHide(b) };
     if (near(PARK.gen, 4) && PARK.carry > 0) return { icon: '💡', label: `Colocar ${PARK.carry} lâmpada${PARK.carry > 1 ? 's' : ''}`, run: () => {
@@ -7848,7 +7918,7 @@ function parkAction() {
     } };
     return null;
   }
-  if (near(PARK.gen, 4.5)) return { icon: '🌙', label: 'Começar a noite', run: parkStartNight };
+  if (near(PARK.gen, 4.5)) return { icon: '🌙', label: 'Começar a noite', run: parkChooseNight };
   { const c = PARK.carousel; if (near(c, 8.5) && !near(c, 1.5)) return { icon: '🎠', label: 'Andar no carrossel', run: () => {
     let best = 0, bd = 1e9; const w = new THREE.Vector3(); c.horses.forEach((h, i) => { h.body.getWorldPosition(w); const d = Math.hypot(w.x - p.x, w.z - p.z); if (d < bd) { bd = d; best = i; } });
     PARK.ride = { kind: 'carousel', i: best, t: 0 }; sfx('click'); toast('🎠 Uhuu! Pule para descer'); } }; }
@@ -7882,7 +7952,23 @@ function updatePark(dt, t) {
   }
   if (PARK.phase !== 'night') return;
   PARK.t += dt;
-  tagHud.style.display = 'block'; tagHud.textContent = `🌙 ${Math.floor(PARK.t / 60)}:${String(Math.floor(PARK.t % 60)).padStart(2, '0')} • 💡 ${PARK.placed}/6 no gerador${PARK.carry ? ` • na mão: ${PARK.carry}` : ''}`;
+  const clk = `${Math.floor(PARK.t / 60)}:${String(Math.floor(PARK.t % 60)).padStart(2, '0')}`;
+  tagHud.style.display = 'block';
+  if (PARK.nightN === 2) {
+    const left = PARK.fires.filter(f => f.hp > 0).length;
+    tagHud.textContent = `🔥 ${clk} • fogos: ${left} • ${PARK.ext ? `🧯 ${PARK.ext.charge}%` : '🧯 pegue um extintor!'}`;
+    for (const f of PARK.fires) if (f.hp > 0) {
+      const k = 0.35 + 0.65 * f.hp / 100;
+      f.flames.forEach(fl => { const w = 1 + Math.sin(t * 9 + fl.ph) * 0.18; fl.m.scale.set(k * fl.s, k * fl.s * w * (1.1 + Math.sin(t * 6 + fl.ph) * 0.2), k * fl.s); fl.m.position.y = 0.9 * k * fl.s * w; });
+      f.smoke.forEach((sm, i) => { const u = (t * 0.5 + i / 4) % 1; sm.position.set(Math.sin(i * 2 + t) * 0.4, 1.5 + u * 3.5 * k, Math.cos(i * 2) * 0.4); sm.scale.setScalar(0.6 + u * 1.4); sm.material.opacity = 0.45 * (1 - u); });
+      f.glow.material.opacity = 0.25 + Math.sin(t * 10) * 0.08;
+      const d = Math.hypot(p.x - f.x, p.z - f.z);
+      if (d < 1.4 * k + 0.3 && !PARK.hide && !PARK.ride) { const dx = (p.x - f.x) / (d || 1), dz = (p.z - f.z) / (d || 1); p.x = f.x + dx * 2.4; p.z = f.z + dz * 2.4; if (!PARK.hotT || PARK.hotT < t) { PARK.hotT = t + 3; tone(300, 0.2, 'square', 0.05); toast('🔥 Ai, quente! Use o 🧯 extintor de longe'); } }
+    }
+    // espuma voando até o fogo
+    if (PARK.sprayT > 0) { PARK.sprayT -= dt; const f = PARK.sprayAt; for (let i = 0; i < 2; i++) { const fo = PARK.foam.find(q => q.life <= 0); if (!fo || !f) break; fo.life = 0.6; fo.m.visible = true; fo.m.position.set(p.x + Math.sin(player.heading) * 0.8, PARK.y + 1.1, p.z + Math.cos(player.heading) * 0.8); fo.v.set((f.x - fo.m.position.x) / 0.6 + (Math.random() - 0.5) * 2, 0.5, (f.z - fo.m.position.z) / 0.6 + (Math.random() - 0.5) * 2); } }
+    for (const fo of PARK.foam) if (fo.life > 0) { fo.life -= dt; fo.m.position.addScaledVector(fo.v, dt); fo.m.scale.setScalar(1 + (0.6 - fo.life) * 2); if (fo.life <= 0) fo.m.visible = false; }
+  } else tagHud.textContent = `🌙 ${clk} • 💡 ${PARK.placed}/6 no gerador${PARK.carry ? ` • na mão: ${PARK.carry}` : ''}`;
   // lâmpadas: pega encostando
   for (const b of PARK.bulbs) if (b.on) {
     b.g.position.y = Y + Math.sin(t * 3 + b.x) * 0.15; b.g.rotation.y += dt * 2;
@@ -7908,14 +7994,14 @@ function updatePark(dt, t) {
     let prey = null; if (m.chase) { let pd = 1e9; for (const q of targets) { if (q.hid) continue; const qd = Math.hypot(q.x - m.pos.x, q.z - m.pos.z); if (qd < pd) { pd = qd; prey = q; } } }
     if (m.chase) { m.chaseT += dt; const pd = prey ? Math.hypot(prey.x - m.pos.x, prey.z - m.pos.z) : 1e9; if (!prey || pd > m.see * 2.2 + 6 || (m.kind === 'faisca' && m.chaseT > 3.5)) { m.chase = false; m.rest = m.kind === 'faisca' ? 4 : 2; m.target = null; } }
     if (m.rest > 0) m.rest -= dt;
-    if (m.chase && prey) { tx = prey.x; tz = prey.z; sp = m.run; }
+    if (m.chase && prey) { tx = prey.x; tz = prey.z; sp = m.run * (PARK.spdK || 1); }
     else {
       if (!m.target || Math.hypot(m.target[0] - m.pos.x, m.target[1] - m.pos.z) < 1.5) {
         if (m.kind === 'faisca') { const a = (m.t * 0.15) % (Math.PI * 2) + Math.PI / 3; m.target = [Math.cos(a) * 36, Math.sin(a) * 36]; }
         else m.target = [m.home[0] + (Math.random() - 0.5) * 34, m.home[1] + (Math.random() - 0.5) * 34];
         m.target[0] = clamp(m.target[0], -50, 50); m.target[1] = clamp(m.target[1], -50, 50);
       }
-      tx = m.target[0]; tz = m.target[1]; sp = m.rest > 0 ? 0 : m.walk;
+      tx = m.target[0]; tz = m.target[1]; sp = m.rest > 0 ? 0 : m.walk * (PARK.spdK || 1);
     }
     const ex = tx - m.pos.x, ez = tz - m.pos.z, ed = Math.hypot(ex, ez) || 1;
     if (sp > 0) { m.pos.x += ex / ed * sp * dt; m.pos.z += ez / ed * sp * dt; m.heading = angLerp(m.heading, Math.atan2(ex, ez), Math.min(1, dt * 6)); }
@@ -9280,7 +9366,8 @@ function netParkState() {
   const ph = PARK.phase === 'night' ? 'n' : 'd';
   const bl = PARK.bulbs.map(b => `${b.x},${b.z},${b.on ? 1 : 0}`).join(';');
   const mo = PARK.monsters.map(m => `${m.pos.x.toFixed(1)},${m.pos.z.toFixed(1)},${m.heading.toFixed(2)},${m.chase ? 1 : 0}`).join(';');
-  return `${ph}|${Math.floor(PARK.t)}|${PARK.placed || 0}|${PARK.night || 0}|${bl}|${mo}`;
+  const fh = PARK.fires.map(f => `${f.x},${f.z},${Math.round(f.hp)}`).join(';');
+  return `${ph}|${Math.floor(PARK.t)}|${PARK.placed || 0}|${PARK.night || 0}|${bl}|${mo}|${PARK.nightN || 1}|${fh}`;
 }
 // quem manda recebe os eventos dos amigos no parque
 function netParkEvents() {
@@ -9289,7 +9376,8 @@ function netParkEvents() {
     for (const a of d.pe.split(',').map(e => e.split(':'))) {
       if (!(+a[0] > (r.peSeen || 0))) continue; r.peSeen = +a[0];
       const ev = a[1] || '';
-      if (ev === 'n' && PARK.phase !== 'night') { parkStartNight(); toast(`🌙 ${r.name} começou a noite no parque!`); }
+      if (ev[0] === 'n' && PARK.phase !== 'night') { parkStartNight(false, +ev.slice(1) || 1); toast(`🌙 ${r.name} começou a noite no parque!`); }
+      else if (ev[0] === 'x' && PARK.phase === 'night') { const [fi, amt] = ev.slice(1).split('.').map(Number); const f = PARK.fires[fi]; if (f && f.hp > 0) { f.hp = Math.max(0, f.hp - amt); parkFireCheck(f, r.name); } }
       else if (ev[0] === 'b') { const b = PARK.bulbs[+ev.slice(1)]; if (b) { b.on = false; b.g.visible = false; } }
       else if (ev[0] === 'r') { for (const i of ev.slice(1).split('.')) { const b = PARK.bulbs[+i]; if (b && !b.taken) { b.on = true; b.g.visible = PARK.phase === 'night'; } } }
       else if (ev[0] === 'g' && PARK.phase === 'night') { parkPlace(+ev.slice(1), r.name); }
@@ -9299,14 +9387,15 @@ function netParkEvents() {
 // quem não manda copia o parque do líder
 function netParkMirror(dt, L) {
   const s = L.d && L.d.pk; if (typeof s !== 'string' || !s) return false;
-  const [ph, tt, placed, night, bl, mo] = s.split('|');
+  const [ph, tt, placed, night, bl, mo, nn, fh] = s.split('|');
   PARK.mirror = true;
-  if (ph === 'n' && (PARK.phase !== 'night' || +night !== PARK.nightSeen)) { PARK.nightSeen = +night; parkStartNight(true); }
-  if (ph === 'd' && PARK.phase === 'night') { if (+placed >= 6) { PARK.placed = 6; PARK.gen.sockets.forEach(so => so.material.color.set('#fff36a')); parkWin(); } else parkSetPhase('day'); }
+  if (ph === 'n' && (PARK.phase !== 'night' || +night !== PARK.nightSeen)) { PARK.nightSeen = +night; (fh || '').split(';').forEach((e, i) => { const f = PARK.fires[i]; if (f && e) { const [x, z] = e.split(',').map(Number); f.x = x; f.z = z; } }); parkStartNight(true, +nn || 1); }
+  if (ph === 'd' && PARK.phase === 'night') { if (+placed >= 6 || (PARK.nightN === 2 && (fh || '').split(';').every(e => !e || +e.split(',')[2] <= 0))) { PARK.placed = 6; PARK.gen.sockets.forEach(so => so.material.color.set('#fff36a')); parkWin(); } else parkSetPhase('day'); }
   PARK.t = +tt;
   if (PARK.phase === 'night') {
     if (+placed !== PARK.placedSeen) { PARK.placedSeen = +placed; PARK.placed = Math.max(+placed, 0); PARK.gen.sockets.forEach((so, i) => so.material.color.set(i < PARK.placed ? '#fff36a' : '#4a4a3a')); }
     (bl || '').split(';').forEach((e, i) => { const b = PARK.bulbs[i]; if (!b || !e) return; const [x, z, on] = e.split(',').map(Number); if (b.taken) return; b.x = x; b.z = z; b.on = on === 1; b.g.position.x = x; b.g.position.z = z; b.g.visible = b.on; });
+    if (PARK.nightN === 2) (fh || '').split(';').forEach((e, i) => { const f = PARK.fires[i]; if (!f || !e) return; const hp = +e.split(',')[2]; if (hp < f.hp) { f.hp = hp; parkFireCheck(f); } });
     (mo || '').split(';').forEach((e, i) => { const m = PARK.monsters[i]; if (!m || !e) return; const [x, z, h, c] = e.split(',').map(Number); m.tx = x; m.tz = z; m.th = h; if (c && !m.chase && Math.hypot(player.pos.x - x, player.pos.z - z) < 14) toast(`${m.icon} O ${m.name} está correndo atrás de alguém!`); m.chase = c === 1; });
   }
   return true;
