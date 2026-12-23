@@ -1,6 +1,6 @@
 {
-  "v": 71,
+  "v": 72,
   "date": "23/12/2026",
-  "news": "Parque: Noite 2, O Incêndio, com extintores",
+  "news": "Parque Colorido muito maior: montanha-russa, labirinto, circo, comidas e brincadeiras",
   "files": ["index.html", "game.js", "style.css", "sw.js", "manifest.json", "version.json", "lib/three.module.min.js", "lib/THREE-LICENSE", "icons/icon-192.png", "icons/icon-512.png"]
 }
