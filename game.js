@@ -7898,7 +7898,7 @@ function enterPark() {
   stopEmote(); if (player.vehicle) exitVehicle(); if (player.passenger) netEndRide(true);
   PARK.on = true; PARK.arrived = false; sfx('boing'); tone(500, 0.6, 'sine', 0.06, 0, 1200);
   prisFade(() => {
-    PARK.arrived = true; PARK.g.visible = true; parkSetPhase('day'); PARK.dayT = 60; PARK.mazeOpen = false; parkCart(PARK.coaster.u0);
+    PARK.arrived = true; PARK.g.visible = true; parkSetPhase('day'); PARK.dayT = 60; PARK.mazeOpen = false; parkCart(PARK.coaster.u0); parkKidsInit();
     player.pos.set(PARK.spawn.x, PARK.y + 0.1, PARK.spawn.z); player.vy = 0; player.heading = Math.PI; camYaw = 0;
     if (myPet) myPet.rig.group.visible = false;
     prisOverlay('🎡 PARQUE<br>COLORIDO', 'De dia é festa: carrossel, roda-gigante e piscina de bolinhas!<br>Mas quando a noite chega, as luzes apagam e os <b>Monstrinhos Coloridos</b> saem para brincar de pegar...<br>Ache as 6 lâmpadas e ligue o gerador para salvar o parque!',
@@ -8000,6 +8000,53 @@ function parkHide(bx) {
   if (bx) { parkStopRide(); PARK.hide = bx; player.pos.set(bx.x, PARK.y, bx.z + 1.3); bx.m.scale.set(1.05, 0.95, 1.05); player.rig.group.visible = false; sfx('click'); toast('📦 Escondido! Os monstrinhos não te veem aqui'); }
   else if (PARK.hide) { PARK.hide.m.scale.set(1, 1, 1); PARK.hide = null; player.rig.group.visible = true; }
 }
+
+// 🧒 crianças brincando no parque (de dia): andando, nos brinquedos, no circo e comendo
+const PARK_POI = [[-30, 33], [-40, 46], [-22, 60], [46, -6], [28, 42], [55.5, -33], [20, -26], [-60, 32], [0, 7], [-34, -14], [10, 30], [-10, -24], [62, 30]];
+const PARK_LINES = ['Oi! 👋', 'Que legal! 🎡', 'Uhuuu! 🎉', 'Vem brincar! 😄', 'Hummm 🍭', 'Bora no carrossel! 🎠', 'O palhaço é engraçado! 🤡', 'Já foi no labirinto? 🌿'];
+function parkKidsInit() {
+  if (PARK.kids) return; PARK.kids = [];
+  const add = (role, extra = {}) => { const rig = makeRig(randomLook({ accessory: 'nenhum' })); rig.group.scale.multiplyScalar(0.85); PARK.g.add(rig.group); const k = Object.assign({ role, rig, pos: new THREE.Vector3(), heading: 0, t: Math.random() * 5, wait: 0, target: null, sayT: 3 + Math.random() * 8 }, extra); PARK.kids.push(k); return k; };
+  for (let i = 0; i < 6; i++) { const k = add('walk'); const q = PARK_POI[i * 2 % PARK_POI.length]; k.pos.set(q[0] + Math.random() * 3, PARK.y, q[1] + Math.random() * 3); }
+  for (const i of [1, 4, 6]) add('carousel', { i });
+  for (const i of [2, 7]) add('wheel', { i });
+  for (const i of [1, 2]) add('coaster', { i });
+  for (let i = 0; i < 3; i++) add('pit', { ox: (Math.random() - 0.5) * 8, oz: (Math.random() - 0.5) * 8, ph: i * 2 });
+  for (const [r, i] of [[0, 3], [1, 5], [0, 9], [2, 7]]) add('circus', { r, i });
+  for (let i = 0; i < 3; i++) add('eat', { i, icon: ['🍭', '🍦', '🍕'][i] });
+}
+function parkKidSay(k, text) {
+  if (k.bubble) { k.rig.group.remove(k.bubble); k.bubble.material.map.dispose(); }
+  k.bubble = bubble(text); k.bubble.position.y = 4.2; k.rig.group.add(k.bubble); k.bubbleT = 2.6;
+}
+function updateParkKids(dt, t) {
+  if (!PARK.kids) return;
+  const day = PARK.phase !== 'night', p = player.pos, Y = PARK.y, w = new THREE.Vector3();
+  for (const k of PARK.kids) {
+    const g = k.rig.group;
+    if (!day) { g.visible = false; continue; }
+    k.t += dt; const r = k.rig;
+    const sit = () => { r.legL.rotation.x = r.legR.rotation.x = -1.5; };
+    if (k.role === 'walk') {
+      if (!k.target || (Math.hypot(k.target[0] - k.pos.x, k.target[1] - k.pos.z) < 1 && (k.wait -= dt) <= 0)) { const q = PARK_POI[Math.floor(Math.random() * PARK_POI.length)]; k.target = [q[0] + (Math.random() - 0.5) * 4, q[1] + (Math.random() - 0.5) * 4]; k.wait = 2 + Math.random() * 4; }
+      const dx = k.target[0] - k.pos.x, dz = k.target[1] - k.pos.z, d = Math.hypot(dx, dz); let sp = 0;
+      if (d > 1) { sp = 2.6; k.pos.x += dx / d * sp * dt; k.pos.z += dz / d * sp * dt; k.heading = angLerp(k.heading, Math.atan2(dx, dz), Math.min(1, dt * 6)); }
+      g.position.set(k.pos.x, Y + (sp ? 0 : Math.abs(Math.sin(k.t * 5)) * 0.25), k.pos.z); g.rotation.y = k.heading; animateRig(r, sp, dt);
+      if (!sp) { r.armL.rotation.x = r.armR.rotation.x = -2.6 + Math.sin(k.t * 8) * 0.3; }
+    } else if (k.role === 'carousel') { PARK.carousel.horses[k.i].body.getWorldPosition(w); g.position.set(w.x, w.y + 0.1, w.z); g.rotation.y = PARK.carousel.spin.rotation.y + Math.PI - PARK.carousel.horses[k.i].a; sit(); r.armL.rotation.x = -1.2; r.armR.rotation.x = -2.8 + Math.sin(k.t * 4) * 0.3; }
+    else if (k.role === 'wheel') { PARK.wheel.cabs[k.i].cab.getWorldPosition(w); g.position.set(w.x + 0.5, w.y - 2.1, w.z); g.rotation.y = 0; r.armL.rotation.x = r.armR.rotation.x = -0.3; }
+    else if (k.role === 'coaster') { const cg = PARK.coaster.cars[k.i]; g.position.set(cg.position.x, cg.position.y + 0.45, cg.position.z); g.quaternion.copy(cg.quaternion); sit(); const moving = PARK.ride && PARK.ride.kind === 'coaster'; r.armL.rotation.x = r.armR.rotation.x = moving ? Math.PI - 0.3 : -0.4; }
+    else if (k.role === 'pit') { const b = Math.abs(Math.sin(k.t * 3 + k.ph)); g.position.set(PARK.pit.x + k.ox + Math.sin(k.t * 0.5 + k.ph) * 1.5, Y - 0.05 + b * 1.3, PARK.pit.z + k.oz + Math.cos(k.t * 0.4 + k.ph) * 1.5); g.rotation.y = k.t * 0.6 + k.ph; r.armL.rotation.x = r.armR.rotation.x = -2.8 + b * 0.5; }
+    else if (k.role === 'circus') { const CI = PARK.circus, a = 0.6 + k.i / 14 * (Math.PI * 2 - 1.2), rr = 9 + k.r * 1.4, top = 0.6 + k.r * 0.7; g.position.set(CI.x + Math.cos(a) * rr, Y + top - 0.55, CI.z + Math.sin(a) * rr); g.rotation.y = Math.atan2(-Math.cos(a), -Math.sin(a)); sit(); const cheer = Math.sin(k.t * 1.3 + k.i) > 0.6; r.armL.rotation.x = r.armR.rotation.x = cheer ? -2.8 + Math.sin(k.t * 12) * 0.3 : -0.4; }
+    else if (k.role === 'eat') { const tx = -64 + k.i * 20, tz = 61, a = 0.8 + k.i; g.position.set(tx + Math.cos(a) * 1.5, Y + 0.5 - 0.55, tz + Math.sin(a) * 1.5); g.rotation.y = Math.atan2(-Math.cos(a), -Math.sin(a)); sit(); r.armR.rotation.x = -1.6 + Math.sin(k.t * 3) * 0.4; r.armL.rotation.x = -0.4;
+      if (!k.food) { k.food = textSprite(k.icon, '#fff', 0.7); k.food.material.depthTest = true; k.food.position.set(0, -1.15, 0.35); r.armR.add(k.food); } }
+    // quem está longe fica escondido (deixa o tablet leve)
+    const far = Math.hypot(g.position.x - p.x, g.position.z - p.z) > 65; g.visible = !far;
+    // falam quando você chega perto
+    if (k.bubbleT > 0) { k.bubbleT -= dt; if (k.bubbleT <= 0 && k.bubble) { g.remove(k.bubble); k.bubble.material.map.dispose(); k.bubble = null; } }
+    k.sayT -= dt; if (k.sayT <= 0) { k.sayT = 8 + Math.random() * 10; if (!far && Math.hypot(g.position.x - p.x, g.position.z - p.z) < 12) parkKidSay(k, k.role === 'eat' ? 'Hummm ' + k.icon : k.role === 'circus' ? 'Olha o palhaço! 🤡' : k.role === 'coaster' ? 'Vem no carrinho! 🎢' : PARK_LINES[Math.floor(Math.random() * PARK_LINES.length)]); }
+  }
+}
 // 🎢 os 3 vagões em cima do trilho
 function parkCart(u) {
   const CO = PARK.coaster;
@@ -8079,6 +8126,7 @@ function updatePark(dt, t) {
   // brinquedos girando
   const C = PARK.carousel; C.spin.rotation.y += dt * 0.6; C.horses.forEach(h => { h.body.position.y = Math.sin(t * 2.2 + h.ph) * 0.45; });
   PARK.wheel.wheel.rotation.z += dt * 0.2; PARK.wheel.cabs.forEach(c => { c.piv.rotation.z = -PARK.wheel.wheel.rotation.z; });
+  updateParkKids(dt, t);
   // baú aberto, patinhos da pescaria, circo
   PARK.maze.chest.lid.rotation.x = PARK.mazeOpen ? Math.max(-1.6, PARK.maze.chest.lid.rotation.x - dt * 3) : 0;
   PARK.ducks.forEach((d, i) => { d.a += dt * 0.6; d.d.position.set(d.x + Math.cos(d.a) * 1.3, d.y + Math.sin(t * 3 + i) * 0.04, d.z + Math.sin(d.a) * 1.3); d.d.rotation.y = -d.a; });
