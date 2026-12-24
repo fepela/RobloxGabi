@@ -1,6 +1,6 @@
 {
-  "v": 73,
-  "date": "23/12/2026",
-  "news": "Crianças brincando no Parque Colorido",
+  "v": 74,
+  "date": "24/12/2026",
+  "news": "Capa de herói fluida: estica e ondula quando corre",
   "files": ["index.html", "game.js", "style.css", "sw.js", "manifest.json", "version.json", "lib/three.module.min.js", "lib/THREE-LICENSE", "icons/icon-192.png", "icons/icon-512.png"]
 }

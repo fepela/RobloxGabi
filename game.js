@@ -1944,10 +1944,16 @@ function dressBack(rig, look) {
     for (const sx of [-0.25, 0.25]) b(0.1, 0.9, 0.04, '#333', sx, 0.0, 0.54);
   }
   if (kind === 'capa') {
-    const pv = new THREE.Group(); pv.position.set(0, 0.48, -0.02); g.add(pv);
-    b(0.98, 1.7, 0.05, '#d62a3a', 0, -0.85, 0, pv); b(0.36, 0.36, 0.06, '#ffd34a', 0, -0.5, -0.03, pv);
-    b(1.0, 0.12, 0.3, '#d62a3a', 0, 0.02, 0.12, pv);
-    rig.backParts.push(pv);
+    // capa em 5 pedaços ligados (cada um balança um pouco depois do outro: fica fluida)
+    const red = mat('#d62a3a'), red2 = mat('#b01e2c');
+    b(1.0, 0.12, 0.3, red, 0, 0.5, 0.1); // gola nos ombros
+    let parent = g, y0 = 0.48;
+    for (let i = 0; i < 5; i++) {
+      const pv = new THREE.Group(); pv.position.set(0, i === 0 ? y0 : -0.36, i === 0 ? -0.02 : 0); parent.add(pv);
+      const w = 0.98 + i * 0.09; box(w, 0.38, 0.05, i % 2 ? red2 : red, 0, -0.18, 0, pv, false);
+      if (i === 1) box(0.36, 0.34, 0.06, '#ffd34a', 0, -0.18, -0.03, pv, false);
+      rig.backParts.push(pv); parent = pv;
+    }
   }
   if (kind === 'asas' || kind === 'anjo') {
     const m1 = kind === 'asas' ? new THREE.MeshLambertMaterial({ color: '#ff9ad8', transparent: true, opacity: 0.8, emissive: '#5a2a5a' }) : mat('#ffffff');
@@ -1976,12 +1982,20 @@ function dressBack(rig, look) {
     }
     rig.backFlame = fl;
   }
-  if (kind !== 'jato') { mergeChildren(g); for (const p of rig.backParts) mergeChildren(p); }
+  if (kind !== 'jato' && kind !== 'capa') { mergeChildren(g); for (const p of rig.backParts) mergeChildren(p); }
 }
 function animateBack(rig, t, speed, mode) {
   if (!rig.backG) return;
   const k = rig.backKind;
-  if (k === 'capa') rig.backParts[0].rotation.x = -(0.08 + Math.min(1, speed / 9) * 0.9 + (mode === 'air' ? 0.5 : 0)) + Math.sin(t * 9) * 0.06 * (speed > 1 ? 1 : 0.3);
+  if (k === 'capa') {
+    // parado: cai reta e balança de leve; correndo: sobe para trás, estica e ondula como bandeira
+    const run = Math.min(1, speed / 9) + (mode === 'air' ? 0.45 : 0), wave = 0.05 + run * 0.22, fq = 4 + run * 10;
+    const target = rig.capeLift = (rig.capeLift || 0) + ((0.06 + run * 1.15) - (rig.capeLift || 0)) * 0.15; // sobe suave
+    rig.backParts.forEach((pv, i) => {
+      pv.rotation.x = -(i === 0 ? target : run * 0.12) + Math.sin(t * fq - i * 0.9) * wave * (i === 0 ? 0.4 : 1);
+      pv.scale.y = 1 + run * 0.12; // estica um pouco
+    });
+  }
   if (k === 'asas' || k === 'anjo') {
     const fast = mode === 'glide' ? 16 : mode === 'air' ? 10 : 3;
     for (const p of rig.backParts) p.rotation.y = p.userData.side * (0.35 + Math.sin(t * fast) * (mode === 'ground' ? 0.12 : 0.45));
@@ -10030,4 +10044,4 @@ updateHUD();
 refreshMyPet();
 fabRefresh(); updateSquishHud();
 loop();
-window.vg = { PARK, enterPark, exitPark, parkStartNight, parkAction, parkHide, parkWin, prisGoto, prisFire, PRIS_STAGES, PRIS, enterPrison, exitPrison, prisStart, prisonAction, prisOpenStall, prisBathDone, prisCaveEnd, FAB, SQUISH, fabRefresh, fabStep, factoryAction, sellSquish, get carry() { return save.carry; }, get race() { return race; }, RACE_START, RACE_LAPS, zombies, setNight() { timeOfDay = 0.85; }, lightState, get netXmas() { return netXmas; }, NET, netLeave, POL, policeAction, startDuct, lockCell, shootBall, startClimb, get fp() { return fpOn; }, places, WASH, PAINT, paintCar, get washing() { return washing; }, FARM, farmAnimals, eggs, spawnEgg, isFreeSpot, startParty, blowCandles, get party() { return party; }, canBuildSnowman, snowmanAction, xmasOn, snowmen, snowballs, get snowCover() { return snowCover; }, buildSnowman, startRace, get race() { return race; }, rivals, raceKart, RACE_WP, camera, scene, THREE, GARDEN, plots, plant, waterPlot, harvest, plotStage, refreshPlot, addXp, STICKERS, startHide, get hideGame() { return hideGame; }, startQuiz, get quiz() { return quiz; }, petTrick, get myPet() { return myPet; }, BUS_STOPS, get taskObj() { return task; }, train, boardTrain, leaveTrain, startFireworks, fireworks, trackAt, STATIONS, startEmote, get emote() { return player.emote; }, kids2: kids, get swimming() { return swimming; }, get fishing() { return fishing; }, startFishing, DOCK, LAKE, renderer, colliders, roadSegs, rides, player, houses, vehicles, teleport, enterVehicle, coins, save, workers, kids, weather, get task() { return task; }, buildingAtTest: buildingAt, roofTops, gifts, peds, workersList: workers, newTask: () => { clearTask(); task = newTask(); if (task) setBeaconIcon(task.icon); return !!task; }, get tag() { return tagGame; }, get action() { return currentAction; }, setCam(y, p, d) { camYaw = y; camPitch = p; camDist = d; camFreeLook = -999; } };
+window.vg = { refreshPlayerLook, PARK, enterPark, exitPark, parkStartNight, parkAction, parkHide, parkWin, prisGoto, prisFire, PRIS_STAGES, PRIS, enterPrison, exitPrison, prisStart, prisonAction, prisOpenStall, prisBathDone, prisCaveEnd, FAB, SQUISH, fabRefresh, fabStep, factoryAction, sellSquish, get carry() { return save.carry; }, get race() { return race; }, RACE_START, RACE_LAPS, zombies, setNight() { timeOfDay = 0.85; }, lightState, get netXmas() { return netXmas; }, NET, netLeave, POL, policeAction, startDuct, lockCell, shootBall, startClimb, get fp() { return fpOn; }, places, WASH, PAINT, paintCar, get washing() { return washing; }, FARM, farmAnimals, eggs, spawnEgg, isFreeSpot, startParty, blowCandles, get party() { return party; }, canBuildSnowman, snowmanAction, xmasOn, snowmen, snowballs, get snowCover() { return snowCover; }, buildSnowman, startRace, get race() { return race; }, rivals, raceKart, RACE_WP, camera, scene, THREE, GARDEN, plots, plant, waterPlot, harvest, plotStage, refreshPlot, addXp, STICKERS, startHide, get hideGame() { return hideGame; }, startQuiz, get quiz() { return quiz; }, petTrick, get myPet() { return myPet; }, BUS_STOPS, get taskObj() { return task; }, train, boardTrain, leaveTrain, startFireworks, fireworks, trackAt, STATIONS, startEmote, get emote() { return player.emote; }, kids2: kids, get swimming() { return swimming; }, get fishing() { return fishing; }, startFishing, DOCK, LAKE, renderer, colliders, roadSegs, rides, player, houses, vehicles, teleport, enterVehicle, coins, save, workers, kids, weather, get task() { return task; }, buildingAtTest: buildingAt, roofTops, gifts, peds, workersList: workers, newTask: () => { clearTask(); task = newTask(); if (task) setBeaconIcon(task.icon); return !!task; }, get tag() { return tagGame; }, get action() { return currentAction; }, setCam(y, p, d) { camYaw = y; camPitch = p; camDist = d; camFreeLook = -999; } };
