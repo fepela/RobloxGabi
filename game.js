@@ -1992,7 +1992,7 @@ function animateBack(rig, t, speed, mode) {
     const run = Math.min(1, speed / 9) + (mode === 'air' ? 0.45 : 0), wave = 0.05 + run * 0.22, fq = 4 + run * 10;
     const target = rig.capeLift = (rig.capeLift || 0) + ((0.06 + run * 1.15) - (rig.capeLift || 0)) * 0.15; // sobe suave
     rig.backParts.forEach((pv, i) => {
-      pv.rotation.x = -(i === 0 ? target : run * 0.12) + Math.sin(t * fq - i * 0.9) * wave * (i === 0 ? 0.4 : 1);
+      pv.rotation.x = (i === 0 ? target : run * 0.12) + Math.sin(t * fq - i * 0.9) * wave * (i === 0 ? 0.4 : 1); // positivo = para trás (as costas ficam no -z)
       pv.scale.y = 1 + run * 0.12; // estica um pouco
     });
   }

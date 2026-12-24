@@ -1,6 +1,6 @@
 {
-  "v": 74,
+  "v": 75,
   "date": "24/12/2026",
-  "news": "Capa de herói fluida: estica e ondula quando corre",
+  "news": "Capa estica para trás quando corre",
   "files": ["index.html", "game.js", "style.css", "sw.js", "manifest.json", "version.json", "lib/three.module.min.js", "lib/THREE-LICENSE", "icons/icon-192.png", "icons/icon-512.png"]
 }
